@@ -1,0 +1,82 @@
+%% 03-omv-k3s-workloads — single-node k3s on omv, grouped by namespace.
+%% Sources: kubectl get pods -A / get svc -A / get deploy,cronjob -A (read-only, 2026-11-28)
+%% + tunnel ingress for the public NodePorts.
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["running workload"]:::verified
+    L2["scaled to 0 / no pods"]:::dead
+    L3["failing Job pods"]:::warn
+    L4["ClusterIP / internal"]:::internal
+  end
+
+  node["Node omv — Ready, control-plane<br/>v1.36.2+k3s1 · containerd 2.3.2-k3s2<br/>192.168.1.128 · age 129d"]
+
+  subgraph nsCloud["ns cloudless"]
+    cApp["cloudless-app ×1<br/>NodePort :30300"]
+    cTunH["cloudflare-tunnel-health ClusterIP"]:::internal
+  end
+
+  subgraph nsApps["app namespaces"]
+    subgraph nsAf["ns appflowy"]
+      afNginx["nginx → nginx-nodeport :30810"]
+      afOther["appflowy-cloud · appflowy-web ·<br/>admin-frontend · appflowy-worker · gotrue<br/>minio · postgres 2/2 · redis"]
+    end
+    subgraph nsEspo["ns espocrm"]
+      espo["espocrm 2/2 → NodePort :30700"]
+      espoDb["espocrm-mariadb · espocrm-exporter"]
+      espoBak["mariadb-xbstream-backup<br/>2× Error pods"]:::warn
+    end
+    subgraph nsAuth["ns authentik"]
+      auth["authentik-server ×1<br/>NodePort :30910 (:9000), :32717 (:9300)"]
+      authOther["authentik-worker · postgres-0 · redis"]
+    end
+  end
+
+  subgraph nsMon["ns monitoring"]
+    prom["prometheus-0 2/2 · operator<br/>kube-state-metrics · node-exporter"]
+    graf["kube-prom-grafana 3/3 → NodePort :30850"]
+    loki["loki-0 2/2 → NodePort :30100<br/>loki-canary · promtail"]
+    probe["blackbox-exporter · cloudflare-exporter"]
+    mqtt["mosquitto → NodePort :31883"]
+    am["alertmanager-0 2/2"]
+    opsV["ops-verify 3× Error pods"]:::warn
+    extraSVC["ClusterIP scrapers: socialauto-metrics,<br/>n8n-metrics, tailscale-metrics, cloudflared-metrics"]:::internal
+  end
+
+  subgraph nsPub["public utility namespaces"]
+    ntfy["ns ntfy — ntfy ×1 → NodePort :30080"]
+    kuma["ns uptime-kuma — uptime-kuma ×1 → NodePort :32501<br/>kuma-slack-bridge Deployment replicas=0"] 
+    meili["ns meilisearch — meilisearch ×1 → NodePort :30902"]
+    headlamp["ns headlamp — headlamp ×1 → NodePort :30460"]
+    docs["ns default — docs-server ×1 → NodePort :30901"]
+    alert["ns alert-manager — alert-api ×1 → NodePort :30820"]
+  end
+
+  subgraph nsScaled["scaled to 0 (Services + tunnel routes still exist)"]
+    sN8n["ns n8n — Deployment 0/0<br/>NodePort :30900 · pvc-backup-n8n CronJob 04:15"]:::dead
+    sPostiz["ns postiz — postiz/postgres/redis 0/0<br/>NodePort :30500 · pvc-backup-postiz suspended"]:::dead
+  end
+
+  subgraph nsSys["system + fabric namespaces"]
+    ksys["kube-system: traefik LB 192.168.1.128 · svclb-traefik<br/>coredns · local-path-provisioner · metrics-server"]
+    tsns["tailscale: operator · kube-0 · ingress-0 · ts-k3s-cidrs-0"]
+    gc["kube-cleanup-operator ×1"]
+    empty["ns database: EMPTY · ns omv-ops: CronJob only<br/>ns tailscale-operator: empty"]:::dead
+  end
+
+  node --- nsCloud
+  node --- nsApps
+  node --- nsMon
+  node --- nsPub
+  node --- nsScaled
+  node --- nsSys
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef dead fill:#f1f3f5,stroke:#868e96,stroke-dasharray:2 3,color:#868e96
+  classDef warn fill:#ffe3e3,stroke:#c92a2a,color:#c92a2a
+  classDef internal fill:#e7f0ff,stroke:#4c6ef5,color:#1a1a1a
+
+  class node,cApp,afNginx,afOther,espo,espoDb,auth,authOther,prom,graf,loki,probe,mqtt,am,ntfy,meili,headlamp,docs,alert,ksys,tsns,gc verified
+  class kuma verified

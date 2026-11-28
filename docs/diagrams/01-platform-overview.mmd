@@ -1,0 +1,65 @@
+%% 01-platform-overview — hosts, edge, and admin fabric.
+%% Verified 2026-11-28 (read-only checks on omv, OMV-HA, office-1 + repo docs).
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["solid = verified 2026-11-28"]:::verified
+    L2["dashed / orange = unverified"]:::unverified
+    L3["physical host"]:::hostbox
+    L4["Cloudflare"]:::cf
+  end
+
+  users["Users / clients"]
+  ts["Tailscale admin fabric<br/>tail4ecae1.ts.net"]
+
+  subgraph CF["Cloudflare edge"]
+    cfDns["DNS + TLS termination :443"]
+    cfWk["Workers — cloudless2 (pi-origin proxy),<br/>mail-ingest, mail-outbound, edge-forms,<br/>fleet-watch, funnel-events, others"]
+    cfD1[("D1 user-auth-db")]
+    cfR2[("R2 buckets: datalake-bucket,<br/>cloudless-assets, cloudless-analytics,<br/>app-media-bucket")]
+    cfAcc["Cloudflare Access<br/>(gates social.cloudless.gr)"]
+    tun["Tunnel e977a490…636a — same ingress<br/>connector on omv + connector on OMV-HA"]
+  end
+
+  subgraph omvHost["omv — LAN 192.168.1.128 — Tailscale github-omv 100.74.191.58"]
+    k3s["k3s v1.36.2+k3s1 — unit k3s-k3s-omv.service<br/>cloudless-app :30300 · AppFlowy :30810 · EspoCRM :30700<br/>Authentik :30910 · ntfy :30080 · Kuma :32501<br/>docs :30901 · meili :30902 · Headlamp :30460 · alert-api :30820"]
+    ncd["Docker workspace — Nextcloud :11000 · Talk HPB :8090+:3478<br/>notify-push :7867 · Collabora :9980"]
+    other["Docker — Pi-hole · Portainer :9000/:9443 · Homepage :3000<br/>Uptime Kuma :3001 · matlab-python-api :8010 · cloudflared-omv"]
+    vip["keepalived VIP 192.168.1.200 — Talk TURN :3478 udp/tcp"]
+  end
+
+  subgraph haHost["OMV-HA — LAN 192.168.1.130 — Tailscale omv-ha 100.95.117.84"]
+    mail["Postfix SMTPS :465 · submission :587<br/>SMTP :25 localhost-only · Dovecot IMAP :143 · IMAPS :993"]
+    rc["nginx :80 → Roundcube 1.6.22<br/>(webmail.cloudless.gr)"]
+  end
+
+  subgraph officeHost["office-1 — Windows 11 + WSL2 Ubuntu-24.04<br/>Tailscale OFFICE 100.83.120.93 / wsl-ubuntu2404 100.100.186.88"]
+    sa["Docker Desktop — SocialAuto cu130-slim:<br/>social-api :8083 · frontend :8082 · workers ×6 ·<br/>celery-beat · flower · postgres :5433 · redis :6379"]
+    n8n["n8n 2.47.0 :5678 + n8n-task-runner"]
+    othW["Also: mautic :8021 · swetrix :80 · infisical<br/>ollama · promtail → Loki · continuwuity"]
+  end
+
+  users -->|"HTTPS:443"| cfDns
+  cfDns --> cfWk
+  cfDns --> cfAcc
+  cfWk --> cfD1
+  cfWk --> cfR2
+  cfDns --> tun
+  tun -->|"HTTP :30300 etc"| k3s
+  tun -->|"HTTP :11000/:8090/:7867/:9980"| ncd
+  tun -->|"HTTP:80 (webmail)"| rc
+  cfAcc -.->|"Access-protected tunnel<br/>social.cloudless.gr"| officeHost
+
+  ts --- omvHost
+  ts --- haHost
+  ts --- officeHost
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef hostbox fill:#fff8e1,stroke:#b7791f,color:#1a1a1a
+  classDef cf fill:#fde8d8,stroke:#dd6b20,color:#1a1a1a
+  classDef k3sns fill:#e8f4ff,stroke:#2b6cb0,color:#1a1a1a
+
+  class k3s,ncd,other,vip,mail,rc,sa,n8n,othW verified
+  class cfDns,cfWk,cfD1,cfR2,cfAcc,tun cf
+  class omvHost,haHost,officeHost hostbox

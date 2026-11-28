@@ -1,0 +1,126 @@
+%% 02-public-hostnames — every verified public hostname → edge → origin:port.
+%% Sources: /etc/cloudflared/config.yml on omv AND OMV-HA (identical, 2026-11-28),
+%% workers/pi-origin-proxy/wrangler.jsonc routes, SocialAuto compose (social-cloudflared),
+%% docs/SAFEDEPLOY-WATCHDOG.md probe table.
+flowchart LR
+  subgraph Legend["Legend"]
+    direction LR
+    L1["solid = verified"]:::verified
+    L2["dashed / orange = unverified"]:::unverified
+    L3["scaled-to-0 target"]:::dead
+  end
+
+  subgraph PUB["Public hostnames (HTTPS:443)"]
+    hSite["cloudless.gr<br/>www.cloudless.gr"]
+    hPi["pi-origin.cloudless.gr"]
+    hSocial["social.cloudless.gr"]
+    hEv["evidence.cloudless.gr"]
+    hManage["manage.cloudless.gr"]
+    hGraf["grafana.cloudless.gr"]
+    hEspo["espocrm.cloudless.gr"]
+    hAf["appflowy.cloudless.gr"]
+    hKuma["kuma.cloudless.gr"]
+    hNtfy["ntfy.cloudless.gr<br/>ntfy-ws.cloudless.gr"]
+    hDocs["docs.cloudless.gr"]
+    hMeili["meili.cloudless.gr"]
+    hAuth["auth/omv/files.cloudless.gr"]
+    hLogs["logs.cloudless.gr"]
+    hOtel["otel.cloudless.gr"]
+    hCloud["cloud.cloudless.gr"]
+    hSig["signal.cloudless.gr"]
+    hPush["push.cloudless.gr"]
+    hOffice["office.cloudless.gr"]
+    hPostiz["postiz.cloudless.gr"]
+    hN8n["n8n.cloudless.gr"]
+    hMail["webmail.cloudless.gr"]
+    hMailIn["mail-ingest.cloudless.gr"]
+  end
+
+  subgraph EDGE["Edge"]
+    wProxy["Worker cloudless2<br/>pi-origin-proxy"]
+    wEv["Worker evidence-r2<br/>(.devin skill docs)"]
+    tun["Cloudflare Tunnel — connectors<br/>on omv + OMV-HA (same ingress)"]
+    tunSoc["cloudflared social-cloudflared<br/>container on office-1 (token tunnel)"]
+    cfAccess["Cloudflare Access"]
+  end
+
+  subgraph ORG["Origins"]
+    oApp["omv :30300<br/>k3s cloudless-app"]
+    oHead["omv :30460<br/>Headlamp"]
+    oGraf["omv :30850<br/>Grafana"]
+    oEspo["omv :30700<br/>EspoCRM"]
+    oAf["omv :30810<br/>AppFlowy nginx"]
+    oKuma["omv :32501<br/>Uptime Kuma (k3s)"]
+    oNtfy["omv :30080<br/>ntfy"]
+    oDocs["omv :30901<br/>docs-server"]
+    oMeili["omv :30902<br/>Meilisearch"]
+    oAuth["omv :30910<br/>Authentik :9000"]
+    oLogs["omv :30820<br/>alert-api (not Loki)"]
+    oOtel["omv :4319<br/>host port, owner unknown"]:::unverified
+    oNc["omv :11000<br/>Nextcloud Apache"]
+    oSig["omv :8090→8081<br/>Talk HPB signaling"]
+    oPush["omv :7867<br/>notify-push"]
+    oCollab["omv :9980<br/>Collabora"]
+    oPostiz["omv :30500<br/>postiz — Deployment 0/0"]:::dead
+    oN8n["omv :30900<br/>n8n — Deployment 0/0"]:::dead
+    oMail["OMV-HA nginx :80<br/>Roundcube"]
+    oMailIn["OMV-HA nginx :80<br/>mail-ingest site"]
+    oSoc["office-1 social stack<br/>social-api :8083 / gateway :80"]:::unverified
+    oR2[("R2 bucket evidence-mpaltzakis")]
+  end
+
+  hSite -->|"Worker route (custom domain)"| wProxy
+  wProxy -->|"fetch https://pi-origin…"| hPi
+  hPi --> tun
+  hManage --> tun
+  hGraf --> tun
+  hEspo --> tun
+  hAf --> tun
+  hKuma --> tun
+  hNtfy --> tun
+  hDocs --> tun
+  hMeili --> tun
+  hAuth --> tun
+  hLogs --> tun
+  hOtel --> tun
+  hCloud --> tun
+  hSig --> tun
+  hPush --> tun
+  hOffice --> tun
+  hPostiz --> tun
+  hN8n --> tun
+  hMail --> tun
+  hMailIn --> tun
+
+  tun -->|"HTTP:30300"| oApp
+  tun -->|"HTTP:30460"| oHead
+  tun -->|"HTTP:30850"| oGraf
+  tun -->|"HTTP:30700"| oEspo
+  tun -->|"HTTP:30810"| oAf
+  tun -->|"HTTP:32501"| oKuma
+  tun -->|"HTTP:30080"| oNtfy
+  tun -->|"HTTP:30901"| oDocs
+  tun -->|"HTTP:30902"| oMeili
+  tun -->|"HTTP:30910"| oAuth
+  tun -->|"HTTP:30820"| oLogs
+  tun -.->|"HTTP:4319"| oOtel
+  tun -->|"HTTP:11000"| oNc
+  tun -->|"HTTP:8090"| oSig
+  tun -->|"HTTP:7867"| oPush
+  tun -->|"HTTP:9980"| oCollab
+  tun -->|"HTTP:30500"| oPostiz
+  tun -->|"HTTP:30900"| oN8n
+  tun -->|"HTTP:80"| oMail
+  tun -->|"HTTP:80"| oMailIn
+
+  hSocial --> cfAccess --> tunSoc
+  tunSoc -.->|"dashboard-managed ingress"| oSoc
+  hEv --> wEv --> oR2
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef dead fill:#f1f3f5,stroke:#868e96,stroke-dasharray:2 3,color:#868e96
+  classDef cf fill:#fde8d8,stroke:#dd6b20,color:#1a1a1a
+
+  class wProxy,wEv,tun,tunSoc,cfAccess cf
+  class oApp,oHead,oGraf,oEspo,oAf,oKuma,oNtfy,oDocs,oMeili,oAuth,oLogs,oNc,oSig,oPush,oCollab,oMail,oMailIn,oR2 verified

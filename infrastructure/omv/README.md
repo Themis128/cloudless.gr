@@ -259,6 +259,27 @@ Keeps only the logs unique to the file (`daemon.log`,
 `pi-alert-remediation.log`); the distro configs own the rest. Verified with a
 `logrotate -d` dry run inside the script.
 
+## Nextcloud (cloud.cloudless.gr)
+
+Self-hosted Nextcloud 35.0.2 runs in Docker on this host (`omv`, LAN
+`192.168.1.128`, compose project `workspace`, network `workspace_default`).
+Public ingress is Cloudflare Tunnel (connectors on omv and on OMV-HA
+`192.168.1.130`) to Apache on `nextcloud:80` (published `:11000`) and Talk
+signaling at `signal.cloudless.gr` (`talk-hpb:8081`, published `:8090`).
+
+Host-side config, proxy/PHP hardening, backup units, and the Docker
+`DOCKER`-chain hang / Talk `502` write-up live in this folder:
+
+- [nextcloud/README.md](./nextcloud/README.md) — compose mounts, `occ` proxy
+  settings, nightly backup, Talk HPB quirks
+- [nextcloud/README-notify-push.md](./nextcloud/README-notify-push.md) —
+  notify-push Docker DNS recreation
+- [nextcloud/ARCHITECTURE.md](./nextcloud/ARCHITECTURE.md) — component
+  diagram and request flow
+
+Talk TURN (keepalived VIP `192.168.1.200`, ports `3478/udp+tcp`) is
+documented in the next section.
+
 ## Nextcloud Talk TURN host (no relay candidates)
 
 The `nextcloud/aio-talk` HPB advertises `TALK_HOST` to Talk clients as the

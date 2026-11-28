@@ -2,6 +2,7 @@
 
 | Doc | File |
 |-----|------|
+| [Platform overview](../ARCHITECTURE.md) | `docs/ARCHITECTURE.md` |
 | [OMV-MAIN-OPTIMIZED.md](OMV-MAIN-OPTIMIZED.md) | `cluster/OMV-MAIN-OPTIMIZED.md` |
 | [TAILSCALE-FABRIC.md](TAILSCALE-FABRIC.md) | Architecture, DNS/ACL/Apps/VIP Services, deploy |
 | [kubectl-tailscale.md](kubectl-tailscale.md) | Day-2 kubectl + Tailscale SSH |

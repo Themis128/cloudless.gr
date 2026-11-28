@@ -20,6 +20,24 @@ Schedules staggered 15 min apart.
 
 **Still out of scope:** Mosquitto, ntfy, Meilisearch (rebuildable), Redis (ephemeral/AOF-local).
 
+## Nextcloud nightly backup (omv, local NAS)
+
+Separate from the R2 PVC CronJobs above. On host `omv`, systemd timer
+`nextcloud-backup.timer` fires daily at 03:15 (Europe/Athens) with
+`RandomizedDelaySec=10m` and runs `nextcloud-backup.sh` via oneshot
+`nextcloud-backup.service`.
+
+The script takes a `pg_dump` of the `nextcloud-db` Postgres container and
+copies the Nextcloud `config/` directory to:
+
+`/srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/NAS-Backup/nextcloud/nightly/<ts>`
+
+Rotation keeps 14 days. The script and systemd units are in
+[`infrastructure/omv/nextcloud/`](../omv/nextcloud/). On the host the
+script is installed at `/usr/local/sbin/nextcloud-backup.sh` and the units
+under `/etc/systemd/system`. See
+[`../omv/nextcloud/README.md`](../omv/nextcloud/README.md).
+
 ## Credentials (Cloudflare R2)
 
 Account ID: `fb7dc7b69b662480cd5961a4d1913c78`

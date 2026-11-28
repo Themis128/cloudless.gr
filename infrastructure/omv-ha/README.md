@@ -15,6 +15,17 @@ GitHub Actions runner (`labels: self-hosted, omv-ha, deploy`). It does
 artifact to omv and runs `kubectl` over SSH. See `docs/deploy/runners.md`
 and `scripts/pi-rollout-from-artifact.py`.
 
+## Webmail (live, 2026-11-28)
+
+Public `webmail.cloudless.gr` is served by nginx on this host (site
+`webmail.cloudless.gr`, listen `:80`) in front of **Roundcube 1.6.22**
+(`roundcube-core`), not Snappymail. The tunnel origin is this host's
+port 80. Postfix and Dovecot are active (submission `587`, SMTPS `465`,
+IMAP `143`, IMAPS `993`; SMTP `25` is localhost-only). `rspamd` is
+installed but disabled; no `opendkim` unit was found. See
+[`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) and
+[`docs/DISCREPANCIES.md`](../../docs/DISCREPANCIES.md).
+
 ## Deploy runner + GHA heal
 
 ```bash

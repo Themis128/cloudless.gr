@@ -1,0 +1,60 @@
+%% 05-mail-omv-ha — mail stack on OMV-HA (192.168.1.130).
+%% Sources: ss -tlnp ports, dpkg -l packages, nginx sites-enabled, systemctl
+%% states on OMV-HA (read-only, 2026-11-28) + docs/EMAIL-INFRASTRUCTURE.md,
+%% .devin/skills/cloudless-mail-ops.
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["verified"]:::verified
+    L2["unverified"]:::unverified
+    L3["disabled / absent"]:::dead
+  end
+
+  senders["External senders → *@cloudless.gr"]
+  cfEmail["Cloudflare Email Routing"]
+  wIngest["mail-ingest Worker<br/>(header scorer, fail-open)"]
+  users["Webmail users"]
+  cfDns["Cloudflare DNS + TLS :443"]
+  tunHa["cloudflared on OMV-HA<br/>(tunnel e977a490…)"]
+  tunOmv["cloudflared on omv<br/>(same ingress, →192.168.1.130:80)"]
+
+  subgraph HA["OMV-HA — LAN 192.168.1.130 — Tailscale omv-ha 100.95.117.84"]
+    ngx["nginx :80<br/>sites-enabled: webmail.cloudless.gr,<br/>mail-ingest.cloudless.gr"]
+    rc["Roundcube 1.6.22<br/>(roundcube-core, sqlite3)"]
+    dove["Dovecot 2.4.1<br/>imapd + lmtpd + sieve<br/>IMAP :143 · IMAPS :993"]
+    pfx["Postfix 3.10.13<br/>SMTPS :465 · submission :587<br/>SMTP :25 localhost-only"]
+    mdir[("Maildir store")]:::ds
+    off["rspamd installed, DISABLED<br/>opendkim: no unit found"]:::dead
+    kal["keepalived active<br/>(standby peer for VIP 192.168.1.200)"]
+    snap["Snappymail? — docker socket not<br/>readable this pass; no dpkg pkg"]:::unverified
+  end
+
+  resend["Resend relay<br/>(outbound, per CLAUDE.md)"]
+  social["SocialAuto on office-1<br/>social-api + workers"]
+
+  senders -->|"SMTP (MX)"| cfEmail
+  cfEmail -->|"mail event"| wIngest
+  wIngest -->|"HTTP ingest POST"| ngx
+  users -->|"HTTPS:443"| cfDns
+  cfDns --> tunHa
+  cfDns --> tunOmv
+  tunHa -->|"HTTP localhost:80"| ngx
+  tunOmv -->|"HTTP 192.168.1.130:80"| ngx
+  ngx -->|"webmail.cloudless.gr"| rc
+  ngx -.->|"mail-ingest.cloudless.gr<br/>(ingest endpoint)"| mdir
+  rc -.->|"IMAP :143 (config not read)"| dove
+  dove --> mdir
+  wIngest -.->|"delivery path per docs:<br/>ingest → Maildir"| mdir
+
+  pfx -->|"relay via Resend"| resend
+  social -->|"SMTP STARTTLS :587<br/>mail.cloudless.gr→192.168.1.130"| pfx
+  dove <-.->|"IMAP :143 (EspoCRM polling per docs)"| pfx
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef dead fill:#f1f3f5,stroke:#868e96,stroke-dasharray:2 3,color:#868e96
+  classDef ds fill:#f3e8ff,stroke:#7048e8,color:#1a1a1a
+  classDef cf fill:#fde8d8,stroke:#dd6b20,color:#1a1a1a
+
+  class senders,users,cfEmail,wIngest,cfDns,tunHa,tunOmv,ngx,rc,dove,pfx,kal,resend,social verified
+  class cfEmail,wIngest,cfDns,tunHa,tunOmv,resend cf
