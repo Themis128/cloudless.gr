@@ -2,8 +2,10 @@
 
 Topic-oriented documentation for cloudless.gr. Pick a folder by subject; each folder has its own `README.md`.
 
-**Start here:** [BUSINESS-LOGIC-REPORT.md](BUSINESS-LOGIC-REPORT.md) ·
-[DOCUMENTATION-SUMMARY.md](DOCUMENTATION-SUMMARY.md) ·
+**Start here:** [ARCHITECTURE.md](ARCHITECTURE.md) (platform map) ·
+[DISCREPANCIES.md](DISCREPANCIES.md) ·
+[BUSINESS-LOGIC-REPORT.md](BUSINESS-LOGIC-REPORT.md) ·
+[DOCUMENTATION-SUMMARY.md](DOCUMENTATION-SUMMARY.md) (historical) ·
 [roadmap/agency-platform-backlog.md](roadmap/agency-platform-backlog.md) ·
 production edge in `.cursor/rules/cloudless2-pi-proxy.mdc`
 

@@ -116,3 +116,19 @@ Git push → GitHub Actions → OpenNext.js build → SST deploy → Cloudflare 
 4. **Optional integrations:** Every external service can be disabled without breaking the site
 5. **i18n-first:** All UI strings in locale files (en/el/fr), server components use `getServerLocale()`
 6. **Design system:** Cyberpunk × Quantum Devflow — void colors, neon accents, scanlines
+
+
+## Self-hosted platforms (omv / OMV-HA / office-1)
+
+Canonical map: [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
+
+Nextcloud 35.0.2 runs in Docker on `omv` (LAN `192.168.1.128`, Tailscale
+name `github-omv`) at `cloud.cloudless.gr`, with Talk signaling at
+`signal.cloudless.gr` and TURN on keepalived VIP `192.168.1.200:3478`.
+See [`infrastructure/omv/nextcloud/ARCHITECTURE.md`](../../infrastructure/omv/nextcloud/ARCHITECTURE.md).
+
+Other live platforms (verified 2026-11-28): k3s on omv (`cloudless-app`,
+AppFlowy, EspoCRM, Authentik, Grafana/Prometheus/Loki, ntfy, Uptime Kuma,
+Meilisearch, Headlamp, docs-server); mail on OMV-HA (Postfix, Dovecot,
+Roundcube at `webmail.cloudless.gr`); SocialAuto and a live n8n on
+office-1. k3s Deployments for `n8n` and `postiz` were scaled to 0.

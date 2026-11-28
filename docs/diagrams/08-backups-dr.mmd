@@ -1,0 +1,76 @@
+%% 08-backups-dr — backup jobs and restore paths.
+%% Sources: infrastructure/backup/, infrastructure/k3s-backup/, infrastructure/etcd-backup/,
+%% infrastructure/omv/nextcloud/ README + timer states on omv (2026-11-28),
+%% live CronJob list (postiz suspended, espocrm xbstream Error pods).
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["verified job"]:::verified
+    L2["suspended / failing"]:::dead
+    L3["target / storage"]:::ds
+  end
+
+  subgraph K3S["omv k3s — stateful apps"]
+    afPvc["appflowy/postgres<br/>pg_dump — CronJob 03:30 UTC"]
+    espoPvc["espocrm/mariadb<br/>mariadb-dump+gzip — 03:45 UTC<br/>xbstream Job pods ERROR live"]:::dead
+    postizPvc["postiz/postgres<br/>pg_dump — 04:00 UTC — SUSPENDED"]:::dead
+    n8nPvc["n8n SQLite<br/>sqlite3 .backup+gzip — 04:15 UTC"]
+    afMinio["appflowy/minio<br/>rclone sync — 04:30 UTC"]
+    kumaPvc["uptime-kuma SQLite<br/>sqlite3 .backup — 04:45 UTC"]
+    stateDb["k3s datastore state.db (kine/SQLite)<br/>+ server/{cred,tls,manifests,…}"]
+  end
+
+  subgraph OMV["omv host (systemd)"]
+    k3sTimer["k3s-state-backup.timer — hourly<br/>sqlite .backup + AES-256-CBC tar<br/>48-file retention"]
+    ncTimer["nextcloud-backup.timer — 03:15 EET +≤10m<br/>pg_dump nextcloud-db + config/"]
+    defrag["k3s-etcd-defrag.timer — Sun 04:30<br/>(maintenance, not a backup)"]:::dead
+    etcdOld["infrastructure/etcd-backup — DEAD config<br/>since SQLite switch 2026-07-22"]:::dead
+    verify["CronJob omv-backup-verify<br/>freshness <2h SLO → Slack"]
+  end
+
+  subgraph NC["Nextcloud data on omv"]
+    ncDb[("nextcloud-db pg :5432")]
+    ncConf[("config/ dir")]
+  end
+
+  subgraph TGT["targets"]
+    nas[("NAS mount on omv<br/>/srv/dev-disk-…-400f767a89d7<br/>Backups/k3s-db · NAS-Backup/nextcloud/nightly<br/>14-day rotation")]:::ds
+    r2[("Cloudflare R2 datalake-bucket<br/>pvc-backups/<app>/daily/<br/>k3s-state/ (rclone S3 API)")]:::ds
+    slack["Slack C09AF5W3X16"]
+  end
+
+  subgraph GAPS["not verified this pass"]
+    haBak["OMV-HA mail backup — none found"]:::unverified
+    offBak["office-1 SocialAuto/wsl backup — none found"]:::unverified
+  end
+
+  afPvc --> r2
+  espoPvc --> r2
+  postizPvc --> r2
+  n8nPvc --> r2
+  afMinio --> r2
+  kumaPvc --> r2
+  stateDb --> k3sTimer
+  k3sTimer -->|"local copy"| nas
+  k3sTimer -->|"rclone copy --max-age 2h"| r2
+  ncTimer --> ncDb
+  ncTimer --> ncConf
+  ncTimer --> nas
+  verify -->|"watch Backups/k3s-db"| nas
+  verify --> slack
+
+  subgraph DR["restore paths"]
+    r1["k3s: stop k3s-k3s-omv.service →<br/>swap state.db (+ server config tar) → start"]
+    r2r["PVC apps: rclone copy R2 →<br/>restore dump into app pod"]
+    r3["nextcloud: restore pg_dump + config/<br/>from nightly/<ts>"]
+  end
+  r2 -.-> r2r
+  nas -.-> r3
+  nas -.-> r1
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef dead fill:#f1f3f5,stroke:#868e96,stroke-dasharray:2 3,color:#868e96
+  classDef ds fill:#f3e8ff,stroke:#7048e8,color:#1a1a1a
+
+  class afPvc,n8nPvc,afMinio,kumaPvc,stateDb,k3sTimer,ncTimer,ncDb,ncConf,verify,slack,r1,r2r,r3 verified

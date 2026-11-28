@@ -1,0 +1,77 @@
+%% 07-observability — monitoring/logging/alerting topology.
+%% Sources: kubectl get pods/svc -A (2026-11-28), infrastructure/monitoring/*.yaml,
+%% docs/cluster/in-cluster-monitoring.md, docker ps on omv + office-1.
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["verified"]:::verified
+    L2["unverified path"]:::unverified
+    L3["scaled-to-0 / disabled"]:::dead
+  end
+
+  subgraph MON["omv k3s — ns monitoring"]
+    prom["prometheus-0 2/2<br/>kube-prometheus-stack"]
+    am["alertmanager-0 2/2"]
+    graf["kube-prom-grafana 3/3<br/>NodePort :30850 → grafana.cloudless.gr"]
+    loki["loki-0 2/2<br/>NodePort :30100"]
+    canary["loki-canary"]
+    prt["promtail DaemonSet"]
+    bb["blackbox-exporter<br/>probes public hostnames"]
+    cfx["cloudflare-exporter"]
+    nex["kube-prom-prometheus-node-exporter"]
+    ksm["kube-state-metrics"]
+    mqx["mosquitto MQTT<br/>NodePort :31883"]
+    svcM["scraper ServiceMonitors:<br/>cloudflared-metrics · tailscale-metrics<br/>socialauto-metrics · n8n-metrics"]
+    opsV["ops-verify CronJob — 3× Error pods"]:::dead
+  end
+
+  subgraph AL["ns alert-manager"]
+    aapi["alert-api ×1<br/>NodePort :30820 → logs.cloudless.gr<br/>(ESP32/fleet alert API, MQTT publisher)"]
+  end
+
+  subgraph PUSH["push / uptime"]
+    ntfyN["ns ntfy — ntfy ×1<br/>NodePort :30080 → ntfy*.cloudless.gr"]
+    kuma["ns uptime-kuma — ×1<br/>NodePort :32501 → kuma.cloudless.gr"]
+    ksb["kuma-slack-bridge — replicas=0"]:::dead
+    kumaD["Docker uptime-kuma on omv :3001<br/>(second instance, not the public one)"]
+  end
+
+  subgraph SRC["scrape / log sources"]
+    cluster["k3s pods + node omv"]
+    off1["office-1 containers<br/>promtail + social-api LOKI_PUSH"]
+    espo["ns espocrm — espocrm-exporter"]
+    cfEdge["Cloudflare API<br/>(zone metrics)"]
+    ext["public HTTPS targets<br/>*.cloudless.gr"]
+  end
+
+  slack["Slack C09AF5W3X16<br/>(in-cluster CronJob alerts)"]
+  cronj["21 in-cluster CronJobs<br/>(cluster-alerts 5m, omv-disk-watchdog 15m,<br/>omv-backup-verify 6h, auto-healer 3m, …)"]
+
+  prom -->|"scrape"| nex
+  prom -->|"scrape"| ksm
+  prom -->|"scrape"| bb
+  prom -->|"scrape"| cfx
+  prom -->|"scrape"| svcM
+  prom -->|"scrape"| espo
+  bb -->|"probe HTTPS:443"| ext
+  cfx -->|"query API"| cfEdge
+  prom --> am
+  am -.->|"receivers not in repo<br/>Slack/ntfy wiring unverified"| ntfyN
+  graf -->|"datasource"| prom
+  graf -->|"datasource"| loki
+  prt -->|"push logs"| loki
+  off1 -->|"HTTP:30100 (VIP 192.168.1.200)"| loki
+  canary -->|"probe"| loki
+  aapi -->|"publish MQTT"| mqx
+  aapi -.->|"alerts"| ntfyN
+  kuma -->|"monitor HTTPS"| ext
+  kuma -.-> ksb
+  cronj -->|"alert webhooks"| slack
+  cronj -.-> ntfyN
+  cluster --- prom
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef dead fill:#f1f3f5,stroke:#868e96,stroke-dasharray:2 3,color:#868e96
+
+  class prom,am,graf,loki,canary,prt,bb,cfx,nex,ksm,mqx,svcM,aapi,ntfyN,kuma,kumaD,cluster,off1,espo,cfEdge,ext,slack,cronj verified

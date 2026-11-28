@@ -1,5 +1,7 @@
 # Nextcloud on omv (192.168.1.128) - host-side config (applied 2026-10-31)
 
+Architecture: [ARCHITECTURE.md](./ARCHITECTURE.md).
+
 ## compose-files/workspace/compose.yml - `nextcloud` service volumes
 
 ```yaml
@@ -76,3 +78,18 @@ Writes NAS-Backup/nextcloud/nightly/<ts>/ (pg_dump gz + config/), 14-day rotatio
 ## Known integrity-check deviations (intentional, local customisations)
 
 .htaccess, robots.txt modified; extra files skill.md, .well-known/oauth-protected-resource(.php), .well-known/agent-skills/index.json.
+
+## Related services observed on the host (2026-11-28)
+
+Also in compose project `workspace` (container name ← compose service):
+`collabora` ← `collabora` (Collabora Online, published `:9980`, public
+`office.cloudless.gr`) and `nextcloud-appapi-harp` ← `appapi-harp`.
+notify-push is published at `:7867` and is also reachable as
+`push.cloudless.gr`. A separate compose project `talk-sip-bridge` runs
+container `talk-sip-bridge`. These were present and (except the SIP
+bridge, which was still `health: starting` at check time) healthy; they
+are not configured by the files in this folder.
+
+The Docker `DOCKER`-chain issue in the tunnel section above was the
+root cause of ~30% request hangs and Talk `502`s; recreating the
+affected containers regenerates the missing `ACCEPT` rules.

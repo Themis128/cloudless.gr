@@ -1,0 +1,113 @@
+%% 06-socialauto-office1 — SocialAuto cu130-slim on office-1 (WSL2/Docker Desktop).
+%% Sources: docker ps -a on office-1 (read-only, 2026-11-28 ~20:0x EET) and
+%% deploy/socialauto-standalone/docker-compose.yml (project socialauto-standalone).
+flowchart TB
+  subgraph Legend["Legend"]
+    direction LR
+    L1["verified running"]:::verified
+    L2["exited at check / unverified"]:::unverified
+    L3["datastore"]:::ds
+  end
+
+  pub["social.cloudless.gr (Cloudflare Access)"]
+  scf["social-cloudflared container<br/>token tunnel (dashboard ingress)"]
+
+  subgraph OFF["office-1 — Docker Desktop / WSL2 — project socialauto-standalone"]
+    subgraph EDGE["edge"]
+      gw["social-api-gateway<br/>nginx :80"]
+      fe["social-frontend :8082→8083"]
+      api["social-api :8083→8000 (healthy)<br/>→ postgres, redis, minio"]
+      met["social-metrics nginx :9390"]
+    end
+
+    subgraph WORK["celery workers (image cu130-slim backend)"]
+      wd["worker-default Q:default"]
+      wm["worker-media Q:media"]
+      wme["worker-meta Q:meta"]
+      wmsg["worker-messenger Q:messenger"]
+      wp["worker-publishing Q:publishing"]
+      wr["worker-reports Q:reports"]
+      beat["celery-beat"]
+      flower["flower :5555 (healthy)"]
+    end
+
+    subgraph SIDE["browser sidecars"]
+      sLi["linkedin-browser-sidecar :9225"]
+      sFb["facebook-browser-sidecar :9226"]
+      sTt["tiktok-browser-sidecar :9224"]
+      sMsgr["messenger-sidecar :9230"]
+      sEng["engagement-browser :6080/:9223"]
+      sNoV["browser-novnc"]
+    end
+
+    subgraph DATA["data"]
+      pg[("social-postgres :5433→5432 (pg17)")]:::ds
+      rds[("redis :6379")]:::ds
+      minio[("minio :9101/:9102")]:::ds
+      chroma[("chroma :8001→8000")]:::ds
+      pg2[("postgres :5432 (pg16 — infisical db)")]:::ds
+    end
+
+    subgraph AUTO["automation + ai"]
+      n8n["n8n 2.47.0 :5678<br/>+ n8n-task-runner :5680"]
+      comfy["social-media-comfyui-gpu :8000<br/>EXITED (143) ~20:0x"]:::unverified
+      oll["ollama :11434"]
+      jup["social-jupyter :8888"]
+    end
+
+    subgraph OPS["ops/support"]
+      inf["infisical :8090→8080"]
+      port["portainer :9000/:9443"]
+      stx["stack-ops · stack-watchers :9099<br/>compose-healer · dmr-watchdog · autoheal"]
+      dsb["dockersock-bridge :2375 · docker-socket-proxy :2375"]
+      prm["promtail"]
+      mcp["MCPs: linkedin-mcp · airbyte-mcp :9329<br/>nextcloud-mcp :9231 · pg-mcp"]
+    end
+  end
+
+  subgraph OTHER["other compose projects also running"]
+    mau["mautic + mautic-cron + mautic-db :8021"]
+    swe["swetrix-selfhost: nginx :80 · api · clickhouse · redis"]
+    mtx["continuwuity :8008 + mautrix-meta"]
+    misc["languagetool · warp-proxy · adb-shim<br/>env-manager · dmr-lan-proxy :12436"]
+  end
+
+  omv["omv Loki :30100 (VIP 192.168.1.200)"]
+  omvMail["OMV-HA Postfix :587<br/>(mail.cloudless.gr→192.168.1.130)"]
+
+  pub --> scf
+  scf -.->|"dashboard-managed ingress<br/>exact origin port not in repo"| gw
+  fe -->|"depends_on healthy"| api
+  gw -.-> api
+  wd --> pg
+  wd --> rds
+  wm --> pg
+  wm --> rds
+  wme --> pg
+  wme --> rds
+  wmsg --> pg
+  wmsg --> rds
+  wp --> pg
+  wp --> rds
+  wr --> pg
+  wr --> rds
+  beat --> rds
+  api --> pg
+  api --> rds
+  api --> minio
+  n8n -.-> api
+  sLi -.-> api
+  sFb -.-> api
+  sTt -.-> api
+  sMsgr -.-> api
+  prm -->|"push logs"| omv
+  api -->|"LOKI_PUSH_URL :30100"| omv
+  api -->|"SMTP STARTTLS :587"| omvMail
+
+  classDef verified fill:#e7f5e9,stroke:#2f9e44,color:#1a1a1a
+  classDef unverified fill:#fff4e6,stroke:#d9480f,stroke-dasharray:5 4,color:#d9480f
+  classDef ds fill:#f3e8ff,stroke:#7048e8,color:#1a1a1a
+  classDef cf fill:#fde8d8,stroke:#dd6b20,color:#1a1a1a
+
+  class pub,scf,gw,fe,api,met,wd,wm,wme,wmsg,wp,wr,beat,flower,sLi,sFb,sTt,sMsgr,sEng,sNoV,n8n,oll,jup,inf,port,stx,dsb,prm,mcp,mau,swe,mtx,misc,omv,omvMail verified
+  class scf,pub cf
