@@ -12,6 +12,30 @@ into the datalake for GA4-combined UX decisions.
 
 Project ID: `zjkh7uzevc` (`NEXT_PUBLIC_CLARITY_PROJECT_ID`).
 
+## Tag-side surface (`src/lib/clarity-client.ts`)
+
+The API only ships aggregates; the richer signals live in the tag. All
+helpers are consent-gated (`hasAnalyticsConsent`) and no-op when unloaded:
+
+- **Custom tags** (set automatically in `ClarityAnalytics.tsx`):
+  `locale`, `page_type` (home/services/store/blog/case-studies/contact/
+  consultation/auth/dashboard/admin/pricing/links/other), `logged_in`.
+- **`clarity("identify", username)`** — ties sessions to the site
+  username for authed visitors; recordings become attributable per-user.
+- **Smart events** (`clarity("event", …)`):
+  - all 6 funnel events via `trackFunnelEvent` — `search_query`,
+    `search_result`, `search_click`, `search_buy`, `rec_impression`,
+    `rec_click`
+  - `purchase` (Ga4PurchaseBeacon), `consultation_booked`
+    (ConsultationBooking), `contact_submit` (ContactFormSection),
+    `signup` (auth/signup)
+- **`clarity("upgrade", reason)`** — prioritizes processing of
+  `purchase` and `consultation` session recordings.
+
+In the dashboard: filter recordings/heatmaps by tag or event, build
+funnels from the smart events, and link the GA4 property
+(Settings → Setup → Google Analytics) to attach recordings to GA audiences.
+
 ## Data Export API budget (hard)
 
 - **10 requests/project/day** — shared with SocialAuto's `clarity-sync`
