@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { Link } from "@/i18n/navigation";
+import Ga4PurchaseBeacon from "@/components/analytics/Ga4PurchaseBeacon";
 
 export const metadata: Metadata = {
   title: "Order Confirmed",
@@ -59,6 +60,7 @@ const nextSteps: {
 export default function SuccessPage() {
   return (
     <>
+      <Ga4PurchaseBeacon />
       <section className="bg-void scanlines relative py-20 md:py-28">
         <div className="cyber-grid absolute inset-0 opacity-20" />
         <div className="relative z-10 mx-auto max-w-3xl px-6 text-center">

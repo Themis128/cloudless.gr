@@ -318,10 +318,14 @@ describe("SignUpPage OTP confirm + resend", () => {
         screen.getByRole("button", { name: /confirm account/i }).closest("form")!
       );
     });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const [url, init] = fetchMock.mock.calls[1] as [string, { body: string }];
-    expect(url).toBe("/api/auth/activate");
-    expect(JSON.parse(init.body)).toMatchObject({
+    // GA4 sign_up also posts to /api/analytics/event — select by URL, not index.
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/activate", expect.anything())
+    );
+    const activateCall = fetchMock.mock.calls.find(
+      ([u]) => u === "/api/auth/activate"
+    ) as [string, { body: string }];
+    expect(JSON.parse(activateCall[1].body)).toMatchObject({
       email: "a@b.com",
       otp: "654321",
       token: "tok-1",
@@ -376,8 +380,14 @@ describe("SignUpPage OTP confirm + resend", () => {
         screen.getByRole("button", { name: /confirm account/i }).closest("form")!
       );
     });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    const body = JSON.parse((fetchMock.mock.calls[2] as [string, { body: string }])[1].body);
+    // GA4 sign_up also posts to /api/analytics/event — select by URL, not index.
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/activate", expect.anything())
+    );
+    const activateCall = fetchMock.mock.calls.find(
+      ([u]) => u === "/api/auth/activate"
+    ) as [string, { body: string }];
+    const body = JSON.parse(activateCall[1].body);
     expect(body.token).toBe("tok-2");
   });
 

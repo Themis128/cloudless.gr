@@ -8,6 +8,7 @@ import { translate } from "@/lib/i18n";
 import { useCurrentLocale } from "@/lib/use-locale";
 import { isValidPlan } from "@/lib/plans";
 import TurnstileWidget from "@/components/TurnstileWidget";
+import { trackClientEvent } from "@/lib/track-client-event";
 
 function SignUpForm() {
   const [locale] = useCurrentLocale();
@@ -112,6 +113,7 @@ function SignUpForm() {
         return;
       }
       setStep("done");
+      trackClientEvent("sign_up", { method: "email" });
     } catch {
       setError(t("auth.confirmFailed", "Confirmation failed"));
     } finally {

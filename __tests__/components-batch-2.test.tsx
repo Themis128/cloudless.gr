@@ -265,7 +265,11 @@ describe("TierTable", () => {
     expect(conversionMock).toHaveBeenCalledWith(
       expect.objectContaining({ campaign: "camp1", tier: "pro", conversionId: 42 })
     );
-    const payload = JSON.parse(String(fetchMock.mock.calls.at(-1)![1]!.body));
+    // GA4 generate_lead also posts to /api/analytics/event — pick the contact call.
+    const contactCall = fetchMock.mock.calls
+      .filter(([u]) => u === "/api/contact")
+      .at(-1)!;
+    const payload = JSON.parse(String(contactCall[1]!.body));
     expect(payload.service).toBe("camp1 — Pro");
     expect(payload.attribution).toEqual({ source: "li", campaign: "c1" });
   });
