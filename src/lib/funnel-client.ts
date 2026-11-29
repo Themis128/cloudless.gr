@@ -85,6 +85,12 @@ export function trackFunnelEvent(
   if (typeof globalThis.fetch !== "function") return;
   if (!hasAnalyticsConsent()) return;
 
+  try {
+    globalThis.window?.clarity?.("event", event);
+  } catch {
+    // instrumentation must never break the funnel write
+  }
+
   const body = {
     event,
     session_id: getFunnelSessionId(),

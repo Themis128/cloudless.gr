@@ -11,6 +11,7 @@ import {
 import { translate } from "@/lib/i18n";
 import { useCurrentLocale } from "@/lib/use-locale";
 import { getStoredAttribution } from "@/lib/lead-attribution";
+import { clarityEvent, clarityUpgrade } from "@/lib/clarity-client";
 import { trackClientEvent } from "@/lib/track-client-event";
 
 interface TimeSlot {
@@ -124,6 +125,8 @@ export default function ConsultationBooking() {
           value: 0,
           currency: "EUR",
         });
+        clarityEvent("consultation_booked");
+        clarityUpgrade("consultation");
       } else {
         setStatus(BOOK_ERROR);
         // The slot may have just been taken — refresh availability and

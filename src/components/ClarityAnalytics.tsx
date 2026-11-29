@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useCookieConsent } from "@/context/CookieConsentContext";
+import { useAuth } from "@/context/AuthContext";
 
 declare global {
   interface Window {
@@ -27,9 +28,21 @@ declare global {
  * way to end an active recording (the reloaded page sees consent=false and
  * never re-injects). Mirrors ConsentGatedPixel / the retired HotjarAnalytics.
  */
+/** Coarse page bucket for segmentation (keeps the tag cardinality low). */
+function pageType(pathname: string): string {
+  if (pathname === "/" || /^\/(en|el|fr|de)\/?$/.test(pathname)) return "home";
+  const seg = pathname.split("/").filter(Boolean);
+  const first = seg[0] === "en" || seg[0] === "el" || seg[0] === "fr" || seg[0] === "de" ? seg[1] : seg[0];
+  if (["services", "store", "blog", "case-studies", "contact", "consultation", "auth", "dashboard", "admin", "pricing", "links"].includes(first ?? "")) {
+    return first ?? "other";
+  }
+  return "other";
+}
+
 export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
   const projectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
   const { preferences, hasConsented } = useCookieConsent();
+  const { user } = useAuth();
   const injectedRef = useRef(false);
 
   useEffect(() => {
@@ -81,12 +94,20 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
         ad_Storage: preferences.marketing ? "granted" : "denied",
         analytics_Storage: "granted",
       });
-      // Custom tag: segment recordings/heatmaps/funnels by site locale.
+      // Custom tags: segment recordings/heatmaps/funnels by locale,
+      // page bucket and auth state.
       w.clarity("set", "locale", document.documentElement.lang || "en");
+      w.clarity("set", "page_type", pageType(window.location.pathname));
+      w.clarity("set", "logged_in", user ? "yes" : "no");
+      // Tie the session to the site username so recordings are
+      // attributable per-user in the dashboard (stable, non-email id).
+      if (user?.username) {
+        w.clarity("identify", user.username);
+      }
     } catch {
       // consent API is best-effort — collection already gated by injection
     }
-  }, [hasConsented, preferences.analytics, preferences.marketing, projectId, nonce]);
+  }, [hasConsented, preferences.analytics, preferences.marketing, projectId, nonce, user]);
 
   return null;
 }
