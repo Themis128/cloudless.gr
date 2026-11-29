@@ -377,11 +377,16 @@ export const staticLabProjects: Project[] = [
     startDate: "2025-04-19",
     dueDate: "",
     description:
-      "Vineyard climate-forecasting platform — XGBoost regression models predict temperature, humidity, wind and pressure across six Greek wine regions. The live Streamlit app serves real-time per-region forecasts, dataset upload with on-demand model retraining, KPI correlation analytics, and automated PDF report export. Built for an MSc Data Analytics dissertation.",
+      "Wine-quality forecasting platform — an XGBoost regression model predicts grape and wine quality scores from daily climate records (temperature, humidity, wind, pressure, rainfall) across 17 Greek wine regions. The live Streamlit app serves per-region predictions, dataset upload with on-demand model retraining, KPI analytics, and PDF report export. Built for an MSc Data Analytics dissertation.",
     budget: null,
     progress: 100,
     tags: ["Streamlit", "XGBoost", "Forecasting", "Python", "Pandas", "dissertation"],
     url: "https://xgboost-forecasting.streamlit.app/",
-    audience: ["Data scientists", "ML engineers", "Viticulture & agri analysts", "Students & researchers"],
+    audience: [
+      "Data scientists",
+      "ML engineers",
+      "Viticulture & agri analysts",
+      "Students & researchers",
+    ],
   },
 ];
