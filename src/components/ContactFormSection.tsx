@@ -12,6 +12,7 @@ import { useCurrentLocale } from "@/lib/use-locale";
 import { trackPixelEvent } from "@/lib/meta-pixel";
 import { getStoredAttribution } from "@/lib/lead-attribution";
 import { fireCampaignConversion } from "@/lib/fire-campaign-conversion";
+import { trackClientEvent } from "@/lib/track-client-event";
 import { getCampaign } from "@/data/campaigns";
 
 const serviceOptions = [
@@ -232,6 +233,14 @@ export default function ContactFormSection({ source = "" }: { source?: string })
           },
           data?.eventId
         );
+
+        // GA4 `generate_lead` — standard recommended event so the property
+        // can mark it as a key event for Ads optimization.
+        trackClientEvent("generate_lead", {
+          content_name: payload.service || "contact_form",
+          ...(source ? { source } : {}),
+          ...(effectiveCampaign ? { campaign: effectiveCampaign } : {}),
+        });
 
         // Campaign / fit-call arrivals dual-fire LinkedIn Insight Tag + CAPI.
         if (effectiveCampaign) {

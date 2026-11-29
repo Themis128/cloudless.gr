@@ -4,6 +4,7 @@ import { useState, useRef, type FormEvent, type MouseEvent } from "react";
 import type { Campaign, Locale, Tier } from "@/data/campaigns";
 import { getStoredAttribution } from "@/lib/lead-attribution";
 import { fireCampaignConversion } from "@/lib/fire-campaign-conversion";
+import { trackClientEvent } from "@/lib/track-client-event";
 
 // Design tokens — extracted to satisfy sonarjs/no-duplicate-string (S1192).
 // Each value is used 3+ times across the JSX and <style jsx> block.
@@ -85,6 +86,11 @@ export default function TierTable({ campaign, locale }: Props) {
             email: payload.email,
             phone: payload.phone,
           },
+        });
+        trackClientEvent("generate_lead", {
+          content_name: payload.service,
+          campaign: campaign.slug,
+          tier: selectedTier.id,
         });
       } else {
         setFormStatus(FORM_STATUS_ERROR);

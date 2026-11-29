@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatPrice } from "@/lib/format-price";
 import ProductIcon from "@/components/store/ProductIcon";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { trackGa4BeginCheckout } from "@/lib/ga4-ecommerce";
 
 /* Cart drawer — MWG `navigation-drawer` pattern: a modal <dialog> whose
  * horizontal scroll-snap position IS the open/closed state. The sheet's
@@ -229,6 +230,11 @@ export default function CartSlideOver() {
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
       if (res.ok && data.url) {
+        trackGa4BeginCheckout({
+          value: totalPrice / 100,
+          currency: items[0]?.product.currency?.toUpperCase() ?? "EUR",
+          itemCount: totalItems,
+        });
         clearCart();
         window.location.href = data.url;
         return;

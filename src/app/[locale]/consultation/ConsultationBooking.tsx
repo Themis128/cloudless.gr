@@ -11,6 +11,7 @@ import {
 import { translate } from "@/lib/i18n";
 import { useCurrentLocale } from "@/lib/use-locale";
 import { getStoredAttribution } from "@/lib/lead-attribution";
+import { trackClientEvent } from "@/lib/track-client-event";
 
 interface TimeSlot {
   start: string;
@@ -118,6 +119,11 @@ export default function ConsultationBooking() {
         setMeetingLink(data?.meetingLink ?? null);
         setTalkLink(data?.talkLink ?? null);
         setStatus(BOOK_DONE);
+        trackClientEvent("generate_lead", {
+          content_name: "consultation_booking",
+          value: 0,
+          currency: "EUR",
+        });
       } else {
         setStatus(BOOK_ERROR);
         // The slot may have just been taken — refresh availability and

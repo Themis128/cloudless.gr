@@ -84,6 +84,10 @@ export default function PlaybookLeadForm() {
         setEmail("");
         setName("");
         trackClientEvent("playbook_lead_submit", { delivery: data.delivery ?? "email" });
+        trackClientEvent("generate_lead", {
+          content_name: "playbook",
+          lead_source: "playbook",
+        });
       } else {
         setStatus("error");
         setMessage(

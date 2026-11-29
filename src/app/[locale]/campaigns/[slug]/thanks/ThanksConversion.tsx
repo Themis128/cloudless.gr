@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { fireCampaignConversion } from "@/lib/fire-campaign-conversion";
+import { trackGa4Purchase } from "@/lib/ga4-ecommerce";
 
 /**
  * Dual-fires the LinkedIn conversion exactly once:
@@ -35,6 +36,11 @@ export default function ThanksConversion({
       orderId,
       conversionId,
     });
+
+    // GA4 `purchase` — orderId is the Stripe Checkout Session id; the
+    // helper dedupes per session and resolves value/currency itself.
+    // Skipped for fit-call signups (no Stripe session).
+    if (orderId) void trackGa4Purchase(orderId);
   }, [conversionId, campaign, tier, orderId]);
 
   return null;
