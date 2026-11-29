@@ -81,6 +81,8 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
         ad_Storage: preferences.marketing ? "granted" : "denied",
         analytics_Storage: "granted",
       });
+      // Custom tag: segment recordings/heatmaps/funnels by site locale.
+      w.clarity("set", "locale", document.documentElement.lang || "en");
     } catch {
       // consent API is best-effort — collection already gated by injection
     }
