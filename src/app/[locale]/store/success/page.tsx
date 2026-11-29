@@ -57,15 +57,10 @@ const nextSteps: {
   },
 ];
 
-export default async function SuccessPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ session_id?: string }>;
-}) {
-  const { session_id } = await searchParams;
+export default function SuccessPage() {
   return (
     <>
-      <Ga4PurchaseBeacon orderId={session_id} />
+      <Ga4PurchaseBeacon />
       <section className="bg-void scanlines relative py-20 md:py-28">
         <div className="cyber-grid absolute inset-0 opacity-20" />
         <div className="relative z-10 mx-auto max-w-3xl px-6 text-center">
