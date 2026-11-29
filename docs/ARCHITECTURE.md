@@ -1,5 +1,7 @@
 # cloudless.gr platform architecture
 
+> **Historical (pre-2026-08-08).** the 2-node keepalived/VIP HA cluster was retired on 2026-08-08; k3s is single-node on `omv` and omv-ha is a mail host. Kept for reference — do not follow as current ops.
+
 Overview of the hosts, public edge, and self-hosted platforms that make
 up cloudless.gr. This is the canonical platform map; detailed runbooks
 live in the per-platform docs linked below.
