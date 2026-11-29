@@ -382,11 +382,6 @@ export const staticLabProjects: Project[] = [
     progress: 100,
     tags: ["Streamlit", "TPOT", "AutoML", "scikit-learn", "Python", "dissertation"],
     url: "https://github.com/Themis128/tpot-wine",
-    audience: [
-      "Data scientists",
-      "ML engineers",
-      "Wine & agri analysts",
-      "Students & researchers",
-    ],
+    audience: ["Data scientists", "ML engineers", "Wine & agri analysts", "Students & researchers"],
   },
 ];
