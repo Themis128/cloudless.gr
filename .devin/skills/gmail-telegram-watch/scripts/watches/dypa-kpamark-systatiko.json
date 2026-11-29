@@ -1,0 +1,6 @@
+{
+  "name": "dypa-kpamark-systatiko",
+  "query": "in:sent to:kpamark@dypa.gov.gr subject:συστατικό newer_than:30d",
+  "alert_prefix": "ΚΠΑ2 Μαρκόπουλου — τοποθέτηση (θέση 114) replied!",
+  "chat_id": "7017840434"
+}
