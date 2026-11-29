@@ -369,7 +369,7 @@ export const staticLabProjects: Project[] = [
   },
   {
     id: "lab-wine-quality-dashboard",
-    name: "Dashboards",
+    name: "XGBoost Vineyard Forecasting",
     status: "Completed",
     priority: "Medium",
     type: "Internal",
@@ -377,11 +377,11 @@ export const staticLabProjects: Project[] = [
     startDate: "2025-04-19",
     dueDate: "",
     description:
-      "Greek wine-quality prediction platform — TPOT AutoML trains per-region pipelines, a Streamlit dashboard serves model exploration and live predictions, and batch jobs emit CSV + PDF reports. Built as a data-science dissertation: regional datasets, automated model selection, and an interactive results UI.",
+      "Vineyard climate-forecasting platform — XGBoost regression models predict temperature, humidity, wind and pressure across six Greek wine regions. The live Streamlit app serves real-time per-region forecasts, dataset upload with on-demand model retraining, KPI correlation analytics, and automated PDF report export. Built for an MSc Data Analytics dissertation.",
     budget: null,
     progress: 100,
-    tags: ["Streamlit", "TPOT", "AutoML", "scikit-learn", "Python", "dissertation"],
-    url: "https://github.com/Themis128/tpot-wine",
-    audience: ["Data scientists", "ML engineers", "Wine & agri analysts", "Students & researchers"],
+    tags: ["Streamlit", "XGBoost", "Forecasting", "Python", "Pandas", "dissertation"],
+    url: "https://xgboost-forecasting.streamlit.app/",
+    audience: ["Data scientists", "ML engineers", "Viticulture & agri analysts", "Students & researchers"],
   },
 ];
