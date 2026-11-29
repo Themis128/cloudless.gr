@@ -13,10 +13,11 @@
  *   REPORT_TO             — recipient (default tbaltzakis@cloudless.gr)
  *   REPORT_FROM           — sender (default "Cloudless UX <reports@cloudless.gr>")
  */
+import { readFile } from "node:fs/promises";
 import { r2Get } from "./_r2-config.mjs";
 
-const GOLD_KEY = "lake/snapshots/admin-datalake.json";
-const UX_INSIGHTS_KEY = "lake/snapshots/insights/ux.json";
+const GOLD_KEY = process.env.GOLD_KEY || "lake/snapshots/admin-datalake.json";
+const UX_INSIGHTS_KEY = process.env.UX_INSIGHTS_KEY || "lake/snapshots/insights/ux.json";
 
 const REPORT_TO = process.env.REPORT_TO || "tbaltzakis@cloudless.gr";
 const REPORT_FROM = process.env.REPORT_FROM || "Cloudless UX <reports@cloudless.gr>";
@@ -32,7 +33,10 @@ const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v * 10
 
 async function getJson(key) {
   try {
-    const buf = await r2Get(key);
+    // file: prefix = local fixture (testing / offline render checks)
+    const buf = key.startsWith("file:")
+      ? await readFile(key.slice(5))
+      : await r2Get(key);
     return JSON.parse(buf.toString("utf8"));
   } catch (e) {
     console.warn(`[ux-report] ${key} unavailable: ${String(e).slice(0, 160)}`);
