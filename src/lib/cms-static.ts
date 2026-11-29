@@ -367,4 +367,26 @@ export const staticLabProjects: Project[] = [
       "Students & researchers",
     ],
   },
+  {
+    id: "lab-wine-quality-dashboard",
+    name: "Dashboards",
+    status: "Completed",
+    priority: "Medium",
+    type: "Internal",
+    owner: "Cloudless",
+    startDate: "2025-04-19",
+    dueDate: "",
+    description:
+      "Greek wine-quality prediction platform — TPOT AutoML trains per-region pipelines, a Streamlit dashboard serves model exploration and live predictions, and batch jobs emit CSV + PDF reports. Built as a data-science dissertation: regional datasets, automated model selection, and an interactive results UI.",
+    budget: null,
+    progress: 100,
+    tags: ["Streamlit", "TPOT", "AutoML", "scikit-learn", "Python", "dissertation"],
+    url: "https://github.com/Themis128/tpot-wine",
+    audience: [
+      "Data scientists",
+      "ML engineers",
+      "Wine & agri analysts",
+      "Students & researchers",
+    ],
+  },
 ];
