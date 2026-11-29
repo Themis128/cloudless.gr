@@ -761,6 +761,178 @@ function rfmChurn(rfmRows, churnRows) {
 	return out.sort((a, b) => (Number(b.monetary) || 0) - (Number(a.monetary) || 0));
 }
 
+// ── Clarity UX sections ─────────────────────────────────────────────
+// lake/clarity-insights/insights.parquet rows: one per
+// (fetched_date, dimension, dimension_value) over a rolling 72h window,
+// with sessions/users/scroll-depth + the friction metric family.
+
+function clarityDimTable(rows, dimension, limit = 15) {
+	const dim = rows.filter((r) => r.dimension === dimension);
+	dim.sort((a, b) => (b.total_session_count || 0) - (a.total_session_count || 0));
+	return dim.slice(0, limit).map((r) => ({
+		value: r.dimension_value,
+		sessions: r.total_session_count,
+		users: r.distinct_user_count,
+		scroll_depth: Math.round((r.scroll_depth || 0) * 10) / 10,
+		dead_clicks: r.dead_click_count,
+		rage_clicks: r.rage_click_count,
+		error_clicks: r.error_click_count,
+		excessive_scroll: r.excessive_scroll_count,
+		quickbacks: r.quickback_click_count,
+		script_errors: r.script_error_count,
+	}));
+}
+
+function uxFriction(rows) {
+	const fetched = rows.map((r) => r.fetched_date).sort().pop() ?? null;
+	const sessions = rows
+		.filter((r) => r.dimension === "Device")
+		.reduce((a, r) => a + (r.total_session_count || 0), 0);
+	return {
+		fetched_date: fetched,
+		window_days: rows[0]?.window_days ?? 3,
+		sessions,
+		by_device: clarityDimTable(rows, "Device"),
+		by_page: clarityDimTable(rows, "URL", 20),
+		by_source: clarityDimTable(rows, "Source"),
+		by_browser: clarityDimTable(rows, "Browser"),
+		by_os: clarityDimTable(rows, "OS"),
+		by_country: clarityDimTable(rows, "Country/Region"),
+		by_channel: clarityDimTable(rows, "Channel"),
+		by_medium: clarityDimTable(rows, "Medium"),
+		by_campaign: clarityDimTable(rows, "Campaign"),
+	};
+}
+
+// GA4 sessionDefaultChannelGroup ↔ Clarity Source — best-effort mapper.
+// Clarity sources are referrer domains / "(direct)"-style labels.
+const SOURCE_TO_CHANNEL = [
+	[/google|bing|duckduckgo|yahoo|baidu|ecosia|yandex/i, "Organic Search"],
+	[
+		/facebook|instagram|threads|linkedin|l\.linkedin|t\.co|twitter|x\.com|tiktok|bsky|bluesky|reddit|youtube/i,
+		"Organic Social",
+	],
+	[/mail|newsletter|smtp|campaign|klaviyo|activecampaign/i, "Email"],
+	[/^direct$|^none$|^\(direct\)$|^unknown$|^$/i, "Direct"],
+];
+
+function channelOfSource(src) {
+	for (const [re, ch] of SOURCE_TO_CHANNEL) {
+		if (re.test(src)) return ch;
+	}
+	return "Referral";
+}
+
+const _frictionOf = (r) =>
+	(r?.dead_click_count || 0) +
+	(r?.rage_click_count || 0) +
+	(r?.error_click_count || 0) +
+	(r?.quickback_click_count || 0);
+
+function uxDecisions(clarityRows, ga4Channels, ga4Daily) {
+	const decisions = [];
+	const friction = (r) => _frictionOf(r);
+
+	// ── Channel join: GA4 sessions/engagement × Clarity-source friction ──
+	const srcAgg = new Map();
+	for (const r of clarityRows.filter((x) => x.dimension === "Source")) {
+		const ch = channelOfSource(String(r.dimension_value || ""));
+		const agg = srcAgg.get(ch) || { sessions: 0, friction: 0, scroll: 0, scrollN: 0 };
+		agg.sessions += r.total_session_count || 0;
+		agg.friction += friction(r);
+		if (r.scroll_depth) {
+			agg.scroll += r.scroll_depth;
+			agg.scrollN += 1;
+		}
+		srcAgg.set(ch, agg);
+	}
+	const channel_health = (ga4Channels || []).map((g) => {
+		const agg = srcAgg.get(g.channel_group) || { sessions: 0, friction: 0, scroll: 0, scrollN: 0 };
+		const frictionPerSession = agg.sessions > 0 ? Math.round((100 * agg.friction) / agg.sessions) / 100 : 0;
+		return {
+			channel_group: g.channel_group,
+			ga4_sessions: g.sessions,
+			engagement_rate: g.engagement_rate,
+			conversions: g.conversions,
+			clarity_sessions: agg.sessions,
+			clarity_friction_events: agg.friction,
+			friction_per_session: frictionPerSession,
+			avg_scroll_depth: agg.scrollN ? Math.round((agg.scroll / agg.scrollN) * 10) / 10 : null,
+		};
+	});
+
+	// ── Page friction: high-signal "fix first" list ──
+	const pages = clarityRows
+		.filter((r) => r.dimension === "URL")
+		.map((r) => ({
+			url: r.dimension_value,
+			sessions: r.total_session_count || 0,
+			friction_events: friction(r),
+			scroll_depth: Math.round((r.scroll_depth || 0) * 10) / 10,
+			script_errors: r.script_error_count || 0,
+			friction_per_session:
+				(r.total_session_count || 0) > 0
+					? Math.round((100 * friction(r)) / r.total_session_count) / 100
+					: 0,
+		}))
+		.sort((a, b) => b.friction_events - a.friction_events || b.sessions - a.sessions)
+		.slice(0, 15);
+
+	// ── Device experience gap ──
+	const devices = clarityDimTable(clarityRows, "Device");
+	const totalDeviceSessions = devices.reduce((a, d) => a + d.sessions, 0);
+
+	// ── Decision flags ──
+	for (const p of pages.filter((x) => x.friction_events > 0)) {
+		decisions.push({
+			severity: p.friction_per_session >= 1 ? "high" : "medium",
+			area: "page_friction",
+			evidence: `${p.friction_events} friction events on ${p.url} (${p.sessions} sessions)`,
+			action: "Watch the Clarity recording for this URL — dead/rage clicks mark a broken or misleading element.",
+		});
+	}
+	for (const d of devices) {
+		const share = totalDeviceSessions > 0 ? d.sessions / totalDeviceSessions : 0;
+		if (share >= 0.2 && d.scroll_depth > 0 && d.scroll_depth < 30) {
+			decisions.push({
+				severity: "medium",
+				area: "device_scroll",
+				evidence: `${d.value}: ${Math.round(share * 100)}% of sessions but scroll depth ${d.scroll_depth}%`,
+				action: "Above-the-fold content on this device class fails to pull — check layout/hero on that viewport.",
+			});
+		}
+	}
+	const scriptErrors = clarityRows.reduce((a, r) => a + (r.script_error_count || 0), 0);
+	if (scriptErrors > 0) {
+		decisions.push({
+			severity: "high",
+			area: "script_errors",
+			evidence: `${scriptErrors} script-error events across recorded sessions`,
+			action: "Correlate with Sentry issues — client JS errors are degrading sessions.",
+		});
+	}
+	for (const ch of channel_health) {
+		if (ch.ga4_sessions >= 10 && ch.friction_per_session >= 0.5) {
+			decisions.push({
+				severity: "medium",
+				area: "channel_fit",
+				evidence: `${ch.channel_group}: ${ch.ga4_sessions} GA4 sessions, ${ch.friction_per_session} friction/session`,
+				action: "Traffic from this channel lands on an experience that frustrates — check the landing page it hits.",
+			});
+		}
+	}
+
+	const latestDaily = (ga4Daily || []).slice(-7);
+	const weekSessions = latestDaily.reduce((a, r) => a + (r.sessions || 0), 0);
+	return {
+		sessions_7d_ga4: weekSessions,
+		channel_health,
+		page_friction: pages,
+		device_experience: devices,
+		decisions,
+	};
+}
+
 async function buildFreshness(keys) {
 	const { r2Head } = await import("./_r2-config.mjs");
 	const sources = {};
@@ -1014,6 +1186,21 @@ async function main() {
 			: sectionErr("telegram_funnel", "no telegram channel data yet")
 	);
 
+	// ── Clarity UX — behavior/friction truth, joined with GA4 volume ──
+	const clarity = await safeParquet("lake/clarity-insights/insights.parquet");
+	const ga4Daily = await safeParquet("lake/ga4-daily/daily.parquet");
+	const ga4Channels = await safeParquet("lake/ga4-channels/channels.parquet");
+	sections.push(
+		clarity
+			? sectionOk("ux_friction", uxFriction(clarity))
+			: sectionErr("ux_friction", "missing clarity parquet")
+	);
+	sections.push(
+		clarity
+			? sectionOk("ux_decisions", uxDecisions(clarity, ga4Channels ?? [], ga4Daily ?? []))
+			: sectionErr("ux_decisions", "missing clarity parquet")
+	);
+
 	const afWs = await safeParquet("lake/appflowy-workspaces/workspaces.parquet");
 	const afUsers = await safeParquet("lake/appflowy-users/users.parquet");
 	sections.push(
@@ -1034,6 +1221,9 @@ async function main() {
 		"lake/gsc-keywords/keywords.parquet",
 		"lake/gsc-countries/countries.parquet",
 		"lake/gsc-devices/devices.parquet",
+		"lake/ga4-daily/daily.parquet",
+		"lake/ga4-channels/channels.parquet",
+		"lake/clarity-insights/insights.parquet",
 		"lake/transactions/transactions.parquet",
 		"lake/sentry-issues/issues.parquet",
 		"lake/linkedin-ads/insights.parquet",

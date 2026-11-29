@@ -59,6 +59,7 @@ from those handlers.
 
 `acquisition_funnel`, `attribution` (hot D1 overlay), `top_keywords`,
 `linkedin_ads`, `linkedin_ads_audience`, `ads_funnel`, `top_errors`,
+`ux_friction`, `ux_decisions` (Clarity × GA4 — see `docs/integrations/CLARITY.md`),
 `espocrm_funnel`, `stripe_revenue`, `n8n_ops`,
 `postiz_ops` (history), `appflowy_activity`, `freshness`, plus the SocialAuto
 pack: `socialauto_ops`, `social_engagement`, `social_outliers`,
@@ -113,6 +114,7 @@ R2 datalake-bucket
    ├── lake/gsc-keywords/          gsc-to-r2
    ├── lake/ga4-daily/             ga4-to-r2
    ├── lake/ga4-channels/          ga4-to-r2
+   ├── lake/clarity-insights/      clarity-to-r2 (all 9 dims, 72h window)
    ├── lake/sentry-issues/         sentry-to-r2
    ├── lake/linkedin-ads/          linkedin-ads-to-r2
    ├── lake/espocrm-*/             espocrm-to-r2
