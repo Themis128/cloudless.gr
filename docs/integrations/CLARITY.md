@@ -38,6 +38,15 @@ funnels from the smart events. The GA4 property is linked
 `532355790`, enabled 2026-11-29) — GA4 sessions attach Clarity
 recordings, and GA audience segments appear as dashboard filters.
 
+## Daily UX report
+
+`.github/workflows/daily-ux-report.yml` (08:05 UTC, after the 07:50 insights
+materialize) runs `scripts/etl/ux-daily-report.mjs`: reads the `ux_friction` +
+`ux_decisions` gold sections plus `insights/ux.json`, renders a "what to
+improve today" digest (decisions by severity, channel health, page friction,
+device gaps, LLM analyst read) and emails it via Resend to
+`tbaltzakis@cloudless.gr` (override with the `UX_REPORT_TO` repo variable).
+
 ## Data Export API budget (hard)
 
 - **10 requests/project/day** — shared with SocialAuto's `clarity-sync`
