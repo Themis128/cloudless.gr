@@ -32,9 +32,11 @@ helpers are consent-gated (`hasAnalyticsConsent`) and no-op when unloaded:
 - **`clarity("upgrade", reason)`** — prioritizes processing of
   `purchase` and `consultation` session recordings.
 
-In the dashboard: filter recordings/heatmaps by tag or event, build
-funnels from the smart events, and link the GA4 property
-(Settings → Setup → Google Analytics) to attach recordings to GA audiences.
+In the dashboard: filter recordings/heatmaps by tag or event and build
+funnels from the smart events. The GA4 property is linked
+(Settings → Setup → Google Analytics → `cloudless.gr`, property
+`532355790`, enabled 2026-11-29) — GA4 sessions attach Clarity
+recordings, and GA audience segments appear as dashboard filters.
 
 ## Data Export API budget (hard)
 
