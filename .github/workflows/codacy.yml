@@ -52,23 +52,40 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
+      # The upstream action (codacy/codacy-analysis-cli-action) downloads and
+      # runs codacy-analysis-cli.sh, which docker-runs codacy/codacy-analysis-cli
+      # forwarding ONLY CODACY_* env vars — there is no input to inject JVM opts.
+      # The CLI's SARIF formatter reads every flagged file with
+      # Charset.defaultCharset(); the container image has no locale, so that is
+      # US-ASCII, and any finding on a file containing non-ASCII bytes (e.g.
+      # Greek text in agent scripts) crashes it with
+      # MalformedInputException and hangs the job until the 30m timeout
+      # (upstream bugs codacy/codacy-analysis-cli#521, #555). We replicate the
+      # action's invocation but patch the downloaded script to forward
+      # JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8, fixing the charset at the root.
       - name: Run Codacy Analysis CLI
         id: codacy
-        uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08
         continue-on-error: true # exit 13 = OOM/timeout on runner; non-blocking
-        with:
-          verbose: true
-          output: results-${{ matrix.tool }}.sarif
-          format: sarif
-          gh-code-scanning-compat: true
-          max-allowed-issues: 2147483647
-          tool: ${{ matrix.tool }}
-          # The CLI's internal per-tool deadline defaults to 15m — too tight
-          # for opengrep on this repo. Must stay BELOW timeout-minutes (30):
-          # if the tool deadline fires first the CLI still emits partial
-          # SARIF and the upload step runs; if the job cap fires first the
-          # step is hard-cancelled mid-scan and nothing uploads.
-          tool-timeout: 20minutes
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          CLI_VERSION=7.9.25
+          curl -fsSL "https://raw.githubusercontent.com/codacy/codacy-analysis-cli/${CLI_VERSION}/bin/codacy-analysis-cli.sh" -o /tmp/codacy-analysis-cli.sh
+          chmod +x /tmp/codacy-analysis-cli.sh
+          # Inject UTF-8 default charset into the docker-run env block.
+          sed -i 's|^\(\s*--env CODACY_API_BASE_URL="\$CODACY_API_BASE_URL" \\\)$|\1\n    --env JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 \\|' /tmp/codacy-analysis-cli.sh
+          grep -n "JAVA_TOOL_OPTIONS" /tmp/codacy-analysis-cli.sh
+          /tmp/codacy-analysis-cli.sh \
+            analyze \
+            --skip-commit-uuid-validation \
+            --commit-uuid "$COMMIT_SHA" \
+            --verbose \
+            --format sarif \
+            --output "results-${{ matrix.tool }}.sarif" \
+            --max-allowed-issues 2147483647 \
+            --tool "${{ matrix.tool }}" \
+            --tool-timeout 20minutes \
+            --gh-code-scanning-compat
 
       - name: Validate SARIF before upload
         id: validate
