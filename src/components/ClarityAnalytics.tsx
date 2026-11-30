@@ -32,8 +32,23 @@ declare global {
 function pageType(pathname: string): string {
   if (pathname === "/" || /^\/(en|el|fr|de)\/?$/.test(pathname)) return "home";
   const seg = pathname.split("/").filter(Boolean);
-  const first = seg[0] === "en" || seg[0] === "el" || seg[0] === "fr" || seg[0] === "de" ? seg[1] : seg[0];
-  if (["services", "store", "blog", "case-studies", "contact", "consultation", "auth", "dashboard", "admin", "pricing", "links"].includes(first ?? "")) {
+  const first =
+    seg[0] === "en" || seg[0] === "el" || seg[0] === "fr" || seg[0] === "de" ? seg[1] : seg[0];
+  if (
+    [
+      "services",
+      "store",
+      "blog",
+      "case-studies",
+      "contact",
+      "consultation",
+      "auth",
+      "dashboard",
+      "admin",
+      "pricing",
+      "links",
+    ].includes(first ?? "")
+  ) {
     return first ?? "other";
   }
   return "other";

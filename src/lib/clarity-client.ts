@@ -18,8 +18,8 @@ declare global {
 
 function call(...args: unknown[]): void {
   if (typeof window === "undefined") return;
-  if (!hasAnalyticsConsent()) return;
   try {
+    if (!hasAnalyticsConsent()) return;
     window.clarity?.(...args);
   } catch {
     // clarity stub/rate-limit — instrumentation must never break UX
