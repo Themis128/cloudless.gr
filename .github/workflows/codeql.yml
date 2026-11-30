@@ -60,7 +60,7 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
       - name:
           Perform CodeQL Analysis
@@ -68,7 +68,7 @@ jobs:
           # private repos with a GHAS licence. Without it the upload step returns a
           # 403 / "Code scanning is not enabled" error, so we mark it non-fatal and
           # still surface any findings in the log.
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         continue-on-error: true
         with:
           category: /language:${{ matrix.language }}
