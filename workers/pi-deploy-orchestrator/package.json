@@ -8,7 +8,7 @@
     "types": "wrangler types"
   },
   "devDependencies": {
-    "cf": "1.0.0-rc.4",
+    "cf": "1.0.0-rc.6",
     "wrangler": "4.168.0"
   }
 }
