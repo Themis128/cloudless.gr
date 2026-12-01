@@ -36,6 +36,36 @@ exclude_paths:
 - '**/*.min.js'
 - '.next*/**'
 - '.open-next/**'
+# Binary assets — opengrep generic/secrets rules can flag any bytes, and the
+# SARIF formatter then crashes reading the flagged file with Files.readAllLines
+# (UTF-8 regardless of file.encoding) → MalformedInputException → job hangs to
+# the 30m timeout (upstream codacy/codacy-analysis-cli#521, #555). Keep in sync
+# with binary files in the repo.
+- '**/*.png'
+- '**/*.jpg'
+- '**/*.jpeg'
+- '**/*.gif'
+- '**/*.webp'
+- '**/*.avif'
+- '**/*.ico'
+- '**/*.pdf'
+- '**/*.mp4'
+- '**/*.mp3'
+- '**/*.webm'
+- '**/*.woff'
+- '**/*.woff2'
+- '**/*.ttf'
+- '**/*.eot'
+- '**/*.zip'
+- '**/*.gz'
+- '**/*.tar'
+- '**/*.wasm'
+- '**/*.pkl'
+- '**/*.pyc'
+- '**/*.skill'
+- '**/*.bin'
+- '**/*.class'
+- '**/*.jar'
 # Agent/dev tooling dirs — not product code, not security-relevant
 - .claude/**
 - .devin/**
