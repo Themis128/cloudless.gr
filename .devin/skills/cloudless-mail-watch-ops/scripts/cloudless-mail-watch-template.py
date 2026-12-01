@@ -197,7 +197,12 @@ def main():
         except Exception as e:
             fails[k] = {
                 "n": 1,
-                "m": {"from": m["from"], "subject": m["subject"], "date": m["date"], "file": m["file"]},
+                "m": {
+                    "from": m["from"],
+                    "subject": m["subject"],
+                    "date": m["date"],
+                    "file": m["file"],
+                },
             }
             print("tg alert failed for", m["file"], ":", e)
 
