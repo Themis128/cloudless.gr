@@ -3,6 +3,14 @@ import { cleanup, render } from "@testing-library/react";
 import ClarityAnalytics from "@/components/ClarityAnalytics";
 import { CookieConsentContext, type CookieConsentState } from "@/context/CookieConsentContext";
 
+const authRef = vi.hoisted(() => ({
+  current: { user: null as { username: string } | null },
+}));
+
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => authRef.current,
+}));
+
 function makeConsent(analytics: boolean): CookieConsentState {
   return {
     hasConsented: true,
@@ -27,6 +35,7 @@ function Wrapper({ analytics }: { analytics: boolean }) {
 
 describe("ClarityAnalytics", () => {
   beforeEach(() => {
+    authRef.current = { user: null };
     vi.stubEnv("NEXT_PUBLIC_CLARITY_PROJECT_ID", "testproject123");
   });
 
@@ -81,5 +90,36 @@ describe("ClarityAnalytics", () => {
     vi.stubEnv("NEXT_PUBLIC_CLARITY_PROJECT_ID", "");
     render(<Wrapper analytics={true} />);
     expect(document.head.querySelector('script[src*="clarity.ms"]')).toBeNull();
+  });
+
+  it("tags page_type home on the root and locale roots", () => {
+    window.history.pushState({}, "", "/el");
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "page_type", "home"]);
+    expect(q).toContainEqual(["set", "logged_in", "no"]);
+  });
+
+  it("tags page_type with the locale prefix stripped", () => {
+    window.history.pushState({}, "", "/fr/services/cloud-migration");
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "page_type", "services"]);
+  });
+
+  it("tags page_type other for unmapped paths", () => {
+    window.history.pushState({}, "", "/some/random/path");
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "page_type", "other"]);
+  });
+
+  it("identifies the session with the username when logged in", () => {
+    authRef.current = { user: { username: "themis" } };
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "logged_in", "yes"]);
+    expect(q).toContainEqual(["identify", "themis"]);
+    authRef.current = { user: null };
   });
 });
