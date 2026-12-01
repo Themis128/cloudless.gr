@@ -38,6 +38,9 @@ exclude_paths:
 - '.open-next/**'
 # Agent/dev tooling dirs — not product code, not security-relevant
 - .claude/**
+- .devin/**
+- .cline/**
+- .clinerules/**
 - .kiro/**
 - .agents/**
 - .github/**
