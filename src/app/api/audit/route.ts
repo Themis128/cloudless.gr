@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSupportedLocale } from "@/lib/i18n";
 import { forwardAuditLead } from "@/lib/socialauto-public-leads";
@@ -165,11 +165,18 @@ export async function POST(req: Request) {
 
   if (result.ok) {
     sendConfirmationMail(email, name, discovery);
-    void fireLinkedInServerConversion({
-      event: "audit_booked",
-      email,
-      eventId: generateEventId("audit"),
-    });
+    // Defer past the response — Workers/Edge aborts un-awaited background I/O.
+    const fireConversion = () =>
+      fireLinkedInServerConversion({
+        event: "audit_booked",
+        email,
+        eventId: generateEventId("audit"),
+      }).catch(() => {});
+    try {
+      after(fireConversion);
+    } catch {
+      fireConversion();
+    }
     return NextResponse.json({ ok: true });
   }
 

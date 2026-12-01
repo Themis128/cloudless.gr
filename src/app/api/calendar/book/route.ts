@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { bookConsultation } from "@/lib/cal-com";
 import { invalidateConsultationCache } from "@/lib/content-calendar";
 import { isConfiguredAsync } from "@/lib/integrations";
@@ -176,11 +176,18 @@ export async function POST(request: Request) {
       }
     })();
 
-    void fireLinkedInServerConversion({
-      event: "consultation_booked",
-      email,
-      eventId: result.eventId,
-    });
+    // Defer past the response — Workers/Edge aborts un-awaited background I/O.
+    const fireConversion = () =>
+      fireLinkedInServerConversion({
+        event: "consultation_booked",
+        email,
+        eventId: result.eventId,
+      }).catch(() => {});
+    try {
+      after(fireConversion);
+    } catch {
+      fireConversion();
+    }
 
     return NextResponse.json({
       success: true,
