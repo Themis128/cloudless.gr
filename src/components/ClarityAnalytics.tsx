@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { useCookieConsent } from "@/context/CookieConsentContext";
 import { useAuth } from "@/context/AuthContext";
+import { usePathname } from "next/navigation";
+import { clarityTag } from "@/lib/clarity-client";
 
 declare global {
   interface Window {
@@ -57,13 +59,17 @@ function pageType(pathname: string): string {
 export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
   const projectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
   const { preferences, hasConsented } = useCookieConsent();
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
+  const pathname = usePathname();
   const injectedRef = useRef(false);
 
   useEffect(() => {
     if (!projectId) return;
     if (typeof window === "undefined") return;
     if (!hasConsented) return;
+    // Auth session may still be resolving — wait rather than tag the
+    // visit logged_in=no and re-tag it on resolution.
+    if (isLoading) return;
 
     if (!preferences.analytics) {
       const wasInjected =
@@ -122,7 +128,14 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
     } catch {
       // consent API is best-effort — collection already gated by injection
     }
-  }, [hasConsented, preferences.analytics, preferences.marketing, projectId, nonce, user]);
+  }, [hasConsented, preferences.analytics, preferences.marketing, projectId, nonce, user, isLoading]);
+
+  // Re-tag page_type on client-side navigation — the locale layout stays
+  // mounted, so the mount effect alone leaves the tag stale.
+  useEffect(() => {
+    if (!projectId || !hasConsented || !preferences.analytics || !pathname) return;
+    clarityTag("page_type", pageType(pathname));
+  }, [pathname, projectId, hasConsented, preferences.analytics]);
 
   return null;
 }
