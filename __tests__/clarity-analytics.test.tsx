@@ -4,11 +4,18 @@ import ClarityAnalytics from "@/components/ClarityAnalytics";
 import { CookieConsentContext, type CookieConsentState } from "@/context/CookieConsentContext";
 
 const authRef = vi.hoisted(() => ({
-  current: { user: null as { username: string } | null },
+  current: { user: null, isLoading: false } as {
+    user: { username: string } | null;
+    isLoading?: boolean;
+  },
 }));
 
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => authRef.current,
+}));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/en/store",
 }));
 
 function makeConsent(analytics: boolean): CookieConsentState {
@@ -35,7 +42,7 @@ function Wrapper({ analytics }: { analytics: boolean }) {
 
 describe("ClarityAnalytics", () => {
   beforeEach(() => {
-    authRef.current = { user: null };
+    authRef.current = { user: null, isLoading: false };
     vi.stubEnv("NEXT_PUBLIC_CLARITY_PROJECT_ID", "testproject123");
   });
 
@@ -121,5 +128,27 @@ describe("ClarityAnalytics", () => {
     expect(q).toContainEqual(["set", "logged_in", "yes"]);
     expect(q).toContainEqual(["identify", "themis"]);
     authRef.current = { user: null };
+  });
+
+  it("re-tags page_type from the current pathname", () => {
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "page_type", "store"]);
+  });
+
+  it("skips auth tags while the session is still resolving", () => {
+    authRef.current = { user: { username: "u1" }, isLoading: true };
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q.some((x) => x[0] === "set" && x[1] === "logged_in")).toBe(false);
+    expect(q.some((x) => x[0] === "identify")).toBe(false);
+  });
+
+  it("tags logged_in and identifies the user once auth resolves", () => {
+    authRef.current = { user: { username: "u1" }, isLoading: false };
+    render(<Wrapper analytics={true} />);
+    const q = (window.clarity as { q?: unknown[][] }).q ?? [];
+    expect(q).toContainEqual(["set", "logged_in", "yes"]);
+    expect(q).toContainEqual(["identify", "u1"]);
   });
 });
