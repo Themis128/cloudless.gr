@@ -841,8 +841,10 @@ function uxDecisions(clarityRows, ga4Channels, ga4Daily) {
 		agg.sessions += r.total_session_count || 0;
 		agg.friction += friction(r);
 		if (r.scroll_depth) {
-			agg.scroll += r.scroll_depth;
-			agg.scrollN += 1;
+			// Weight by session count — an unweighted mean lets a 2-session
+			// source pull the channel average as hard as a 10k-session one.
+			agg.scroll += r.scroll_depth * (r.total_session_count || 0);
+			agg.scrollN += r.total_session_count || 0;
 		}
 		srcAgg.set(ch, agg);
 	}
@@ -902,7 +904,11 @@ function uxDecisions(clarityRows, ga4Channels, ga4Daily) {
 			});
 		}
 	}
-	const scriptErrors = clarityRows.reduce((a, r) => a + (r.script_error_count || 0), 0);
+	// Sum a single dimension slice — clarityRows carries every dimension
+	// (Device/URL/Source/...), so an unfiltered reduce counts each error ~9x.
+	const scriptErrors = clarityRows
+		.filter((r) => r.dimension === "Device")
+		.reduce((a, r) => a + (r.script_error_count || 0), 0);
 	if (scriptErrors > 0) {
 		decisions.push({
 			severity: "high",
@@ -1192,12 +1198,12 @@ async function main() {
 	const ga4Channels = await safeParquet("lake/ga4-channels/channels.parquet");
 	sections.push(
 		clarity
-			? sectionOk("ux_friction", uxFriction(clarity))
+			? sectionOk("ux_friction", [uxFriction(clarity)])
 			: sectionErr("ux_friction", "missing clarity parquet")
 	);
 	sections.push(
 		clarity
-			? sectionOk("ux_decisions", uxDecisions(clarity, ga4Channels ?? [], ga4Daily ?? []))
+			? sectionOk("ux_decisions", [uxDecisions(clarity, ga4Channels ?? [], ga4Daily ?? [])])
 			: sectionErr("ux_decisions", "missing clarity parquet")
 	);
 
