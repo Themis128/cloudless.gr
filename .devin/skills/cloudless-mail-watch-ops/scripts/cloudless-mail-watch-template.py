@@ -91,74 +91,109 @@ def scan(cut_ts):
     return json.loads(r.stdout.decode("utf-8", "replace"))
 
 
+def mkey(filename):
+    """Stable Maildir identity: everything before the first comma. Flag
+    changes (seen/unseen, info suffix) rename the file but keep this part."""
+    return filename.split(",", 1)[0]
+
+
 def load_state():
     try:
-        return json.load(open(STATE, encoding="utf-8"))
+        st = json.load(open(STATE, encoding="utf-8"))
     except Exception:
-        return {"seen": [], "seeded": False}
+        st = {}
+    st.setdefault("seen", [])
+    st.setdefault("seeded", False)
+    st.setdefault("fails", {})
+    # normalize seen entries to stable keys (older states stored full names)
+    st["seen"] = sorted({mkey(f) for f in st["seen"]})
+    return st
 
 
 def save_state(st):
-    json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE)
 
 
 def main():
     st = load_state()
     now = time.time()
     prev_scan = float(st.get("last_scan", now - 3600))
-    cut = 0 if not st.get("seeded") else prev_scan - 60
+    if st.get("seeded"):
+        # never scan more than 48h back — bounds work if alerts keep failing
+        cut = max(prev_scan - 60, now - 48 * 3600)
+    else:
+        cut = 0
     msgs = scan(cut)
 
-    seen = set(st.get("seen", []))
+    seen = set(st["seen"])
+    fails = st["fails"]
     fresh = []
     for m in msgs:
-        if m["file"] in seen:
+        k = mkey(m["file"])
+        if k in seen:
             continue
         sender = (m.get("from") or "").lower()
         if any(s in sender for s in SENDER_MATCH):
-            fresh.append(m)
+            fresh.append((k, m))
 
     if not st.get("seeded"):
         # Seed run: mark everything seen, alert NOTHING.
         st["seeded"] = True
         st["seeded_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        seen.update(m["file"] for m in msgs)
+        seen.update(mkey(m["file"]) for m in msgs)
         st["seen"] = sorted(seen)[-5000:]
         st["last_scan"] = now
         save_state(st)
         print(json.dumps({"scanned": len(msgs), "fresh": 0, "seeded": True}))
         return
 
-    # Alert first; mark files seen only AFTER a successful send. If any
-    # alert fails, leave last_scan untouched so the next run rescans the
-    # window and retries the missed notifications.
-    failed = set()
-    for m in fresh:
+    # Alert first; mark files seen only AFTER a successful send. Failed
+    # alerts retry on later runs (up to 3 attempts, then dropped with a
+    # warning) — last_scan always advances so the window can't grow
+    # forever; the 48h cap above is the backstop.
+    for k, m in fresh:
         try:
             tg(
                 f"{ALERT_PREFIX}\n"
-                f"Από: {m['from']}\n"
+                f"Аπό: {m['from']}\n"
                 f"Θέμα: {m['subject']}\n"
                 f"Ημερομηνία: {m['date']}\n"
                 "(cloudless.gr INBOX)"
             )
+            seen.add(k)
+            fails.pop(k, None)
         except Exception as e:
+            n = fails.get(k, 0) + 1
+            fails[k] = n
             print("tg alert failed for", m["file"], ":", e)
-            failed.add(m["file"])
+            if n >= 3:
+                seen.add(k)
+                fails.pop(k, None)
+                try:
+                    tg(
+                        f"{ALERT_PREFIX}\n⚠ Could not deliver alert for {m['subject'][:80]} after 3 tries — giving up.\n(cloudless.gr INBOX)"
+                    )
+                except Exception:
+                    pass
 
     for m in msgs:
-        if m["file"] not in failed:
-            seen.add(m["file"])
+        k = mkey(m["file"])
+        if k not in fails:  # still-retrying alerts stay unseen
+            seen.add(k)
     st["seen"] = sorted(seen)[-5000:]
-    st["last_scan"] = now if not failed else prev_scan
+    st["fails"] = fails
+    st["last_scan"] = now
     save_state(st)
 
     print(
         json.dumps(
             {
                 "scanned": len(msgs),
-                "fresh": len(fresh) - len(failed),
-                "alert_failed": len(failed),
+                "fresh": len(fresh),
+                "pending_retries": len(fails),
                 "seeded": True,
             }
         )
