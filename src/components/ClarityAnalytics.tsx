@@ -130,13 +130,20 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
     } catch {
       // consent API is best-effort — collection already gated by injection
     }
-  }, [hasConsented, preferences.analytics, preferences.marketing, projectId, nonce, user, isLoading]);
+  }, [
+    hasConsented,
+    preferences.analytics,
+    preferences.marketing,
+    projectId,
+    nonce,
+    user,
+    isLoading,
+  ]);
 
   // Re-tag page_type on client-side navigation — the locale layout stays
   // mounted, so the mount effect alone leaves the tag stale.
   useEffect(() => {
-    if (!projectId || !hasConsented || !preferences.analytics || !pathname)
-      return;
+    if (!projectId || !hasConsented || !preferences.analytics || !pathname) return;
     clarityTag("page_type", pageType(pathname));
   }, [pathname, projectId, hasConsented, preferences.analytics]);
 
