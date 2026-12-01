@@ -74,13 +74,24 @@ profile, always logged out). It drives the window where the user logs in.
 
 ### Useful snippets (paste into `browser_evaluate`)
 
-Get any day's «Γεγονότα» (the menu channel) — the reliable path:
+Get any day's «Γεγονότα» (the menu channel) — the reliable path. `#ev-list` keeps
+showing the previous day's events until the AJAX lands, so wait for the text to
+**change** (not just a fixed delay):
 
 ```js
 () => {
-  GetDayEvents('2026-12-01');           // YYYY-MM-DD
-  return new Promise(r => setTimeout(() =>
-    r(document.getElementById('ev-list').innerText.trim()), 1200));
+  const el = document.getElementById('ev-list');
+  const before = el.innerText.replace(/\s+/g,' ').trim();
+  GetDayEvents('2026-12-01');                    // YYYY-MM-DD
+  return new Promise(r => {
+    let n = 0;
+    const t = () => {
+      const txt = el.innerText.replace(/\s+/g,' ').trim();
+      if (txt !== before || ++n > 12) r(txt || '(empty #ev-list)');
+      else setTimeout(t, 400);
+    };
+    setTimeout(t, 400);
+  });
 }
 ```
 
