@@ -105,7 +105,8 @@ def save_state(st):
 def main():
     st = load_state()
     now = time.time()
-    cut = 0 if not st.get("seeded") else float(st.get("last_scan", now - 3600)) - 60
+    prev_scan = float(st.get("last_scan", now - 3600))
+    cut = 0 if not st.get("seeded") else prev_scan - 60
     msgs = scan(cut)
 
     seen = set(st.get("seen", []))
@@ -113,28 +114,46 @@ def main():
     for m in msgs:
         if m["file"] in seen:
             continue
-        seen.add(m["file"])
         sender = (m.get("from") or "").lower()
         if any(s in sender for s in SENDER_MATCH):
             fresh.append(m)
 
     if not st.get("seeded"):
+        # Seed run: mark everything seen, alert NOTHING.
         st["seeded"] = True
         st["seeded_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        seen.update(m["file"] for m in msgs)
+        st["seen"] = sorted(seen)[-5000:]
+        st["last_scan"] = now
+        save_state(st)
+        print(json.dumps({"scanned": len(msgs), "fresh": 0, "seeded": True}))
+        return
+
+    # Alert first; mark files seen only AFTER a successful send. If any
+    # alert fails, leave last_scan untouched so the next run rescans the
+    # window and retries the missed notifications.
+    failed = set()
+    for m in fresh:
+        try:
+            tg(
+                f"{ALERT_PREFIX}\n"
+                f"Από: {m['from']}\n"
+                f"Θέμα: {m['subject']}\n"
+                f"Ημερομηνία: {m['date']}\n"
+                "(cloudless.gr INBOX)"
+            )
+        except Exception as e:
+            print("tg alert failed for", m["file"], ":", e)
+            failed.add(m["file"])
+
+    for m in msgs:
+        if m["file"] not in failed:
+            seen.add(m["file"])
     st["seen"] = sorted(seen)[-5000:]
-    st["last_scan"] = now
+    st["last_scan"] = now if not failed else prev_scan
     save_state(st)
 
-    for m in fresh:
-        tg(
-            f"{ALERT_PREFIX}\n"
-            f"Από: {m['from']}\n"
-            f"Θέμα: {m['subject']}\n"
-            f"Ημερομηνία: {m['date']}\n"
-            "(cloudless.gr INBOX)"
-        )
-
-    print(json.dumps({"scanned": len(msgs), "fresh": len(fresh), "seeded": st.get("seeded")}))
+    print(json.dumps({"scanned": len(msgs), "fresh": len(fresh) - len(failed), "alert_failed": len(failed), "seeded": True}))
 
 
 if __name__ == "__main__":
