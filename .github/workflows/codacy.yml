@@ -58,13 +58,14 @@ jobs:
       # runs codacy-analysis-cli.sh, which docker-runs codacy/codacy-analysis-cli
       # forwarding ONLY CODACY_* env vars — there is no input to inject JVM opts.
       # The CLI's SARIF formatter reads every flagged file with
-      # Charset.defaultCharset(); the container image has no locale, so that is
-      # US-ASCII, and any finding on a file containing non-ASCII bytes (e.g.
-      # Greek text in agent scripts) crashes it with
-      # MalformedInputException and hangs the job until the 30m timeout
-      # (upstream bugs codacy/codacy-analysis-cli#521, #555). We replicate the
-      # action's invocation but patch the downloaded script to forward
-      # JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8, fixing the charset at the root.
+      # Files.readAllLines (hardcoded UTF-8 — see Sarif.scala# createResults),
+      # so a flagged file that is not valid UTF-8 crashes it with
+      # MalformedInputException and hangs the job until the timeout
+      # (upstream bugs codacy/codacy-analysis-cli#521, #555). The real fix is
+      # keeping non-UTF-8 files out of the scanned set — see the binary
+      # extension excludes in .codacy.yml. The JAVA_TOOL_OPTIONS forward is
+      # kept as harmless belt-and-suspenders for any other reads that do use
+      # the platform default charset.
       - name: Run Codacy Analysis CLI
         id: codacy
         continue-on-error: true # exit 13 = OOM/timeout on runner; non-blocking
@@ -77,7 +78,11 @@ jobs:
           # Inject UTF-8 default charset into the docker-run env block.
           sed -i 's|^\(\s*--env CODACY_API_BASE_URL="\$CODACY_API_BASE_URL" \\\)$|\1\n    --env JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 \\|' /tmp/codacy-analysis-cli.sh
           grep -n "JAVA_TOOL_OPTIONS" /tmp/codacy-analysis-cli.sh
-          /tmp/codacy-analysis-cli.sh \
+          # Hard cap below the job timeout: when the SARIF formatter throws
+          # (MalformedInputException on a non-UTF-8 flagged file) the JVM hangs
+          # instead of exiting, burning the whole 30m job budget. `timeout`
+          # turns that hang into a fast, honest step failure.
+          timeout -k 30s 25m /tmp/codacy-analysis-cli.sh \
             analyze \
             --skip-commit-uuid-validation \
             --commit-uuid "$COMMIT_SHA" \
