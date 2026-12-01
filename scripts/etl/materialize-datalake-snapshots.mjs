@@ -850,7 +850,9 @@ function uxDecisions(clarityRows, ga4Channels, ga4Daily) {
 	}
 	const channel_health = (ga4Channels || []).map((g) => {
 		const agg = srcAgg.get(g.channel_group) || { sessions: 0, friction: 0, scroll: 0, scrollN: 0 };
-		const frictionPerSession = agg.sessions > 0 ? Math.round((100 * agg.friction) / agg.sessions) / 100 : 0;
+		// null (not 0) when the channel has no Clarity coverage — a real
+		// zero-friction channel must read differently from unmeasured ones.
+		const frictionPerSession = agg.sessions > 0 ? Math.round((100 * agg.friction) / agg.sessions) / 100 : null;
 		return {
 			channel_group: g.channel_group,
 			ga4_sessions: g.sessions,
