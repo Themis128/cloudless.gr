@@ -29,6 +29,8 @@ Athena Glue catalog        ←  analytics-etl.yml (MSCK REPAIR) ← s3://…/eve
 | `etl-stripe-to-lake.yml` | `30 3 * * *` (03:30) | Stripe API (sessions/invoices/subs) | `lake/transactions/transactions.parquet` | Full refresh — overwrites |
 | `etl-compute-rfm-churn.yml` | `45 3 * * *` (03:45) | `lake/transactions/transactions.parquet` (Stripe ETL output) | `ml-parquet/scores_{rfm,churn}.parquet` | Full refresh — replaces external ML pipeline |
 | `etl-clients-to-lake.yml` | `0 4 * * *` (04:00) | Cognito + SSM + ml-parquet | `lake/clients/clients.parquet` + `lake/portals/portals.parquet` | Full refresh — overwrites |
+| `etl-clarity-to-r2.yml` | `5 7 * * *` (07:05) | Microsoft Clarity Data Export API (all 9 dims, 72h window) | `lake/clarity-insights/insights.parquet` | Full refresh — overwrites; API hard-caps 10 req/project/day (SocialAuto beat takes 1) |
+| `daily-ux-report.yml` | `5 8 * * *` (08:05) | lake gold `ux_friction` + `ux_decisions` + `insights/ux.json` | Email digest → `tbaltzakis@cloudless.gr` (Resend) | Daily "what to improve" report — no lake writes |
 
 All five use OIDC (`AWS_DEPLOY_ROLE_ARN`) to assume the deploy role —
 no static AWS keys. Every workflow posts to `SLACK_WEBHOOK_URL` on
