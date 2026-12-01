@@ -67,9 +67,6 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
     if (!projectId) return;
     if (typeof window === "undefined") return;
     if (!hasConsented) return;
-    // Auth session may still be resolving — wait rather than tag the
-    // visit logged_in=no and re-tag it on resolution.
-    if (isLoading) return;
 
     if (!preferences.analytics) {
       const wasInjected =
@@ -119,11 +116,16 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
       // page bucket and auth state.
       w.clarity("set", "locale", document.documentElement.lang || "en");
       w.clarity("set", "page_type", pageType(window.location.pathname));
-      w.clarity("set", "logged_in", user ? "yes" : "no");
-      // Tie the session to the site username so recordings are
-      // attributable per-user in the dashboard (stable, non-email id).
-      if (user?.username) {
-        w.clarity("identify", user.username);
+      // Auth session may still be resolving — skip the auth-dependent
+      // tags until isLoading flips instead of tagging logged_in=no and
+      // immediately re-tagging (the effect re-runs on isLoading).
+      if (!isLoading) {
+        w.clarity("set", "logged_in", user ? "yes" : "no");
+        // Tie the session to the site username so recordings are
+        // attributable per-user in the dashboard (stable, non-email id).
+        if (user?.username) {
+          w.clarity("identify", user.username);
+        }
       }
     } catch {
       // consent API is best-effort — collection already gated by injection
@@ -133,7 +135,8 @@ export default function ClarityAnalytics({ nonce }: { nonce?: string }) {
   // Re-tag page_type on client-side navigation — the locale layout stays
   // mounted, so the mount effect alone leaves the tag stale.
   useEffect(() => {
-    if (!projectId || !hasConsented || !preferences.analytics || !pathname) return;
+    if (!projectId || !hasConsented || !preferences.analytics || !pathname)
+      return;
     clarityTag("page_type", pageType(pathname));
   }, [pathname, projectId, hasConsented, preferences.analytics]);
 
