@@ -36,10 +36,13 @@ page's own JS):
   exists for event detail but is not what the menu uses — the food entry is a
   calendar **event** shown in the Γεγονότα list.
 
-**Best path — no clicking needed**, just call the global directly:
+**Best path — no clicking needed**, just call the global directly, then read
+`#ev-list` **after its text changes** (it keeps showing the previous day until
+the AJAX lands — a fixed delay can return stale data):
 
 ```js
-GetDayEvents('2026-12-01');   // then read #ev-list.innerText after ~1 s
+GetDayEvents('2026-12-01');   // YYYY-MM-DD — see scripts/day-menu.js for the
+                            // full change-detection poll
 ```
 
 Verified output: `Δεκ 01 Β ΦΑΓΗΤΟ Κύριο πιάτο ημέρας: Μακαρόνια με σάλτσα καρότου. Έλαβα γνώση`

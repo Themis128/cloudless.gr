@@ -17,12 +17,14 @@
   if (typeof GetDayEvents !== 'function') {
     return 'GetDayEvents() not available — are you on /SP/Main/Home logged in?';
   }
-  const el = document.getElementById('ev-list');
-  const before = el ? el.innerText.replace(/\s+/g, ' ').trim() : '';
+  const el0 = document.getElementById('ev-list');
+  const before = el0 ? el0.innerText.replace(/\s+/g, ' ').trim() : '';
   GetDayEvents(DAY);
   return new Promise(resolve => {
     let tries = 0;
     const tick = () => {
+      // re-query each tick — the portal may replace the node
+      const el = document.getElementById('ev-list');
       const txt = el ? el.innerText.replace(/\s+/g, ' ').trim() : '';
       if (txt !== before || ++tries > 12) {
         resolve(txt || '(empty #ev-list)');
