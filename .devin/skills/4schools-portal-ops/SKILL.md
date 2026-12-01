@@ -83,13 +83,14 @@ showing the previous day's events until the AJAX lands, so wait for the text to
 
 ```js
 () => {
-  const el = document.getElementById('ev-list');
-  const before = el.innerText.replace(/\s+/g,' ').trim();
+  const el0 = document.getElementById('ev-list');
+  const before = el0 ? el0.innerText.replace(/\s+/g,' ').trim() : '';
   GetDayEvents('2026-12-01');                    // YYYY-MM-DD
   return new Promise(r => {
     let n = 0;
     const t = () => {
-      const txt = el.innerText.replace(/\s+/g,' ').trim();
+      const el = document.getElementById('ev-list');  // re-query: node may be replaced
+      const txt = el ? el.innerText.replace(/\s+/g,' ').trim() : '';
       if (txt !== before || ++n > 12) r(txt || '(empty #ev-list)');
       else setTimeout(t, 400);
     };
