@@ -298,9 +298,7 @@ async function runBookSlot(input: BookSlotInput): Promise<string> {
   }).catch((err) => console.warn("[chat-tools] recordNotification failed:", err));
 
   // Defer past the response — Workers/Edge aborts un-awaited background I/O.
-  deferAfterResponse(() =>
-    fireLinkedInServerConversion({ event: "consultation_booked", email })
-  );
+  deferAfterResponse(() => fireLinkedInServerConversion({ event: "consultation_booked", email }));
 
   // Funnel: every booked visitor becomes a lead (EspoCRM + nurture sweep).
   // Source is tagged "chatbot" so the funnel can tell bookings from forms.

@@ -161,9 +161,7 @@ async function parseAuditBody(req: Request): Promise<ParsedAudit | NextResponse>
   return { email, name, locale, discovery };
 }
 
-function auditForwardError(
-  result: { reason: string; status?: number }
-): NextResponse {
+function auditForwardError(result: { reason: string; status?: number }): NextResponse {
   if (result.reason === "rejected") {
     // Upstream field-level rejection — not necessarily the email.
     return jsonError("submission rejected — check the details and try again", 400);
