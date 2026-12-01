@@ -38,6 +38,11 @@ const CFG = { SOCIALAUTO_SERVICE_TOKEN: "cid:csecret" };
 
 const ack = () => new Response(JSON.stringify({ ok: true }), { status: 200 });
 
+// Successful POSTs also fire the LinkedIn server conversion — select calls
+// by URL instead of counting positions.
+const fetchCallsTo = (substr: string) =>
+  mockFetch.mock.calls.filter(([u]) => String(u).includes(substr));
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetRateLimitStore();
@@ -137,15 +142,17 @@ describe("/api/audit POST", () => {
 
   it("fires the confirmation mail only when the mail worker is configured", async () => {
     await POST(req(valid));
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(fetchCallsTo("/api/v1/leads/public")).toHaveLength(1);
+    expect(fetchCallsTo("mail.example")).toHaveLength(0);
 
     vi.stubEnv("MAIL_OUTBOUND_URL", "https://mail.example/");
     vi.stubEnv("MAIL_OUTBOUND_TOKEN", "tok");
     try {
       mockFetch.mockClear();
       await POST(req(valid));
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      const [mailUrl, mailInit] = mockFetch.mock.calls[1] as [string, RequestInit];
+      const mailCalls = fetchCallsTo("mail.example/send");
+      expect(mailCalls).toHaveLength(1);
+      const [mailUrl, mailInit] = mailCalls[0] as [string, RequestInit];
       expect(mailUrl).toBe("https://mail.example/send");
       const mail = JSON.parse(mailInit.body as string);
       expect(mail.to).toBe(valid.email);
@@ -167,7 +174,9 @@ describe("/api/audit POST", () => {
           throw new Error("mail down");
         });
       expect((await POST(req({ ...valid, name: "" }))).status).toBe(200);
-      const mail = JSON.parse((mockFetch.mock.calls[1][1] as RequestInit).body as string);
+      const mailCalls = fetchCallsTo("mail.example/send");
+      expect(mailCalls).toHaveLength(1);
+      const mail = JSON.parse((mailCalls[0][1] as RequestInit).body as string);
       expect(mail.text).toContain("Hi,");
     } finally {
       vi.unstubAllEnvs();

@@ -1,4 +1,4 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { bookConsultation } from "@/lib/cal-com";
 import { invalidateConsultationCache } from "@/lib/content-calendar";
 import { isConfiguredAsync } from "@/lib/integrations";
@@ -21,6 +21,71 @@ import {
   formatAttribution,
   attributionToCalMetadata,
 } from "@/lib/lead-attribution";
+import { deferAfterResponse } from "@/lib/defer-after-response";
+
+const ATHENS_TZ = "Europe/Athens";
+
+function bookingNoteLines(input: {
+  start: string;
+  notes?: string;
+  talkLink: string | null;
+  attributionLine: string;
+}): string[] {
+  return [
+    `Consultation booked: ${new Date(input.start).toLocaleString("en-IE", { timeZone: ATHENS_TZ })}`,
+    ...(input.notes ? [`Notes: ${input.notes}`] : []),
+    ...(input.talkLink ? [`Talk room: ${input.talkLink}`] : []),
+    ...(input.attributionLine ? [`Attribution: ${input.attributionLine}`] : []),
+  ];
+}
+
+/** EspoCRM mirror of a confirmed booking — contact + deal + lead pipeline entry. */
+async function syncBookingToEspoCRM(input: {
+  name: string;
+  email: string;
+  start: string;
+  notes?: string;
+  talkLink: string | null;
+  attributionLine: string;
+}): Promise<void> {
+  try {
+    const { name, email, start, notes } = input;
+    const [firstName, ...rest] = name.trim().split(" ");
+    const contactId = await upsertContact({
+      email,
+      firstname: firstName ?? "",
+      lastname: rest.join(" "),
+      lead_source: "calendar_booking",
+    });
+    if (contactId) {
+      await createContactNote(contactId, bookingNoteLines(input).join("\n"));
+    }
+    const dealId = await createDeal({
+      dealname: `Consultation – ${name} (${new Date(start).toLocaleDateString("en-IE", { timeZone: ATHENS_TZ })})`,
+      dealstage: "appointmentscheduled",
+      lead_source: "calendar_booking",
+      closedate: new Date(start).toISOString(),
+      description: notes ? `Notes: ${notes}` : undefined,
+    });
+    if (dealId && contactId) {
+      await associateDealWithContact(dealId, contactId);
+    }
+    // Consult bookers also enter the Lead pipeline — SocialAuto's agency
+    // triage sweep (15-min) classifies them and queues a site audit when
+    // the notes carry an auditable domain.
+    await createLead({
+      emailAddress: email,
+      firstName: firstName ?? "",
+      lastName: rest.join(" ") || email.split("@")[0],
+      source: "Web Site",
+      description: ["lead_source: calendar_booking", ...bookingNoteLines(input)].join("\n"),
+    });
+  } catch (err) {
+    const _r = mapIntegrationError(err);
+    if (_r) return;
+    console.error("[Calendar→EspoCRM] Deal creation failed:", err);
+  }
+}
 
 export async function POST(request: Request) {
   // Two intentional layers (not a mismatch): proxy.ts caps bursts at 3/60s,
@@ -125,69 +190,25 @@ export async function POST(request: Request) {
     });
 
     // EspoCRM: upsert contact + create consultation deal (fire-and-forget)
-    (async () => {
-      try {
-        const [firstName, ...rest] = (name as string).trim().split(" ");
-        const contactId = await upsertContact({
-          email,
-          firstname: firstName ?? "",
-          lastname: rest.join(" "),
-          lead_source: "calendar_booking",
-        });
-        if (contactId) {
-          const noteLines = [
-            `Consultation booked: ${new Date(start).toLocaleString("en-IE", { timeZone: "Europe/Athens" })}`,
-            ...(notes ? [`Notes: ${notes}`] : []),
-            ...(talkLink ? [`Talk room: ${talkLink}`] : []),
-            ...(attributionLine ? [`Attribution: ${attributionLine}`] : []),
-          ];
-          await createContactNote(contactId, noteLines.join("\n"));
-        }
-        const dealId = await createDeal({
-          dealname: `Consultation – ${name} (${new Date(start).toLocaleDateString("en-IE", { timeZone: "Europe/Athens" })})`,
-          dealstage: "appointmentscheduled",
-          lead_source: "calendar_booking",
-          closedate: new Date(start).toISOString(),
-          description: notes ? `Notes: ${notes}` : undefined,
-        });
-        if (dealId && contactId) {
-          await associateDealWithContact(dealId, contactId);
-        }
-        // Consult bookers also enter the Lead pipeline — SocialAuto's agency
-        // triage sweep (15-min) classifies them and queues a site audit when
-        // the notes carry an auditable domain.
-        await createLead({
-          emailAddress: email,
-          firstName: firstName ?? "",
-          lastName: rest.join(" ") || String(email).split("@")[0],
-          source: "Web Site",
-          description: [
-            "lead_source: calendar_booking",
-            `Consultation booked: ${new Date(start).toLocaleString("en-IE", { timeZone: "Europe/Athens" })}`,
-            ...(notes ? [`Notes: ${notes}`] : []),
-            ...(talkLink ? [`Talk room: ${talkLink}`] : []),
-            ...(attributionLine ? [`Attribution: ${attributionLine}`] : []),
-          ].join("\n"),
-        });
-      } catch (err) {
-        const _r = mapIntegrationError(err);
-        if (_r) return _r;
-        console.error("[Calendar→EspoCRM] Deal creation failed:", err);
-      }
-    })();
+    deferAfterResponse(() =>
+      syncBookingToEspoCRM({
+        name: String(name),
+        email: String(email),
+        start: String(start),
+        notes: notes ? String(notes) : undefined,
+        talkLink,
+        attributionLine,
+      })
+    );
 
     // Defer past the response — Workers/Edge aborts un-awaited background I/O.
-    const fireConversion = () =>
+    deferAfterResponse(() =>
       fireLinkedInServerConversion({
         event: "consultation_booked",
         email,
         eventId: result.eventId,
-      }).catch(() => {});
-    try {
-      after(fireConversion);
-    } catch {
-      fireConversion();
-    }
+      })
+    );
 
     return NextResponse.json({
       success: true,

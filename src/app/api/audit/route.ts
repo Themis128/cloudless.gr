@@ -1,9 +1,10 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSupportedLocale } from "@/lib/i18n";
 import { forwardAuditLead } from "@/lib/socialauto-public-leads";
 import { fireLinkedInServerConversion } from "@/lib/linkedin-server-conversion";
 import { generateEventId } from "@/lib/meta-pixel";
+import { deferAfterResponse } from "@/lib/defer-after-response";
 
 /**
  * POST /api/audit — free 30-minute tech checkup booking intake.
@@ -91,12 +92,15 @@ function sendConfirmationMail(
   }).catch(() => {});
 }
 
-export async function POST(req: Request) {
-  // Same budget as /api/playbook-lead: 5 attempts per IP per 10 minutes.
-  const ip = getClientIp(req);
-  const rl = rateLimit(`audit:${ip}`, 5, 10 * 60_000);
-  if (!rl.ok) return rl.response;
+interface ParsedAudit {
+  email: string;
+  name: string;
+  locale: string | undefined;
+  discovery: Record<"goal" | "pain" | "timeline", string>;
+}
 
+/** Validate the intake body; returns the parsed lead or an error Response. */
+async function parseAuditBody(req: Request): Promise<ParsedAudit | NextResponse> {
   let body: AuditBody;
   try {
     body = (await req.json()) as AuditBody;
@@ -154,6 +158,34 @@ export async function POST(req: Request) {
   const locale =
     typeof body.locale === "string" && isSupportedLocale(body.locale) ? body.locale : undefined;
 
+  return { email, name, locale, discovery };
+}
+
+function auditForwardError(
+  result: { reason: string; status?: number }
+): NextResponse {
+  if (result.reason === "rejected") {
+    // Upstream field-level rejection — not necessarily the email.
+    return jsonError("submission rejected — check the details and try again", 400);
+  }
+  const statusSuffix = result.status ? ` (HTTP ${result.status})` : "";
+  console.error(`[audit] forward failed: ${result.reason}${statusSuffix}`);
+  if (result.reason === "not_configured") {
+    return jsonError("Audit booking is temporarily unavailable. Please email us instead.", 503);
+  }
+  return jsonError("booking failed, please try again", 502);
+}
+
+export async function POST(req: Request) {
+  // Same budget as /api/playbook-lead: 5 attempts per IP per 10 minutes.
+  const ip = getClientIp(req);
+  const rl = rateLimit(`audit:${ip}`, 5, 10 * 60_000);
+  if (!rl.ok) return rl.response;
+
+  const parsed = await parseAuditBody(req);
+  if (parsed instanceof NextResponse) return parsed;
+  const { email, name, locale, discovery } = parsed;
+
   const result = await forwardAuditLead({
     email,
     name: name || undefined,
@@ -166,29 +198,15 @@ export async function POST(req: Request) {
   if (result.ok) {
     sendConfirmationMail(email, name, discovery);
     // Defer past the response — Workers/Edge aborts un-awaited background I/O.
-    const fireConversion = () =>
+    deferAfterResponse(() =>
       fireLinkedInServerConversion({
         event: "audit_booked",
         email,
         eventId: generateEventId("audit"),
-      }).catch(() => {});
-    try {
-      after(fireConversion);
-    } catch {
-      fireConversion();
-    }
+      })
+    );
     return NextResponse.json({ ok: true });
   }
 
-  if (result.reason === "rejected") {
-    // Upstream field-level rejection — not necessarily the email.
-    return jsonError("submission rejected — check the details and try again", 400);
-  }
-
-  const statusSuffix = result.status ? ` (HTTP ${result.status})` : "";
-  console.error(`[audit] forward failed: ${result.reason}${statusSuffix}`);
-  if (result.reason === "not_configured") {
-    return jsonError("Audit booking is temporarily unavailable. Please email us instead.", 503);
-  }
-  return jsonError("booking failed, please try again", 502);
+  return auditForwardError(result);
 }

@@ -21,7 +21,7 @@ import { escapeHtml } from "@/lib/escape-html";
 import { recordNotification } from "@/lib/admin-notifications";
 import { forwardPlaybookLead } from "@/lib/socialauto-public-leads";
 import { fireLinkedInServerConversion } from "@/lib/linkedin-server-conversion";
-import { after } from "next/server";
+import { deferAfterResponse } from "@/lib/defer-after-response";
 import {
   MIN_DAYS_AHEAD,
   MAX_DAYS_AHEAD,
@@ -298,13 +298,9 @@ async function runBookSlot(input: BookSlotInput): Promise<string> {
   }).catch((err) => console.warn("[chat-tools] recordNotification failed:", err));
 
   // Defer past the response — Workers/Edge aborts un-awaited background I/O.
-  const fireConversion = () =>
-    fireLinkedInServerConversion({ event: "consultation_booked", email }).catch(() => {});
-  try {
-    after(fireConversion);
-  } catch {
-    fireConversion();
-  }
+  deferAfterResponse(() =>
+    fireLinkedInServerConversion({ event: "consultation_booked", email })
+  );
 
   // Funnel: every booked visitor becomes a lead (EspoCRM + nurture sweep).
   // Source is tagged "chatbot" so the funnel can tell bookings from forms.
