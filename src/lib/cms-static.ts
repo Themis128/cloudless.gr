@@ -389,4 +389,21 @@ export const staticLabProjects: Project[] = [
       "Students & researchers",
     ],
   },
+  {
+    id: "lab-portfolio-site",
+    name: "Engineer Portfolio — portfolio.cloudless.gr",
+    status: "Completed",
+    priority: "Medium",
+    type: "Internal",
+    owner: "Cloudless",
+    startDate: "2025-10-01",
+    dueDate: "",
+    description:
+      "Personal engineering portfolio for Themistoklis Baltzakis — Cloud Architect & Network Engineer (15+ years: Cisco, Fortinet, AWS, enterprise security). Next.js + Tailwind + TypeScript site with experience timeline, project showcase, blog, performance page, theme toggle and accessibility tooling — a live demo of the same frontend craft we ship for clients.",
+    budget: null,
+    progress: 100,
+    tags: ["Next.js", "Tailwind", "TypeScript", "AWS", "Portfolio", "Accessibility"],
+    url: "https://portfolio.cloudless.gr",
+    audience: ["Hiring managers", "Prospective clients", "Network & cloud engineers", "Recruiters"],
+  },
 ];
