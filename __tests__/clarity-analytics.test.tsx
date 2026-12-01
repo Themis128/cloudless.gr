@@ -131,6 +131,11 @@ describe("ClarityAnalytics", () => {
   });
 
   it("re-tags page_type from the current pathname", () => {
+    // clarityTag is consent-gated on the cookieConsent cookie, not the
+    // provider — grant it so the tag call goes through.
+    document.cookie = `cookieConsent=${encodeURIComponent(
+      JSON.stringify({ analytics: true })
+    )}; path=/`;
     render(<Wrapper analytics={true} />);
     const q = (window.clarity as { q?: unknown[][] }).q ?? [];
     expect(q).toContainEqual(["set", "page_type", "store"]);
