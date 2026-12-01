@@ -128,6 +128,16 @@ export default function Footer() {
               <li className="text-xs text-slate-400">
                 {translate(locale, "footer.location", "Greece, EU")}
               </li>
+              <li>
+                <a
+                  href="https://portfolio.cloudless.gr"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-neon-magenta active:text-neon-magenta text-xs text-slate-400 transition-colors"
+                >
+                  portfolio.cloudless.gr ↗
+                </a>
+              </li>
             </ul>
 
             <SocialLinks className="mt-4" />
