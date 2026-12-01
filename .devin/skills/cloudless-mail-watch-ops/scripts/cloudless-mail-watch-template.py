@@ -133,7 +133,7 @@ def main():
     fresh = []
     for m in msgs:
         k = mkey(m["file"])
-        if k in seen:
+        if k in seen or k in fails:
             continue
         sender = (m.get("from") or "").lower()
         if any(s in sender for s in SENDER_MATCH):
@@ -150,38 +150,60 @@ def main():
         print(json.dumps({"scanned": len(msgs), "fresh": 0, "seeded": True}))
         return
 
-    # Alert first; mark files seen only AFTER a successful send. Failed
-    # alerts retry on later runs (up to 3 attempts, then dropped with a
-    # warning) — last_scan always advances so the window can't grow
-    # forever; the 48h cap above is the backstop.
-    for k, m in fresh:
+    # fails[k] = {"n": attempts, "m": {from, subject, date, file}} — pending
+    # alerts carry their own payload so retries work even after the message
+    # falls outside the scan window (last_scan always advances).
+    def alert_text(m):
+        return (
+            f"{ALERT_PREFIX}\n"
+            f"Аπό: {m['from']}\n"
+            f"Θέμα: {m['subject']}\n"
+            f"Ημερομηνία: {m['date']}\n"
+            "(cloudless.gr INBOX)"
+        )
+
+    def drop(k, m):
+        seen.add(k)
+        fails.pop(k, None)
         try:
             tg(
-                f"{ALERT_PREFIX}\n"
-                f"Аπό: {m['from']}\n"
-                f"Θέμα: {m['subject']}\n"
-                f"Ημερομηνία: {m['date']}\n"
-                "(cloudless.gr INBOX)"
+                f"{ALERT_PREFIX}\n⚠ Could not deliver alert for {m.get('subject', '?')[:80]} after 3 tries — giving up.\n(cloudless.gr INBOX)"
             )
+        except Exception:
+            pass
+
+    # 1) retry pending alerts from previous runs
+    for k in list(fails):
+        ent = fails[k]
+        m = ent.get("m") if isinstance(ent, dict) else None
+        if not m:
+            fails.pop(k, None)
+            continue
+        try:
+            tg(alert_text(m))
             seen.add(k)
             fails.pop(k, None)
         except Exception as e:
-            n = fails.get(k, 0) + 1
-            fails[k] = n
+            ent["n"] = ent.get("n", 1) + 1
+            print("tg retry failed for", k, ":", e)
+            if ent["n"] >= 3:
+                drop(k, m)
+
+    # 2) alert new matches; failures go to pending with their payload
+    for k, m in fresh:
+        try:
+            tg(alert_text(m))
+            seen.add(k)
+        except Exception as e:
+            fails[k] = {
+                "n": 1,
+                "m": {"from": m["from"], "subject": m["subject"], "date": m["date"], "file": m["file"]},
+            }
             print("tg alert failed for", m["file"], ":", e)
-            if n >= 3:
-                seen.add(k)
-                fails.pop(k, None)
-                try:
-                    tg(
-                        f"{ALERT_PREFIX}\n⚠ Could not deliver alert for {m['subject'][:80]} after 3 tries — giving up.\n(cloudless.gr INBOX)"
-                    )
-                except Exception:
-                    pass
 
     for m in msgs:
         k = mkey(m["file"])
-        if k not in fails:  # still-retrying alerts stay unseen
+        if k not in fails:  # pending alerts stay unseen until delivered
             seen.add(k)
     st["seen"] = sorted(seen)[-5000:]
     st["fails"] = fails
