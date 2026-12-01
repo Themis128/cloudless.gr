@@ -75,6 +75,7 @@ describe("trackFunnelEvent", () => {
     expect(url).toBe("/api/analytics/track");
     expect((init as { method: string }).method).toBe("POST");
   });
+});
 
 describe("trackFunnelEvent search_click marker", () => {
   function grantConsent() {
