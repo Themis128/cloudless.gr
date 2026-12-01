@@ -91,6 +91,20 @@ export function trackFunnelEvent(
     // instrumentation must never break the funnel write
   }
 
+  // Mark search-driven sessions so a later purchase can close the
+  // search_click -> search_buy funnel edge (rates use raw counts —
+  // unconditional emission would inflate it).
+  if (event === "search_click") {
+    try {
+      globalThis.sessionStorage?.setItem(
+        "funnel_search_click",
+        String(properties.product_id ?? "")
+      );
+    } catch {
+      // private mode — the funnel join simply won't fire
+    }
+  }
+
   const body = {
     event,
     session_id: getFunnelSessionId(),
