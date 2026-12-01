@@ -20,7 +20,16 @@ function call(...args: unknown[]): void {
   if (typeof window === "undefined") return;
   try {
     if (!hasAnalyticsConsent()) return;
-    window.clarity?.(...args);
+    if (!window.clarity) {
+      // Tag not injected yet (a beacon's mount effect can run before
+      // ClarityAnalytics') — install the buffering stub so the call is
+      // queued and replayed when the real library attaches.
+      const stub: ((...a: unknown[]) => void) & { q?: unknown[][] } = (...a: unknown[]) => {
+        (stub.q = stub.q || []).push(a);
+      };
+      window.clarity = stub;
+    }
+    window.clarity(...args);
   } catch {
     // clarity stub/rate-limit — instrumentation must never break UX
   }
