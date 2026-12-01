@@ -12,6 +12,8 @@
  */
 
 import { trackClientEvent } from "@/lib/track-client-event";
+import { clarityEvent, clarityUpgrade } from "@/lib/clarity-client";
+import { trackFunnelEvent } from "@/lib/funnel-client";
 
 /** sessionStorage guard so React strict-mode / reloads can't double-fire. */
 const FIRED_KEY = "ga4_purchase_fired";
@@ -73,6 +75,26 @@ export async function trackGa4Purchase(orderId: string | null | undefined): Prom
     transaction_id: orderId,
     ...(value !== undefined ? { value, currency } : {}),
   });
+
+  // Clarity smart event + recording upgrade for every purchase path that
+  // funnels through this helper (store + campaign thanks pages).
+  clarityEvent("purchase");
+  clarityUpgrade("purchase");
+
+  // Close the search_click -> search_buy edge only for sessions that
+  // actually clicked a search result (deduped by alreadyFired above).
+  try {
+    const clicked = sessionStorage.getItem("funnel_search_click");
+    if (clicked !== null) {
+      sessionStorage.removeItem("funnel_search_click");
+      trackFunnelEvent("search_buy", {
+        ...(clicked ? { product_id: clicked } : {}),
+        order_id: orderId,
+      });
+    }
+  } catch {
+    // sessionStorage unavailable — skip the funnel join
+  }
 }
 
 /** Fire GA4 `begin_checkout` when the buyer is redirected to Stripe. */
