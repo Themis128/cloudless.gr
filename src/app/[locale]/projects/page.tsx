@@ -163,6 +163,39 @@ export default async function ProjectsPage({ params }: { params: Promise<{ local
           </div>
         </section>
       )}
+      {/* Founder spotlight — the engineer behind the in-house builds. */}
+      <section className="mx-auto max-w-6xl px-6 pb-24">
+        <div className="border-neon-magenta/20 bg-void-light/30 rounded-xl border p-8 sm:p-12">
+          <p className="text-neon-magenta/70 mb-3 font-mono text-[10px] font-medium tracking-[0.3em] uppercase">
+            BEHIND THE BUILDS
+          </p>
+          <h2 className="font-heading text-2xl font-bold text-white sm:text-3xl">
+            Meet the engineer
+          </h2>
+          <p className="font-body mt-4 max-w-3xl text-slate-400">
+            Every build above is designed, shipped and operated by Themistoklis Baltzakis — Cloud
+            Architect &amp; Network Engineer with 15+ years across Cisco, Fortinet, AWS and
+            enterprise security. His personal portfolio goes deeper on the experience,
+            certifications and side projects behind this work.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a
+              href="https://portfolio.cloudless.gr"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-neon-magenta/10 border-neon-magenta/30 text-neon-magenta hover:bg-neon-magenta/20 rounded-lg border px-5 py-2.5 font-mono text-sm transition-colors"
+            >
+              Visit portfolio ↗
+            </a>
+            <Link
+              href="/contact"
+              className="hover:border-neon-cyan/40 hover:text-neon-cyan rounded-lg border border-slate-700 px-5 py-2.5 font-mono text-sm text-slate-400 transition-colors"
+            >
+              Work with him →
+            </Link>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
