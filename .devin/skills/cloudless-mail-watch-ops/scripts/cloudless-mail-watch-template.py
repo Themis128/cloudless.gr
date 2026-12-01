@@ -16,7 +16,9 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STATE = os.path.join(HERE, os.path.splitext(os.path.basename(__file__))[0] + "-state.json")
+STATE = os.path.join(
+    HERE, os.path.splitext(os.path.basename(__file__))[0] + "-state.json"
+)
 KEYS = "C:/Users/tbaltzakis/AppData/Roaming/devin/secrets"
 BOT = open(KEYS + "/tg-bot-token").read().strip()
 CHAT_ID = "7017840434"
@@ -76,7 +78,9 @@ print(json.dumps(out))
 
 def tg(text):
     data = urllib.parse.urlencode({"chat_id": CHAT_ID, "text": text}).encode()
-    urllib.request.urlopen(f"https://api.telegram.org/bot{BOT}/sendMessage", data=data, timeout=15)
+    urllib.request.urlopen(
+        f"https://api.telegram.org/bot{BOT}/sendMessage", data=data, timeout=15
+    )
 
 
 def scan(cut_ts):
@@ -87,7 +91,9 @@ def scan(cut_ts):
         timeout=120,
     )
     if r.returncode != 0:
-        raise RuntimeError("ssh scan failed: " + r.stderr.decode("utf-8", "replace")[:300])
+        raise RuntimeError(
+            "ssh scan failed: " + r.stderr.decode("utf-8", "replace")[:300]
+        )
     return json.loads(r.stdout.decode("utf-8", "replace"))
 
 
@@ -153,7 +159,16 @@ def main():
     st["last_scan"] = now if not failed else prev_scan
     save_state(st)
 
-    print(json.dumps({"scanned": len(msgs), "fresh": len(fresh) - len(failed), "alert_failed": len(failed), "seeded": True}))
+    print(
+        json.dumps(
+            {
+                "scanned": len(msgs),
+                "fresh": len(fresh) - len(failed),
+                "alert_failed": len(failed),
+                "seeded": True,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":
