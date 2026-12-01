@@ -57,15 +57,24 @@ jobs:
       # The upstream action (codacy/codacy-analysis-cli-action) downloads and
       # runs codacy-analysis-cli.sh, which docker-runs codacy/codacy-analysis-cli
       # forwarding ONLY CODACY_* env vars — there is no input to inject JVM opts.
-      # The CLI's SARIF formatter reads every flagged file with
-      # Files.readAllLines (hardcoded UTF-8 — see Sarif.scala# createResults),
-      # so a flagged file that is not valid UTF-8 crashes it with
-      # MalformedInputException and hangs the job until the timeout
-      # (upstream bugs codacy/codacy-analysis-cli#521, #555). The real fix is
-      # keeping non-UTF-8 files out of the scanned set — see the binary
-      # extension excludes in .codacy.yml. The JAVA_TOOL_OPTIONS forward is
-      # kept as harmless belt-and-suspenders for any other reads that do use
-      # the platform default charset.
+      #
+      # Root cause of the SARIF crash (reproduced + instrumented): the CLI's
+      # SARIF formatter reads every flagged file via better-files `File.lines`,
+      # which uses a BOM-sniffing `UnicodeDecoder`. After charset detection it
+      # runs a FRESH inner decoder per decodeLoop call with endOfInput=true,
+      # while StreamDecoder feeds it 8192-byte chunks — so any multibyte
+      # character split across an 8KB boundary is reported as truncated and
+      # throws MalformedInputException (e.g. U+2500 at offset 40958 in
+      # src/lib/espocrm.ts). The exception kills the formatter thread but the
+      # JVM hangs on akka threads until the timeout (upstream bugs
+      # codacy/codacy-analysis-cli#521, #555; better-files is unmaintained).
+      #
+      # The fix is ISO-8859-1 as file.encoding: a single-byte charset cannot
+      # split mid-character, and it round-trips bytes losslessly so the SARIF
+      # keeps the files' original UTF-8 content. UTF-8 as the default does NOT
+      # work — the boundary-split bug still fires. The binary-extension
+      # excludes in .codacy.yml stay as defense-in-depth so flagged files are
+      # source files, not binaries.
       - name: Run Codacy Analysis CLI
         id: codacy
         continue-on-error: true # exit 13 = OOM/timeout on runner; non-blocking
@@ -75,13 +84,15 @@ jobs:
           CLI_VERSION=7.9.25
           curl -fsSL "https://raw.githubusercontent.com/codacy/codacy-analysis-cli/${CLI_VERSION}/bin/codacy-analysis-cli.sh" -o /tmp/codacy-analysis-cli.sh
           chmod +x /tmp/codacy-analysis-cli.sh
-          # Inject UTF-8 default charset into the docker-run env block.
-          sed -i 's|^\(\s*--env CODACY_API_BASE_URL="\$CODACY_API_BASE_URL" \\\)$|\1\n    --env JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 \\|' /tmp/codacy-analysis-cli.sh
+          # Inject ISO-8859-1 default charset into the docker-run env block
+          # (see comment above: single-byte decode is immune to the
+          # UnicodeDecoder chunk-boundary bug and round-trips bytes losslessly).
+          sed -i 's|^\(\s*--env CODACY_API_BASE_URL="\$CODACY_API_BASE_URL" \\\)$|\1\n    --env JAVA_TOOL_OPTIONS=-Dfile.encoding=ISO-8859-1 \\|' /tmp/codacy-analysis-cli.sh
           grep -n "JAVA_TOOL_OPTIONS" /tmp/codacy-analysis-cli.sh
           # Hard cap below the job timeout: when the SARIF formatter throws
-          # (MalformedInputException on a non-UTF-8 flagged file) the JVM hangs
-          # instead of exiting, burning the whole 30m job budget. `timeout`
-          # turns that hang into a fast, honest step failure.
+          # (MalformedInputException on the UnicodeDecoder boundary bug) the
+          # JVM hangs instead of exiting, burning the whole 30m job budget.
+          # `timeout` turns that hang into a fast, honest step failure.
           timeout -k 30s 25m /tmp/codacy-analysis-cli.sh \
             analyze \
             --skip-commit-uuid-validation \
