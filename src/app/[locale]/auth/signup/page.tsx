@@ -9,6 +9,7 @@ import { useCurrentLocale } from "@/lib/use-locale";
 import { isValidPlan } from "@/lib/plans";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { trackClientEvent } from "@/lib/track-client-event";
+import { clarityEvent } from "@/lib/clarity-client";
 
 function SignUpForm() {
   const [locale] = useCurrentLocale();
@@ -114,6 +115,7 @@ function SignUpForm() {
       }
       setStep("done");
       trackClientEvent("sign_up", { method: "email" });
+      clarityEvent("signup");
     } catch {
       setError(t("auth.confirmFailed", "Confirmation failed"));
     } finally {

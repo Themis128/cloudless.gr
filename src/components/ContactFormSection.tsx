@@ -8,6 +8,7 @@ import ScrollReveal from "@/components/ScrollReveal";
 import SocialLinks from "@/components/SocialLinks";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { translate } from "@/lib/i18n";
+import { clarityEvent } from "@/lib/clarity-client";
 import { useCurrentLocale } from "@/lib/use-locale";
 import { trackPixelEvent } from "@/lib/meta-pixel";
 import { getStoredAttribution } from "@/lib/lead-attribution";
@@ -241,6 +242,8 @@ export default function ContactFormSection({ source = "" }: { source?: string })
           ...(source ? { source } : {}),
           ...(effectiveCampaign ? { campaign: effectiveCampaign } : {}),
         });
+
+        clarityEvent("contact_submit");
 
         // Campaign / fit-call arrivals dual-fire LinkedIn Insight Tag + CAPI.
         if (effectiveCampaign) {

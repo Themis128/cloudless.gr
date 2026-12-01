@@ -76,3 +76,68 @@ describe("trackFunnelEvent", () => {
     expect((init as { method: string }).method).toBe("POST");
   });
 });
+
+describe("trackFunnelEvent search_click marker", () => {
+  function grantConsent() {
+    const cookieValue = encodeURIComponent(JSON.stringify({ analytics: true }));
+    Object.defineProperty(globalThis, "document", {
+      value: { cookie: `cookieConsent=${cookieValue}` },
+      configurable: true,
+    });
+  }
+
+  it("stamps funnel_search_click with the clicked product", () => {
+    grantConsent();
+    const store: Record<string, string> = {};
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve({ ok: true }))
+    );
+    trackFunnelEvent("search_click", { product_id: "p9" });
+    expect(store["funnel_search_click"]).toBe("p9");
+  });
+
+  it("does not stamp the marker for other event types", () => {
+    grantConsent();
+    const store: Record<string, string> = {};
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve({ ok: true }))
+    );
+    trackFunnelEvent("search_query", { query: "vps" });
+    expect(store["funnel_search_click"]).toBeUndefined();
+  });
+
+  it("ignores sessionStorage failures when stamping the marker", () => {
+    grantConsent();
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve({ ok: true }))
+    );
+    expect(() => trackFunnelEvent("search_click", { product_id: "p1" })).not.toThrow();
+  });
+});
