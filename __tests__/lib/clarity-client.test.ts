@@ -45,9 +45,12 @@ describe("clarity-client", () => {
     expect(spy).toHaveBeenNthCalledWith(4, "upgrade", "conversion");
   });
 
-  it("no-ops when the Clarity tag has not loaded", () => {
+  it("buffers calls in a self-installed stub when the tag is not injected yet", () => {
     grantConsent();
-    expect(() => clarityEvent("page_view")).not.toThrow();
+    clarityEvent("purchase");
+    const stub = window.clarity as ((...a: unknown[]) => void) & { q?: unknown[][] };
+    expect(typeof stub).toBe("function");
+    expect(stub.q).toContainEqual(["event", "purchase"]);
   });
 
   it("swallows errors thrown by the clarity stub", () => {
