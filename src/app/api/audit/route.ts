@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSupportedLocale } from "@/lib/i18n";
 import { forwardAuditLead } from "@/lib/socialauto-public-leads";
+import { fireLinkedInServerConversion } from "@/lib/linkedin-server-conversion";
+import { generateEventId } from "@/lib/meta-pixel";
 
 /**
  * POST /api/audit — free 30-minute tech checkup booking intake.
@@ -163,6 +165,11 @@ export async function POST(req: Request) {
 
   if (result.ok) {
     sendConfirmationMail(email, name, discovery);
+    void fireLinkedInServerConversion({
+      event: "audit_booked",
+      email,
+      eventId: generateEventId("audit"),
+    });
     return NextResponse.json({ ok: true });
   }
 

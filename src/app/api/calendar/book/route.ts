@@ -15,6 +15,7 @@ import {
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { mapIntegrationError } from "@/lib/api-errors";
 import { provisionTalkRoom } from "@/lib/socialauto";
+import { fireLinkedInServerConversion } from "@/lib/linkedin-server-conversion";
 import {
   parseAttributionField,
   formatAttribution,
@@ -174,6 +175,12 @@ export async function POST(request: Request) {
         console.error("[Calendar→EspoCRM] Deal creation failed:", err);
       }
     })();
+
+    void fireLinkedInServerConversion({
+      event: "consultation_booked",
+      email,
+      eventId: result.eventId,
+    });
 
     return NextResponse.json({
       success: true,

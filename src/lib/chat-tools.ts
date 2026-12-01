@@ -20,6 +20,7 @@ import { sendBookingConfirmation, notifyTeam } from "@/lib/email";
 import { escapeHtml } from "@/lib/escape-html";
 import { recordNotification } from "@/lib/admin-notifications";
 import { forwardPlaybookLead } from "@/lib/socialauto-public-leads";
+import { fireLinkedInServerConversion } from "@/lib/linkedin-server-conversion";
 import {
   MIN_DAYS_AHEAD,
   MAX_DAYS_AHEAD,
@@ -294,6 +295,8 @@ async function runBookSlot(input: BookSlotInput): Promise<string> {
     route: "/api/chat",
     metadata: { start, meetLink, notes: notes ? notes.slice(0, 500) : null },
   }).catch((err) => console.warn("[chat-tools] recordNotification failed:", err));
+
+  void fireLinkedInServerConversion({ event: "consultation_booked", email });
 
   // Funnel: every booked visitor becomes a lead (EspoCRM + nurture sweep).
   // Source is tagged "chatbot" so the funnel can tell bookings from forms.
