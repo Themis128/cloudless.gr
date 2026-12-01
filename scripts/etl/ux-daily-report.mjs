@@ -104,7 +104,7 @@ function buildEmail({ friction, decisions, insight, dateStr }) {
     .map((c) => [
       esc(c.channel_group),
       c.ga4_sessions ?? "—",
-      pct(c.engagement_rate),
+      pct(c.engagement_rate == null ? null : c.engagement_rate * 100),
       c.clarity_sessions ?? "—",
       c.friction_per_session ?? "—",
       c.avg_scroll_depth !== null && c.avg_scroll_depth !== undefined ? `${c.avg_scroll_depth}%` : "—",
