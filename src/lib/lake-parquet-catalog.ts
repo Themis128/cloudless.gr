@@ -10,6 +10,11 @@ export const LAKE_PARQUET_CATALOG = [
     label: "GA4 channels",
     path: "lake/ga4-channels/channels.parquet",
   },
+  {
+    id: "clarity-insights",
+    label: "Clarity UX insights",
+    path: "lake/clarity-insights/insights.parquet",
+  },
   { id: "stripe", label: "Stripe transactions", path: "lake/transactions/transactions.parquet" },
   {
     id: "espocrm-contacts",

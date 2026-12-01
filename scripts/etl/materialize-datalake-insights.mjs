@@ -32,6 +32,7 @@ const DOMAINS = [
     ],
   },
   { domain: "ops_errors", sections: ["top_errors"] },
+  { domain: "ux", sections: ["ux_friction", "ux_decisions"] },
   {
     domain: "executive",
     sections: [

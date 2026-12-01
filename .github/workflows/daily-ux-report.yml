@@ -1,0 +1,69 @@
+name: Daily UX report (Clarity x GA4)
+
+# Daily email digest to REPORT_TO: what to improve on cloudless.gr today,
+# built from lake gold (ux_friction + ux_decisions — Clarity friction joined
+# with GA4 channels) plus the materialized LLM insights/ux.json.
+#
+# Schedule: 08:05 UTC daily — after the 07:50 insights materialize which
+# carries GA4 (ETL 06:40) + Clarity (ETL 07:05) data.
+# Manual: workflow_dispatch.
+
+on:
+  schedule:
+    - cron: "5 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ${{ fromJSON(vars.RUNNER_GENERIC || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install ETL dependencies
+        working-directory: scripts/etl
+        run: |
+          corepack enable || true
+          corepack prepare pnpm@latest --activate || true
+          pnpm install --frozen-lockfile --prod
+
+      - name: Build + send UX daily report
+        working-directory: scripts/etl
+        env:
+          FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_R2_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          CF_R2_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          ANALYTICS_BUCKET: datalake-bucket
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          REPORT_TO: ${{ vars.UX_REPORT_TO || 'tbaltzakis@cloudless.gr' }}
+        run: node ux-daily-report.mjs
+
+      - name: Notify Slack on failure
+        if: failure()
+        uses: actions/github-script@v9
+        env:
+          FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            if (process.env.SLACK_WEBHOOK_URL) {
+              fetch(process.env.SLACK_WEBHOOK_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  text: `:x: Daily UX report failed (run ${context.runId})`
+                })
+              }).catch(() => {});
+            }
