@@ -79,9 +79,11 @@ describe("trackFunnelEvent", () => {
 
 describe("trackFunnelEvent search_click marker", () => {
   function grantConsent() {
-    document.cookie = `cookieConsent=${encodeURIComponent(
-      JSON.stringify({ analytics: true })
-    )}; path=/`;
+    const cookieValue = encodeURIComponent(JSON.stringify({ analytics: true }));
+    Object.defineProperty(globalThis, "document", {
+      value: { cookie: `cookieConsent=${cookieValue}` },
+      configurable: true,
+    });
   }
 
   it("stamps funnel_search_click with the clicked product", () => {
@@ -102,7 +104,6 @@ describe("trackFunnelEvent search_click marker", () => {
     );
     trackFunnelEvent("search_click", { product_id: "p9" });
     expect(store["funnel_search_click"]).toBe("p9");
-    document.cookie = "cookieConsent=; max-age=0; path=/";
   });
 
   it("does not stamp the marker for other event types", () => {
@@ -123,7 +124,6 @@ describe("trackFunnelEvent search_click marker", () => {
     );
     trackFunnelEvent("search_query", { query: "vps" });
     expect(store["funnel_search_click"]).toBeUndefined();
-    document.cookie = "cookieConsent=; max-age=0; path=/";
   });
 
   it("ignores sessionStorage failures when stamping the marker", () => {
@@ -139,6 +139,5 @@ describe("trackFunnelEvent search_click marker", () => {
       vi.fn(() => Promise.resolve({ ok: true }))
     );
     expect(() => trackFunnelEvent("search_click", { product_id: "p1" })).not.toThrow();
-    document.cookie = "cookieConsent=; max-age=0; path=/";
   });
 });
