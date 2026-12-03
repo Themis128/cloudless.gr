@@ -71,11 +71,11 @@ describe("admin SEO deep-dive page", () => {
   });
   afterEach(() => cleanup());
 
-  it("503 from the snapshot endpoint shows the not-configured notice", async () => {
+  it("503 from the snapshot endpoint shows the error banner (lake path has no not-configured state)", async () => {
     routes[SEO] = json({ error: "nc" }, 503);
     const c = await renderPage();
-    expect(c.textContent).toContain("Google Search Console is not configured");
-    expect(c.textContent).not.toContain("SEO Deep Dive");
+    expect(c.textContent).toContain("Failed to load SEO snapshot");
+    expect(c.textContent).not.toContain("Organic Clicks");
     expect(screen.getByText("← Analytics").getAttribute("href")).toBe("/admin/analytics");
   });
 

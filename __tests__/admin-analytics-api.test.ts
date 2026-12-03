@@ -432,5 +432,11 @@ describe("GET /api/admin/analytics/search-intent", () => {
     expect(data.keywords).toEqual(SAMPLE_SEO.keywords);
     expect(data.source).toBe("datalake-gold");
     expect(data.note).toMatch(/no live gsc/i);
+    // heuristic intent buckets over the gold keywords — "digital agency
+    // greece" matches no brand/product/informational pattern → navigational
+    expect(data.intent.brand).toEqual([]);
+    expect(data.intent.navigational).toEqual([
+      { query: "digital agency greece", clicks: 45, impressions: 600, ctr: 7.5, position: 4.2 },
+    ]);
   });
 });

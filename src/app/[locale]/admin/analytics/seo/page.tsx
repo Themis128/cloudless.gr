@@ -80,7 +80,6 @@ export default function SeoAnalyticsPage() {
   const [countries, setCountries] = useState<DimensionMetricRow[]>([]);
   const [devices, setDevices] = useState<DimensionMetricRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [notConfigured, setNotConfigured] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -97,10 +96,6 @@ export default function SeoAnalyticsPage() {
           fetchWithAuth("/api/admin/analytics/devices?days=28"),
         ]
       );
-      if (seoRes.status === 503) {
-        setNotConfigured(true);
-        return;
-      }
       if (!seoRes.ok) throw new Error("Failed to load SEO snapshot");
 
       const seo = (await seoRes.json()) as SeoResponse;
@@ -139,22 +134,6 @@ export default function SeoAnalyticsPage() {
       await load();
     })();
   }, []);
-
-  if (notConfigured) {
-    return (
-      <div>
-        <BackLink />
-        <div className="rounded-xl border border-yellow-900/30 bg-yellow-950/10 p-6">
-          <p className="font-mono text-sm text-yellow-400">
-            Google Search Console is not configured. Set{" "}
-            <code className="text-yellow-300">GOOGLE_CLIENT_EMAIL</code> and{" "}
-            <code className="text-yellow-300">GOOGLE_PRIVATE_KEY</code> as Wrangler secrets (or in
-            D1 <code className="text-yellow-300">app_config</code>).
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div>
