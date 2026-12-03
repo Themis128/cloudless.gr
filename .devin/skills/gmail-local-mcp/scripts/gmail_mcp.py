@@ -164,22 +164,23 @@ def _part_header(payload, name):
     )
 
 
-def attachments(payload):
+def attachments(payload, include_data=False):
     out = []
     if payload.get("filename"):
-        out.append(
-            {
-                "filename": payload["filename"],
-                "mimeType": payload.get("mimeType"),
-                "size": payload.get("body", {}).get("size", 0),
-                "attachmentId": payload.get("body", {}).get("attachmentId"),
-                "bodyData": payload.get("body", {}).get("data"),
-                "contentId": _part_header(payload, "Content-ID"),
-                "disposition": _part_header(payload, "Content-Disposition").split(";")[0].lower(),
-            }
-        )
+        entry = {
+            "filename": payload["filename"],
+            "mimeType": payload.get("mimeType"),
+            "size": payload.get("body", {}).get("size", 0),
+            "attachmentId": payload.get("body", {}).get("attachmentId"),
+            "contentId": _part_header(payload, "Content-ID"),
+            "disposition": _part_header(payload, "Content-Disposition").split(";")[0].lower(),
+        }
+        # raw bytes only for internal rebuild paths — never leak into tool output
+        if include_data:
+            entry["bodyData"] = payload.get("body", {}).get("data")
+        out.append(entry)
     for part in payload.get("parts", []):
-        out += attachments(part)
+        out += attachments(part, include_data)
     return out
 
 
@@ -496,7 +497,7 @@ def t_update_draft(args):
         "references": args.get("references", header(m, "References")),
         # a new plain body with no html_body must not keep the stale html part
         "html_body": args.get("html_body", body_html(p) if "body" not in args else None),
-        "attach_parts": _fetch_attachments(m.get("id"), attachments(p)),
+        "attach_parts": _fetch_attachments(m.get("id"), attachments(p, include_data=True)),
     }
     body = {"message": {"raw": _mime_for(merged)}}
     if m.get("threadId"):
