@@ -83,25 +83,81 @@ function capQueryRows(sql: string): string {
 }
 
 /** Drop leading whitespace and `--`/`/* *\/` comments so the select/with
- * test cannot be bypassed (an uncommented look would skip the row cap). */
+ * test cannot be bypassed (an uncommented look would skip the row cap).
+ * Linear scan — no regex, so no backtracking surface (js/redos). */
 function trimLeadingComments(sql: string): string {
-  return sql.replace(/^(\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "");
+  let i = 0;
+  for (;;) {
+    while (i < sql.length && /\s/.test(sql[i])) i++;
+    if (sql.startsWith("--", i)) {
+      const nl = sql.indexOf("\n", i + 2);
+      if (nl === -1) return "";
+      i = nl + 1;
+    } else if (sql.startsWith("/*", i)) {
+      const end = sql.indexOf("*/", i + 2);
+      if (end === -1) return sql.slice(i);
+      i = end + 2;
+    } else {
+      return sql.slice(i);
+    }
+  }
+}
+
+/** True when `s` is nothing but whitespace and comments. Linear scan. */
+function noiseOnlyTail(s: string): boolean {
+  let i = 0;
+  while (i < s.length) {
+    if (/\s/.test(s[i])) {
+      i++;
+    } else if (s.startsWith("--", i)) {
+      const nl = s.indexOf("\n", i + 2);
+      if (nl === -1) return true;
+      i = nl + 1;
+    } else if (s.startsWith("/*", i)) {
+      const end = s.indexOf("*/", i + 2);
+      if (end === -1) return false;
+      i = end + 2;
+    } else {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Strip trailing semicolons even when followed only by whitespace or
  * comments (`SELECT x; -- note` is invalid inside a subquery otherwise).
- * Quote parity guards the edge: an odd number of `'` before the match means
- * the semicolon sits inside a string literal (SQL escapes quotes by
- * doubling, which preserves parity) and must not be touched. */
+ * Semicolons inside string literals or comments are never touched — the
+ * scan tracks `'` literals (`''` doubling escape) and both comment forms.
+ * Linear scan — no regex, so no backtracking surface (js/redos). */
 function stripTrailingSemicolons(sql: string): string {
   let out = sql;
   for (;;) {
-    const m = /;+(\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*$/.exec(out);
-    if (!m) return out;
-    const before = out.slice(0, m.index);
-    const quotes = (before.match(/'/g) ?? []).length;
-    if (quotes % 2 === 1) return out;
-    out = before;
+    let inString = false;
+    let lastSemi = -1;
+    for (let i = 0; i < out.length; i++) {
+      const ch = out[i];
+      if (inString) {
+        if (ch === "'") {
+          if (out[i + 1] === "'") i++;
+          else inString = false;
+        }
+      } else if (ch === "'") {
+        inString = true;
+      } else if (out.startsWith("--", i)) {
+        const nl = out.indexOf("\n", i + 2);
+        if (nl === -1) break;
+        i = nl;
+      } else if (out.startsWith("/*", i)) {
+        const end = out.indexOf("*/", i + 2);
+        if (end === -1) break;
+        i = end + 1;
+      } else if (ch === ";") {
+        lastSemi = i;
+      }
+    }
+    if (lastSemi === -1 || !noiseOnlyTail(out.slice(lastSemi + 1))) return out;
+    while (lastSemi > 0 && out[lastSemi - 1] === ";") lastSemi--;
+    out = out.slice(0, lastSemi);
   }
 }
 
