@@ -147,6 +147,13 @@ def body_html(payload):
     return ""
 
 
+def _part_header(payload, name):
+    return next(
+        (h["value"] for h in payload.get("headers", []) if h["name"].lower() == name.lower()),
+        "",
+    )
+
+
 def attachments(payload):
     out = []
     if payload.get("filename"):
@@ -156,6 +163,8 @@ def attachments(payload):
                 "mimeType": payload.get("mimeType"),
                 "size": payload.get("body", {}).get("size", 0),
                 "attachmentId": payload.get("body", {}).get("attachmentId"),
+                "contentId": _part_header(payload, "Content-ID"),
+                "disposition": _part_header(payload, "Content-Disposition").split(";")[0].lower(),
             }
         )
     for part in payload.get("parts", []):
@@ -294,8 +303,13 @@ def _mime_message(
             part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
             part.set_payload(att["data"])
             email.encoders.encode_base64(part)
+            if att.get("contentId"):
+                cid = att["contentId"]
+                part["Content-ID"] = cid if cid.startswith("<") else f"<{cid}>"
             part.add_header(
-                "Content-Disposition", "attachment", filename=att.get("filename") or "attachment"
+                "Content-Disposition",
+                att.get("disposition") or "attachment",
+                filename=att.get("filename") or "attachment",
             )
             msg.attach(part)
     else:
@@ -422,6 +436,8 @@ def _fetch_attachments(message_id, atts):
             {
                 "filename": a.get("filename"),
                 "mimeType": a.get("mimeType"),
+                "contentId": a.get("contentId"),
+                "disposition": a.get("disposition"),
                 "data": base64.urlsafe_b64decode(r["data"]),
             }
         )
@@ -442,7 +458,8 @@ def t_update_draft(args):
         "bcc": args.get("bcc", header(m, "Bcc")),
         "in_reply_to": args.get("in_reply_to", header(m, "In-Reply-To")),
         "references": args.get("references", header(m, "References")),
-        "html_body": args.get("html_body", body_html(p)),
+        # a new plain body with no html_body must not keep the stale html part
+        "html_body": args.get("html_body", body_html(p) if "body" not in args else None),
         "attach_parts": _fetch_attachments(m.get("id"), attachments(p)),
     }
     body = {"message": {"raw": _mime_for(merged)}}
