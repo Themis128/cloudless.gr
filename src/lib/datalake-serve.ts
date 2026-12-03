@@ -163,9 +163,7 @@ export async function getSeoFromLake(days = 28): Promise<{
   // (impression-weighted position) when the weekly object is absent.
   const wk = weekly?.snapshot;
   const hasWeeklySnap =
-    wk != null &&
-    Number.isFinite(Number(wk.clicks)) &&
-    Number.isFinite(Number(wk.impressions));
+    wk != null && Number.isFinite(Number(wk.clicks)) && Number.isFinite(Number(wk.impressions));
 
   let snapshot: {
     clicks: number;
@@ -193,8 +191,7 @@ export async function getSeoFromLake(days = 28): Promise<{
       clicks,
       impressions,
       ctr: impressions > 0 ? Math.round((10000 * clicks) / impressions) / 100 : 0,
-      avgPosition:
-        posImpressions > 0 ? Math.round((posWeighted / posImpressions) * 100) / 100 : 0,
+      avgPosition: posImpressions > 0 ? Math.round((posWeighted / posImpressions) * 100) / 100 : 0,
       organicKeywords: keywords.length,
       days,
     };

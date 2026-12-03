@@ -35,8 +35,7 @@ const EMPTY: SearchIntentBreakdown = {
   navigational: [],
 };
 
-const byImpressions = (a: IntentKeywordRow, b: IntentKeywordRow) =>
-  b.impressions - a.impressions;
+const byImpressions = (a: IntentKeywordRow, b: IntentKeywordRow) => b.impressions - a.impressions;
 
 /** Classify keyword rows into brand / product / informational / navigational. */
 export function classifyKeywordsByIntent(

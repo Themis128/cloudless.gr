@@ -446,9 +446,7 @@ export default function AdminAnalyticsPage() {
     if (currentError) return <ErrorState msg={currentError} />;
     switch (tab) {
       case "overview":
-        return (
-          <OverviewTab snapshot={snapshot} web={web} setTab={setTab} tabs={TABS} />
-        );
+        return <OverviewTab snapshot={snapshot} web={web} setTab={setTab} tabs={TABS} />;
       case "keywords":
         return <KeywordsTab keywords={keywords} />;
       case "pages":

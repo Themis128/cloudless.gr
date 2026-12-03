@@ -145,8 +145,8 @@ export default function SeoAnalyticsPage() {
         </div>
         <h1 className="font-heading text-2xl font-bold text-white">SEO Deep Dive</h1>
         <p className="mt-1 font-mono text-xs text-slate-500">
-          Organic search from gold GSC snapshots — lake gold window (keywords, pages,
-          countries, devices).
+          Organic search from gold GSC snapshots — lake gold window (keywords, pages, countries,
+          devices).
         </p>
       </div>
 
