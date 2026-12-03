@@ -2,8 +2,7 @@
  * Branch tests for the SEO & Analytics admin page, complementing
  * admin-analytics-page.test.tsx: null-heavy rows in every table, the colour
  * thresholds for position and CTR, flat or all-null sparklines, payloads with
- * missing keys, a failed web request, non-Error rejections, and a stored day
- * count that matches no preset (labelled with its own value).
+ * missing keys, a failed web request, and non-Error rejections.
  *
  * @vitest-environment jsdom
  */
@@ -38,12 +37,12 @@ vi.mock("@/components/admin/InsightPanel", () => ({
 import AdminAnalyticsPage from "@/app/[locale]/admin/analytics/page";
 
 const Q = {
-  seo: "/api/admin/analytics/seo?days=28",
-  web: "/api/admin/analytics/web?days=28",
-  keywords: "/api/admin/analytics/keywords?limit=50&days=28",
-  pages: "/api/admin/analytics/pages?limit=25&days=28",
-  history: "/api/admin/analytics/history?weeks=8",
-  ctr: "/api/admin/analytics/ctr-opportunities?limit=40&days=28",
+  seo: "/api/admin/analytics/seo",
+  web: "/api/admin/analytics/web",
+  keywords: "/api/admin/analytics/keywords?limit=50",
+  pages: "/api/admin/analytics/pages?limit=25",
+  history: "/api/admin/analytics/history",
+  ctr: "/api/admin/analytics/ctr-opportunities?limit=40",
 };
 
 async function renderPage() {
@@ -135,8 +134,8 @@ describe("admin analytics — branch coverage", () => {
     // all-zero clicks → flat line on the baseline; flat impressions → same
     expect(lines[0].getAttribute("points")).toBe("0.0,48.0 240.0,48.0");
     expect(lines[1].getAttribute("points")).toBe("0.0,48.0 240.0,48.0");
-    expect(screen.getByText("Clicks (8 weeks)").nextElementSibling!.textContent).toBe("0");
-    expect(screen.getByText("Impressions (8 weeks)").nextElementSibling!.textContent).toBe(
+    expect(screen.getByText("Clicks (gold history)").nextElementSibling!.textContent).toBe("0");
+    expect(screen.getByText("Impressions (gold history)").nextElementSibling!.textContent).toBe(
       (1000).toLocaleString()
     );
     // newest week first, so the all-null first week is the last row
@@ -148,6 +147,35 @@ describe("admin analytics — branch coverage", () => {
     ).toEqual(["0", "500", "—", "—"]);
   });
 
+  it("history with a single point renders dots instead of NaN polyline coords", async () => {
+    routes[Q.history] = {
+      history: [{ date: "2026-01-12", clicks: 4, impressions: 120, ctr: 3.3, position: 8 }],
+    };
+    const c = await renderPage();
+    await openTab("History");
+    expect(c.querySelectorAll("polyline")).toHaveLength(0);
+    const dots = Array.from(c.querySelectorAll("circle"));
+    expect(dots).toHaveLength(2);
+    for (const d of dots) {
+      expect(d.getAttribute("cx")).toBe("120");
+      expect(d.getAttribute("cy")).not.toBe("NaN");
+    }
+  });
+
+  it("history plots oldest→newest even when the payload is newest-first", async () => {
+    routes[Q.history] = {
+      history: [
+        { date: "2026-01-12", clicks: 10, impressions: 100, ctr: 10, position: 2 },
+        { date: "2026-01-05", clicks: 0, impressions: 100, ctr: 0, position: 2 },
+      ],
+    };
+    const c = await renderPage();
+    await openTab("History");
+    const line = c.querySelector("polyline");
+    // oldest (clicks=0) anchors the left baseline; newest (clicks=10) peaks right
+    expect(line?.getAttribute("points")).toBe("0.0,48.0 240.0,0.0");
+  });
+
   it("history with null impressions totals and lists them as zero", async () => {
     routes[Q.history] = {
       history: [
@@ -157,8 +185,10 @@ describe("admin analytics — branch coverage", () => {
     };
     const c = await renderPage();
     await openTab("History");
-    expect(screen.getByText("Clicks (8 weeks)").nextElementSibling!.textContent).toBe("6");
-    expect(screen.getByText("Impressions (8 weeks)").nextElementSibling!.textContent).toBe("0");
+    expect(screen.getByText("Clicks (gold history)").nextElementSibling!.textContent).toBe("6");
+    expect(screen.getByText("Impressions (gold history)").nextElementSibling!.textContent).toBe(
+      "0"
+    );
     expect(rows(c).map((tr) => cells(tr)[2].textContent)).toEqual(["0", "0"]);
   });
 
@@ -201,18 +231,5 @@ describe("admin analytics — branch coverage", () => {
     const c = await renderPage();
     await openTab("Keywords");
     expect(c.textContent).toContain("Failed to load keywords");
-  });
-
-  it("a stored day count outside the presets is fetched and labelled with its own value", async () => {
-    window.localStorage.setItem("admin:analytics:days", "45");
-    await renderPage();
-    const urls = fetchWithAuthMock.mock.calls.map(([u]) => String(u));
-    expect(urls).toContain("/api/admin/analytics/seo?days=45");
-    expect(screen.getByLabelText("Clear Last 45 days filter")).toBeTruthy();
-    expect(screen.queryByLabelText("Clear Last 28 days filter")).toBeNull();
-    // clearing returns to the default preset
-    await act(async () => fireEvent.click(screen.getByLabelText("Clear Last 45 days filter")));
-    expect(window.localStorage.getItem("admin:analytics:days")).toBe("28");
-    expect(screen.queryByLabelText(/^Clear .* filter$/)).toBeNull();
   });
 });

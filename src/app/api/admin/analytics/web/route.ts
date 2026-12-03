@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
       clicks: seo.snapshot.clicks,
       impressions: seo.snapshot.impressions,
       ctr: seo.snapshot.ctr,
-      position: seo.snapshot.position,
+      position: seo.snapshot.avgPosition,
     },
     fetchedAt: seo.fetchedAt,
     source: seo.source,

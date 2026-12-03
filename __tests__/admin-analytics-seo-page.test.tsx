@@ -71,11 +71,11 @@ describe("admin SEO deep-dive page", () => {
   });
   afterEach(() => cleanup());
 
-  it("503 from the snapshot endpoint shows the not-configured notice", async () => {
+  it("503 from the snapshot endpoint shows the error banner (lake path has no not-configured state)", async () => {
     routes[SEO] = json({ error: "nc" }, 503);
     const c = await renderPage();
-    expect(c.textContent).toContain("Google Search Console is not configured");
-    expect(c.textContent).not.toContain("SEO Deep Dive");
+    expect(c.textContent).toContain("Failed to load SEO snapshot");
+    expect(c.textContent).not.toContain("Organic Clicks");
     expect(screen.getByText("← Analytics").getAttribute("href")).toBe("/admin/analytics");
   });
 
@@ -135,21 +135,21 @@ describe("admin SEO deep-dive page", () => {
         organicKeywords: 42,
       },
       keywords: [
-        { keyword: "cloud audit", clicks: 10, impressions: 100, ctr: 10, position: 3 },
-        { keyword: "sparse kw" },
+        { query: "cloud audit", clicks: 10, impressions: 100, ctr: 10, position: 3 },
+        { query: "sparse kw" },
       ],
     };
     routes[INTENT] = {
       intent: {
-        brand: [{ keyword: "cloudless", clicks: 9 }],
+        brand: [{ query: "cloudless", clicks: 9 }],
         product: [],
         informational: [
-          { keyword: "i1", clicks: 1 },
-          { keyword: "i2", clicks: 1 },
-          { keyword: "i3", clicks: 1 },
-          { keyword: "i4", clicks: 1 },
-          { keyword: "i5", clicks: 1 },
-          { keyword: "i6", clicks: 1 },
+          { query: "i1", clicks: 1 },
+          { query: "i2", clicks: 1 },
+          { query: "i3", clicks: 1 },
+          { query: "i4", clicks: 1 },
+          { query: "i5", clicks: 1 },
+          { query: "i6", clicks: 1 },
         ],
         navigational: [],
       },
@@ -171,31 +171,32 @@ describe("admin SEO deep-dive page", () => {
         { id: "w2", week: "2026-W39", topCountry: "" },
       ],
     };
-    // fraction CTR (≤ 1) is scaled to %, already-percent CTR (> 1) is kept
+    // gold rows carry ctr already in percent — rendered as-is
     routes[PAGES] = {
       pages: [
-        { page: "/services", clicks: 1000, impressions: 8000, ctr: 0.125, position: 2.5 },
+        { page: "/services", clicks: 1000, impressions: 8000, ctr: 12.5, position: 2.5 },
         { clicks: 1, impressions: 2, ctr: 12, avgPosition: 4 },
         {},
       ],
     };
     routes[COUNTRIES] = {
       countries: [
-        { country: "grc", clicks: 5, impressions: 50, ctr: 0.1, avgPosition: 3 },
+        { country: "grc", clicks: 5, impressions: 50, ctr: 10, avgPosition: 3 },
         { ctr: 25, position: 9 },
         {},
       ],
     };
     routes[DEVICES] = {
       devices: [
-        { device: "MOBILE", clicks: 7, impressions: 70, ctr: 0.5, avgPosition: 1.5 },
+        { device: "MOBILE", clicks: 7, impressions: 70, ctr: 50, avgPosition: 1.5 },
         { ctr: 3, position: 6 },
         {},
       ],
     };
 
     const c = await renderPage();
-    for (const v of ["1,234", "56,789", "2.2%", "7.3", "42"]) expect(c.textContent).toContain(v);
+    for (const v of ["1,234", "56,789", "2.20%", "7.3", "42"])
+      expect(c.textContent).toContain(v);
 
     // intent: counts, max 5 listed, empty bucket copy
     expect(c.textContent).toContain("cloudless(9)");
@@ -204,8 +205,8 @@ describe("admin SEO deep-dive page", () => {
     expect(screen.getAllByText("No keywords.")).toHaveLength(2);
 
     expect(tableRows("TOP KEYWORDS")).toEqual([
-      ["cloud audit", "10", "100", "10%", "3.0"],
-      ["sparse kw", "0", "0", "0%", "0.0"],
+      ["cloud audit", "10", "100", "10.00%", "3.0"],
+      ["sparse kw", "0", "0", "0.00%", "0.0"],
     ]);
     expect(tableRows("TOP PAGES")).toEqual([
       ["/services", "1,000", "8,000", "12.5%", "2.5"],

@@ -225,6 +225,7 @@ vi.mock("@/lib/gsc", () => ({
 const { lakeMocks } = vi.hoisted(() => ({
   lakeMocks: {
     getSeoFromLake: vi.fn(),
+    getGscWeeklyGold: vi.fn(),
     getGscDimensionFromLake: vi.fn(),
     getCtrOpportunitiesFromLake: vi.fn(),
   },
@@ -232,6 +233,7 @@ const { lakeMocks } = vi.hoisted(() => ({
 
 vi.mock("@/lib/datalake-serve", () => ({
   getSeoFromLake: lakeMocks.getSeoFromLake,
+  getGscWeeklyGold: lakeMocks.getGscWeeklyGold,
   getGscDimensionFromLake: lakeMocks.getGscDimensionFromLake,
   getCtrOpportunitiesFromLake: lakeMocks.getCtrOpportunitiesFromLake,
 }));
@@ -586,6 +588,7 @@ describe("GET /api/admin/analytics/history", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lakeMocks.getSeoFromLake.mockResolvedValue(SAMPLE_SEO);
+    lakeMocks.getGscWeeklyGold.mockResolvedValue(null);
   });
 
   it("returns empty history with SEO snapshot from lake", async () => {
@@ -597,6 +600,28 @@ describe("GET /api/admin/analytics/history", () => {
     expect(data.history).toEqual([]);
     expect(data.snapshot).toEqual(SAMPLE_SEO.snapshot);
     expect(data.source).toBe("datalake-gold");
+  });
+
+  it("maps gsc-weekly reports into history points (ctrPct is already percent)", async () => {
+    lakeMocks.getGscWeeklyGold.mockResolvedValue({
+      generated_at: "2026-12-02T00:00:00.000Z",
+      reports: [
+        {
+          id: "2026-12-01",
+          date: "2026-12-01",
+          clicks: 12,
+          impressions: 800,
+          ctrPct: 1.5,
+          avgPosition: 33.2,
+        },
+      ],
+    });
+    const { GET } = await import("@/app/api/admin/analytics/history/route");
+    const res = await GET(adminRequest("http://localhost/api/admin/analytics/history"));
+    const data = await res.json();
+    expect(data.history).toEqual([
+      { date: "2026-12-01", clicks: 12, impressions: 800, ctr: 1.5, position: 33.2 },
+    ]);
   });
 
   it("passes days filter to lake helper", async () => {

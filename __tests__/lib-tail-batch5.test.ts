@@ -117,9 +117,11 @@ describe("mapGoldRowsForGscDimension", () => {
     expect(r.rows[0]).toMatchObject({ device: "MOBILE" });
   });
 
-  it("query_page passes through gsc_query_pages", () => {
+  it("query_page normalizes gsc_query_pages rows", () => {
     const r = mapGoldRowsForGscDimension("query_page", sections);
-    expect(r.rows).toEqual(sections.gsc_query_pages);
+    expect(r.rows).toEqual([
+      { query: "cloud", page: "/x", clicks: 2, impressions: 0, ctr: 0, position: 0 },
+    ]);
   });
 
   it("product dimension filters top_pages to /store/", () => {

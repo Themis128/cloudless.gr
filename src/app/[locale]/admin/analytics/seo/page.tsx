@@ -15,7 +15,7 @@ interface SeoSnapshot {
 }
 
 interface KeywordRow {
-  keyword: string;
+  query: string;
   clicks: number;
   impressions: number;
   /** % */
@@ -80,7 +80,6 @@ export default function SeoAnalyticsPage() {
   const [countries, setCountries] = useState<DimensionMetricRow[]>([]);
   const [devices, setDevices] = useState<DimensionMetricRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [notConfigured, setNotConfigured] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -97,10 +96,6 @@ export default function SeoAnalyticsPage() {
           fetchWithAuth("/api/admin/analytics/devices?days=28"),
         ]
       );
-      if (seoRes.status === 503) {
-        setNotConfigured(true);
-        return;
-      }
       if (!seoRes.ok) throw new Error("Failed to load SEO snapshot");
 
       const seo = (await seoRes.json()) as SeoResponse;
@@ -140,22 +135,6 @@ export default function SeoAnalyticsPage() {
     })();
   }, []);
 
-  if (notConfigured) {
-    return (
-      <div>
-        <BackLink />
-        <div className="rounded-xl border border-yellow-900/30 bg-yellow-950/10 p-6">
-          <p className="font-mono text-sm text-yellow-400">
-            Google Search Console is not configured. Set{" "}
-            <code className="text-yellow-300">GOOGLE_CLIENT_EMAIL</code> and{" "}
-            <code className="text-yellow-300">GOOGLE_PRIVATE_KEY</code> as Wrangler secrets (or in
-            D1 <code className="text-yellow-300">app_config</code>).
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div>
       <BackLink />
@@ -166,7 +145,7 @@ export default function SeoAnalyticsPage() {
         </div>
         <h1 className="font-heading text-2xl font-bold text-white">SEO Deep Dive</h1>
         <p className="mt-1 font-mono text-xs text-slate-500">
-          Organic search from gold GSC snapshots — last 28 days (keywords, pages, countries,
+          Organic search from gold GSC snapshots — lake gold window (keywords, pages, countries,
           devices).
         </p>
       </div>
@@ -182,7 +161,7 @@ export default function SeoAnalyticsPage() {
                 label="Impressions"
                 value={(snapshot.impressions ?? 0).toLocaleString()}
               />
-              <MetricCard label="CTR" value={`${snapshot.ctr ?? 0}%`} />
+              <MetricCard label="CTR" value={`${(snapshot.ctr ?? 0).toFixed(2)}%`} />
               <MetricCard label="Avg Position" value={(snapshot.avgPosition ?? 0).toFixed(1)} />
               <MetricCard
                 label="Keywords"
@@ -221,10 +200,10 @@ export default function SeoAnalyticsPage() {
               head={["Keyword", "Clicks", "Impressions", "CTR", "Position"]}
               empty="No keyword data."
               rows={keywords.map((k) => [
-                k.keyword,
+                k.query,
                 (k.clicks ?? 0).toLocaleString(),
                 (k.impressions ?? 0).toLocaleString(),
-                `${k.ctr ?? 0}%`,
+                `${(k.ctr ?? 0).toFixed(2)}%`,
                 (k.position ?? 0).toFixed(1),
               ])}
             />
@@ -243,7 +222,7 @@ export default function SeoAnalyticsPage() {
                   r.page ?? "—",
                   (r.clicks ?? 0).toLocaleString(),
                   (r.impressions ?? 0).toLocaleString(),
-                  `${(ctr <= 1 ? ctr * 100 : ctr).toFixed(1)}%`,
+                  `${ctr.toFixed(1)}%`,
                   (r.position ?? r.avgPosition ?? 0).toFixed(1),
                 ];
               })}
@@ -263,7 +242,7 @@ export default function SeoAnalyticsPage() {
                   r.country ?? "—",
                   (r.clicks ?? 0).toLocaleString(),
                   (r.impressions ?? 0).toLocaleString(),
-                  `${(ctr <= 1 ? ctr * 100 : ctr).toFixed(1)}%`,
+                  `${ctr.toFixed(1)}%`,
                   (r.avgPosition ?? r.position ?? 0).toFixed(1),
                 ];
               })}
@@ -283,7 +262,7 @@ export default function SeoAnalyticsPage() {
                   r.device ?? "—",
                   (r.clicks ?? 0).toLocaleString(),
                   (r.impressions ?? 0).toLocaleString(),
-                  `${(ctr <= 1 ? ctr * 100 : ctr).toFixed(1)}%`,
+                  `${ctr.toFixed(1)}%`,
                   (r.avgPosition ?? r.position ?? 0).toFixed(1),
                 ];
               })}
@@ -367,8 +346,8 @@ function IntentBucket({
       </div>
       <ul className="space-y-1">
         {rows.slice(0, 5).map((r) => (
-          <li key={r.keyword} className="truncate font-mono text-[11px] text-slate-400">
-            {r.keyword}
+          <li key={r.query} className="truncate font-mono text-[11px] text-slate-400">
+            {r.query}
             <span className="ml-1 text-slate-600">({r.clicks})</span>
           </li>
         ))}

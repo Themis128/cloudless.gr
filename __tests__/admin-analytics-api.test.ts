@@ -62,6 +62,7 @@ vi.mock("@/lib/api-auth", async (importOriginal) => {
 const { lakeMocks } = vi.hoisted(() => ({
   lakeMocks: {
     getSeoFromLake: vi.fn(),
+    getGscWeeklyGold: vi.fn(),
     getGscDimensionFromLake: vi.fn(),
     getCtrOpportunitiesFromLake: vi.fn(),
   },
@@ -83,6 +84,7 @@ vi.mock("jose", async () => {
 
 vi.mock("@/lib/datalake-serve", () => ({
   getSeoFromLake: lakeMocks.getSeoFromLake,
+  getGscWeeklyGold: lakeMocks.getGscWeeklyGold,
   getGscDimensionFromLake: lakeMocks.getGscDimensionFromLake,
   getCtrOpportunitiesFromLake: lakeMocks.getCtrOpportunitiesFromLake,
 }));
@@ -103,8 +105,10 @@ const SAMPLE_SEO = {
   snapshot: {
     clicks: 500,
     impressions: 10000,
-    ctr: 0.05,
-    position: 12.3,
+    /** Percent (5 = 5%) — admin UI contract. */
+    ctr: 5,
+    avgPosition: 12.3,
+    organicKeywords: 1,
     days: 28,
   },
   keywords: [
@@ -112,7 +116,8 @@ const SAMPLE_SEO = {
       query: "digital agency greece",
       clicks: 45,
       impressions: 600,
-      ctr: 0.075,
+      /** Percent */
+      ctr: 7.5,
       position: 4.2,
     },
   ],
@@ -154,7 +159,7 @@ describe("GET /api/admin/analytics/web", () => {
     expect(data.analytics).toEqual({
       clicks: 500,
       impressions: 10000,
-      ctr: 0.05,
+      ctr: 5,
       position: 12.3,
     });
     expect(data.source).toBe("datalake-gold");
@@ -166,8 +171,10 @@ describe("GET /api/admin/analytics/seo", () => {
     vi.clearAllMocks();
     lakeMocks.getSeoFromLake.mockResolvedValue({
       ...SAMPLE_SEO,
-      snapshot: { ...SAMPLE_SEO.snapshot, clicks: 1200, position: 8.4 },
-      keywords: [{ query: "cloudless ai", clicks: 80, impressions: 900, ctr: 0.089, position: 3.1 }],
+      snapshot: { ...SAMPLE_SEO.snapshot, clicks: 1200, avgPosition: 8.4 },
+      keywords: [
+        { query: "cloudless ai", clicks: 80, impressions: 900, ctr: 8.9, position: 3.1 },
+      ],
     });
   });
 
@@ -272,6 +279,7 @@ describe("GET /api/admin/analytics/history", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lakeMocks.getSeoFromLake.mockResolvedValue(SAMPLE_SEO);
+    lakeMocks.getGscWeeklyGold.mockResolvedValue(null);
   });
 
   it("returns 401 when not authenticated", async () => {
@@ -424,5 +432,11 @@ describe("GET /api/admin/analytics/search-intent", () => {
     expect(data.keywords).toEqual(SAMPLE_SEO.keywords);
     expect(data.source).toBe("datalake-gold");
     expect(data.note).toMatch(/no live gsc/i);
+    // heuristic intent buckets over the gold keywords — "digital agency
+    // greece" matches no brand/product/informational pattern → navigational
+    expect(data.intent.brand).toEqual([]);
+    expect(data.intent.navigational).toEqual([
+      { query: "digital agency greece", clicks: 45, impressions: 600, ctr: 7.5, position: 4.2 },
+    ]);
   });
 });
