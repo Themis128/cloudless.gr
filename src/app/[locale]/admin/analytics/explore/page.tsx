@@ -174,7 +174,12 @@ export default function LakeExplorePage() {
           <select
             className="bg-void-light min-h-11 rounded-lg border border-slate-700 px-3 text-sm text-white"
             value={catalogId}
-            onChange={(event: ChangeEvent<HTMLSelectElement>) => setCatalogId(event.target.value)}
+            onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+              setCatalogId(event.target.value);
+              setRows([]);
+              setError(null);
+              setHasRun(false);
+            }}
           >
             {LAKE_PARQUET_CATALOG.map((entry) => (
               <option key={entry.id} value={entry.id}>
