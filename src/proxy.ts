@@ -317,9 +317,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // it equal to Host. Tagging them noindex stops the origin hostname from
   // being indexed as duplicate content while the canonical site stays
   // unaffected.
-  const xForwardedHost = request.headers.get("x-forwarded-host");
+  // Canonical hostnames are excluded first: if any hop ever mirrors Host
+  // into X-Forwarded-Host on production traffic, header equality must not
+  // tag canonical pages noindex.
+  const PUBLIC_ORIGIN_HOSTS = new Set(["cloudless.gr", "www.cloudless.gr"]);
+  const requestHost = (request.headers.get("host") ?? "").toLowerCase();
+  const xForwardedHost = request.headers.get("x-forwarded-host")?.toLowerCase() ?? null;
   const isDirectOrigin =
-    !xForwardedHost || xForwardedHost === request.headers.get("host");
+    !PUBLIC_ORIGIN_HOSTS.has(requestHost.split(":")[0]) &&
+    (!xForwardedHost || xForwardedHost.split(",")[0].trim() === requestHost);
   const noindexRes = async (res: Promise<NextResponse>): Promise<NextResponse> => {
     const r = await res;
     if (isThinShell || isDirectOrigin) r.headers.set("X-Robots-Tag", "noindex, nofollow");
