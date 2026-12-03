@@ -163,6 +163,7 @@ def attachments(payload):
                 "mimeType": payload.get("mimeType"),
                 "size": payload.get("body", {}).get("size", 0),
                 "attachmentId": payload.get("body", {}).get("attachmentId"),
+                "bodyData": payload.get("body", {}).get("data"),
                 "contentId": _part_header(payload, "Content-ID"),
                 "disposition": _part_header(payload, "Content-Disposition").split(";")[0].lower(),
             }
@@ -434,16 +435,21 @@ def t_get_draft(args):
 def _fetch_attachments(message_id, atts):
     out = []
     for a in atts:
-        if not a.get("attachmentId"):
+        # small/inline parts carry bytes in body.data instead of an attachmentId
+        if a.get("bodyData") and not a.get("attachmentId"):
+            data = base64.urlsafe_b64decode(a["bodyData"])
+        elif a.get("attachmentId"):
+            r = send_api(f"messages/{message_id}/attachments/{a['attachmentId']}")
+            data = base64.urlsafe_b64decode(r["data"])
+        else:
             continue
-        r = send_api(f"messages/{message_id}/attachments/{a['attachmentId']}")
         out.append(
             {
                 "filename": a.get("filename"),
                 "mimeType": a.get("mimeType"),
                 "contentId": a.get("contentId"),
                 "disposition": a.get("disposition"),
-                "data": base64.urlsafe_b64decode(r["data"]),
+                "data": data,
             }
         )
     return out
