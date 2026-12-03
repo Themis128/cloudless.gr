@@ -15,32 +15,32 @@ const QUICK_QUERIES: { label: string; dataset: string; sql: string }[] = [
   {
     label: "Top 20 keywords by clicks",
     dataset: "gsc",
-    sql: "SELECT keyword, clicks, impressions, ROUND(ctr*100,1) AS ctr_pct, ROUND(position,1) AS avg_pos FROM lake ORDER BY clicks DESC LIMIT 20",
+    sql: "SELECT query AS keyword, SUM(clicks) AS clicks, SUM(impressions) AS impressions, ROUND(SUM(clicks)*100.0/NULLIF(SUM(impressions),0),1) AS ctr_pct, ROUND(SUM(position*impressions)/NULLIF(SUM(impressions),0),1) AS avg_pos FROM lake GROUP BY query ORDER BY clicks DESC LIMIT 20",
   },
   {
     label: "Revenue by month",
     dataset: "stripe",
-    sql: "SELECT strftime('%Y-%m', created) AS month, COUNT(*) AS txn_count, ROUND(SUM(amount)/100.0,2) AS revenue_eur FROM lake WHERE status='succeeded' GROUP BY 1 ORDER BY 1 DESC LIMIT 12",
+    sql: "SELECT strftime('%Y-%m', created_at::TIMESTAMP) AS month, COUNT(*) AS txn_count, ROUND(SUM(amount_cents)/100.0,2) AS revenue FROM lake WHERE status='paid' GROUP BY 1 ORDER BY 1 DESC LIMIT 12",
   },
   {
     label: "Leads by source",
     dataset: "espocrm-contacts",
-    sql: "SELECT leadSource, COUNT(*) AS count FROM lake WHERE leadSource IS NOT NULL GROUP BY leadSource ORDER BY count DESC",
+    sql: "SELECT lead_source AS source, COUNT(*) AS count FROM lake WHERE lead_source IS NOT NULL GROUP BY lead_source ORDER BY count DESC",
   },
   {
     label: "Churn risk distribution",
     dataset: "churn",
-    sql: "SELECT CASE WHEN churn_probability>=0.7 THEN 'High' WHEN churn_probability>=0.4 THEN 'Medium' ELSE 'Low' END AS risk, COUNT(*) AS contacts FROM lake GROUP BY 1 ORDER BY churn_probability DESC",
+    sql: "SELECT risk_band AS risk, COUNT(*) AS contacts, ROUND(MAX(churn_score),2) AS max_score FROM lake GROUP BY risk_band ORDER BY max_score DESC",
   },
   {
     label: "RFM champions",
     dataset: "rfm",
-    sql: "SELECT email, rfm_segment, recency_days, frequency, monetary_eur FROM lake WHERE rfm_segment IN ('Champions','Loyal') ORDER BY monetary_eur DESC LIMIT 25",
+    sql: "SELECT email, rfm_score, recency_days, frequency, monetary FROM lake WHERE rfm_score >= 80 ORDER BY monetary DESC LIMIT 25",
   },
   {
     label: "Open pipeline deals",
     dataset: "espocrm-opps",
-    sql: "SELECT name, stage, ROUND(amount,2) AS value_eur, closeDate FROM lake WHERE stage NOT IN ('Closed Won','Closed Lost') ORDER BY amount DESC LIMIT 30",
+    sql: "SELECT name, stage, ROUND(amount,2) AS value, close_date FROM lake WHERE stage IS NOT NULL AND stage NOT IN ('Closed Won','Closed Lost') ORDER BY amount DESC NULLS LAST LIMIT 30",
   },
   {
     label: "Top GSC countries",
@@ -50,7 +50,7 @@ const QUICK_QUERIES: { label: string; dataset: string; sql: string }[] = [
   {
     label: "Recent Sentry errors",
     dataset: "sentry",
-    sql: "SELECT title, level, count, firstSeen FROM lake WHERE level IN ('error','fatal') ORDER BY count DESC LIMIT 20",
+    sql: "SELECT title, level, count_14d AS count, first_seen AS firstSeen FROM lake WHERE level IN ('error','fatal') ORDER BY count_14d DESC LIMIT 20",
   },
 ];
 
@@ -62,29 +62,30 @@ const QUICK_QUERY_MAP: Record<string, { dataset: string; sql: string }> = Object
   QUICK_QUERIES.map((q) => [q.label.toLowerCase().replace(/\s+/g, "-"), q])
 );
 
+function validCatalogId(id: string | null): string {
+  return LAKE_PARQUET_CATALOG.some((entry) => entry.id === id)
+    ? (id as string)
+    : (LAKE_PARQUET_CATALOG[0]?.id ?? "gsc");
+}
+
 export default function LakeExplorePage() {
   const searchParams = useSearchParams();
-  const [catalogId, setCatalogId] = useState<string>(() => {
-    const dataset = searchParams.get("dataset");
-    return dataset ?? LAKE_PARQUET_CATALOG[0]?.id ?? "gsc";
-  });
-  const [sql, setSql] = useState(() => {
-    const dataset = searchParams.get("dataset");
-    const qKey = searchParams.get("q");
-    if (qKey) {
-      const defaultDataset = dataset ?? LAKE_PARQUET_CATALOG[0]?.id ?? "gsc";
-      const match =
-        QUICK_QUERIES.find(
-          (q) =>
-            q.dataset === defaultDataset &&
-            q.label.toLowerCase().replace(/\s+/g, "-").includes(qKey)
-        ) ?? QUICK_QUERY_MAP[qKey];
-      if (match) return match.sql;
-    }
-    return DEFAULT_SQL;
-  });
+  const urlDataset = validCatalogId(searchParams.get("dataset"));
+  const urlQuery = searchParams.get("q");
+  const initialQuery = urlQuery
+    ? (QUICK_QUERIES.find(
+        (q) =>
+          q.dataset === urlDataset &&
+          q.label.toLowerCase().replace(/\s+/g, "-").includes(urlQuery)
+      ) ?? QUICK_QUERY_MAP[urlQuery])
+    : undefined;
+  const [catalogId, setCatalogId] = useState<string>(
+    () => initialQuery?.dataset ?? urlDataset
+  );
+  const [sql, setSql] = useState(() => initialQuery?.sql ?? DEFAULT_SQL);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [hasRun, setHasRun] = useState(false);
   const [pending, startTransition] = useTransition();
   const duckOk = useSyncExternalStore(subscribeNoop, isDuckDBAvailable, () => false);
 
@@ -94,6 +95,7 @@ export default function LakeExplorePage() {
       try {
         const data = await queryLakeParquet(catalogId, sql);
         setRows(data);
+        setHasRun(true);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Query failed");
         setRows([]);
@@ -229,7 +231,9 @@ export default function LakeExplorePage() {
       )}
 
       {!pending && !error && rows.length === 0 && (
-        <p className="font-mono text-xs text-slate-600">No rows — pick a dataset and Run.</p>
+        <p className="font-mono text-xs text-slate-600">
+          {hasRun ? "Query returned no rows." : "No rows — pick a dataset and Run."}
+        </p>
       )}
     </div>
   );
