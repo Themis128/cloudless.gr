@@ -197,9 +197,7 @@ describe("lake catalog + parquet", () => {
     const res = await parquetGet(new NextRequest(`${A}/lake-parquet?id=gsc`));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
-    expect(res.headers.get("X-Lake-Path")).toBe(
-      "lake/gsc-keywords/keywords.parquet"
-    );
+    expect(res.headers.get("X-Lake-Path")).toBeNull();
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(
       new Uint8Array([1, 2, 3])
     );

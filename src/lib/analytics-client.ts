@@ -90,9 +90,10 @@ export async function queryLakeParquet(
   if (!res.ok) throw new Error(`lake-parquet ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const db = await getDuckDB();
-  const name = `lake_${catalogId.replace(/[^a-z0-9]/gi, "_")}_${Date.now().toString(36)}_${Math.random()
-    .toString(36)
-    .slice(2, 8)}.parquet`;
+  const name = `lake_${catalogId.replace(/[^a-z0-9]/gi, "_")}_${Date.now().toString(36)}_${globalThis.crypto
+    .randomUUID()
+    .replace(/-/g, "")
+    .slice(0, 6)}.parquet`;
   await db.registerFileBuffer(name, bytes);
   const conn = await db.connect();
   try {

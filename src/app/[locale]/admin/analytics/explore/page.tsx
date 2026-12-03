@@ -75,13 +75,10 @@ export default function LakeExplorePage() {
   const initialQuery = urlQuery
     ? (QUICK_QUERIES.find(
         (q) =>
-          q.dataset === urlDataset &&
-          q.label.toLowerCase().replace(/\s+/g, "-").includes(urlQuery)
+          q.dataset === urlDataset && q.label.toLowerCase().replace(/\s+/g, "-").includes(urlQuery)
       ) ?? QUICK_QUERY_MAP[urlQuery])
     : undefined;
-  const [catalogId, setCatalogId] = useState<string>(
-    () => initialQuery?.dataset ?? urlDataset
-  );
+  const [catalogId, setCatalogId] = useState<string>(() => initialQuery?.dataset ?? urlDataset);
   const [sql, setSql] = useState(() => initialQuery?.sql ?? DEFAULT_SQL);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [error, setError] = useState<string | null>(null);
