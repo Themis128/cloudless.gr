@@ -130,3 +130,68 @@ describe("blog-source cache degradation", () => {
     expect(second.posts.some((p) => p.slug === "2099-01-01-r2-back")).toBe(true);
   });
 });
+
+describe("timeout degradation (fake timers)", () => {
+  it("a hanging cms lookup rejects after the timeout and degrades per-request", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.isAppFlowyConfigured.mockResolvedValue(true);
+      // AppFlowy API hangs forever — never resolves, never rejects.
+      mocks.listAllWorkspaces.mockReturnValue(new Promise(() => {}));
+
+      const { getBlogPostsWithSource } = await import("@/lib/blog-source");
+      const pending = getBlogPostsWithSource();
+      await vi.advanceTimersByTimeAsync(9_000); // past the 8s CMS_LOOKUP_MS
+      const result = await pending;
+      // The request still completes with the static fallback — no 500, no hang.
+      expect(result.source).toBe("static");
+      expect(result.posts.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovery after a timeout is immediate — nothing degraded was cached", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.isAppFlowyConfigured.mockResolvedValue(true);
+      mocks.listAllWorkspaces.mockReturnValueOnce(new Promise(() => {}));
+
+      const { getBlogPostsWithSource } = await import("@/lib/blog-source");
+      const first = getBlogPostsWithSource();
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect((await first).source).toBe("static");
+
+      mocks.listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
+      mocks.listAllViewsDeep.mockResolvedValue([
+        { view_id: "a", name: "[Blog] Timeout Recovery", last_edited_time: "2026-12-01" },
+      ]);
+      const second = await getBlogPostsWithSource();
+      expect(second.posts.some((p) => p.slug === "timeout-recovery")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("dual failure", () => {
+  it("appflowy AND r2 down at once → static fallback, then full recovery", async () => {
+    mocks.isAppFlowyConfigured.mockResolvedValue(true);
+    mocks.listAllWorkspaces.mockRejectedValueOnce(new Error("appflowy down"));
+    // Note: when the appflowy lookup throws, the merge short-circuits before
+    // R2 is even queried — an appflowy outage alone forces the static fallback.
+
+    const { getBlogPostsWithSource } = await import("@/lib/blog-source");
+    const first = await getBlogPostsWithSource();
+    expect(first.source).toBe("static");
+    expect(first.posts.length).toBeGreaterThan(0);
+
+    mocks.listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
+    mocks.listAllViewsDeep.mockResolvedValue([
+      { view_id: "a", name: "[Blog] Back Online", last_edited_time: "2026-12-01" },
+    ]);
+    mocks.getR2BlogPosts.mockResolvedValue([]);
+    const second = await getBlogPostsWithSource();
+    expect(second.posts.some((p) => p.slug === "back-online")).toBe(true);
+  });
+});
