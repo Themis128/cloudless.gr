@@ -82,7 +82,14 @@ describe("listInsightDomains", () => {
 describe("getSeoFromLake", () => {
   it("zeroes everything when the section is missing", async () => {
     const seo = await getSeoFromLake(7);
-    expect(seo.snapshot).toEqual({ clicks: 0, impressions: 0, ctr: 0, position: 0, days: 7 });
+    expect(seo.snapshot).toEqual({
+      clicks: 0,
+      impressions: 0,
+      ctr: 0,
+      avgPosition: 0,
+      organicKeywords: 0,
+      days: 7,
+    });
     expect(seo.keywords).toEqual([]);
     expect(seo.error).toBeUndefined();
     expect(Date.parse(seo.fetchedAt)).not.toBeNaN();
@@ -97,11 +104,19 @@ describe("getSeoFromLake", () => {
     );
     mockLoadSnapshot.mockResolvedValue({ generated_at: "snap-1" });
     const seo = await getSeoFromLake();
+    // gold ctr fractions are served as percent; avgPosition is
+    // impression-weighted (the zero-impression row contributes nothing).
     expect(seo.keywords).toEqual([
-      { query: "a", clicks: 2, impressions: 10, ctr: 0.2, position: 4 },
+      { query: "a", clicks: 2, impressions: 10, ctr: 20, position: 4 },
       { query: "", clicks: 0, impressions: 0, ctr: 0, position: 0 },
     ]);
-    expect(seo.snapshot).toMatchObject({ clicks: 2, impressions: 10, ctr: 0.2, position: 2 });
+    expect(seo.snapshot).toMatchObject({
+      clicks: 2,
+      impressions: 10,
+      ctr: 20,
+      avgPosition: 4,
+      organicKeywords: 2,
+    });
     expect(seo.fetchedAt).toBe("snap-1");
   });
 });

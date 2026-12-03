@@ -15,10 +15,10 @@ describe("report-gold-sections", () => {
 
   it("builds a flat GSC section from gold SEO", async () => {
     getSeoFromLakeMock.mockResolvedValue({
-      snapshot: { clicks: 100, impressions: 2000, ctr: 0.05, position: 8.2, days: 30 },
+      snapshot: { clicks: 100, impressions: 2000, ctr: 5, avgPosition: 8.2, days: 30 },
       keywords: [
-        { query: "cloudless", clicks: 40, impressions: 400, ctr: 0.1, position: 3 },
-        { query: "hosting greece", clicks: 20, impressions: 300, ctr: 0.066, position: 9 },
+        { query: "cloudless", clicks: 40, impressions: 400, ctr: 10, position: 3 },
+        { query: "hosting greece", clicks: 20, impressions: 300, ctr: 6.6, position: 9 },
       ],
       fetchedAt: "2026-08-14T00:00:00.000Z",
       source: "datalake-gold",
@@ -33,7 +33,7 @@ describe("report-gold-sections", () => {
 
   it("returns null when GSC gold is empty with error", async () => {
     getSeoFromLakeMock.mockResolvedValue({
-      snapshot: { clicks: 0, impressions: 0, ctr: 0, position: 0, days: 28 },
+      snapshot: { clicks: 0, impressions: 0, ctr: 0, avgPosition: 0, days: 28 },
       keywords: [],
       fetchedAt: "2026-08-14T00:00:00.000Z",
       source: "datalake-gold",

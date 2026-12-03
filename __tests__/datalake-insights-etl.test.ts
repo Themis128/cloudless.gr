@@ -45,6 +45,19 @@ const gold = {
       rowCount: 1,
       rows: [{ dimension: "source", value: "website", leads: 13, espocrm_synced: 0 }],
     },
+    {
+      section: "top_keywords",
+      rowCount: 1,
+      rows: [
+        {
+          query: "cloudless",
+          clicks: 2,
+          impressions: 33,
+          ctr: 0.06060606060606061,
+          avg_position: 17.6,
+        },
+      ],
+    },
   ],
 };
 
@@ -62,6 +75,16 @@ describe("extractMetrics", () => {
     const packs = sectionPack(gold, ["nonexistent_section"]);
     const metrics = extractMetrics(packs);
     expect(metrics).toContainEqual({ key: "nonexistent_section.error", value: "missing from gold" });
+  });
+
+  it("converts gold GSC ctr fractions to ctrPct percent and rounds floats", () => {
+    const packs = sectionPack(gold, ["top_keywords"]);
+    const metrics = extractMetrics(packs);
+    // 0.060606… fraction → 6.06 percent under a self-describing key
+    expect(metrics).toContainEqual({ key: "top_keywords.ctrPct", value: 6.06 });
+    expect(metrics).toContainEqual({ key: "top_keywords.clicks", value: 2 });
+    expect(metrics).toContainEqual({ key: "top_keywords.impressions", value: 33 });
+    expect(metrics.some((m: { key: string }) => m.key === "top_keywords.ctr")).toBe(false);
   });
 });
 

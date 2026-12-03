@@ -20,56 +20,8 @@
 "use client";
 
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { InsightPanel } from "@/components/admin/InsightPanel";
-
-// ─── Date-range filter ────────────────────────────────────────────────────────
-
-interface RangePreset {
-  readonly id: string;
-  readonly label: string;
-  readonly days: number;
-}
-
-const RANGE_PRESETS: readonly RangePreset[] = [
-  { id: "7d", label: "Last 7 days", days: 7 },
-  { id: "28d", label: "Last 28 days", days: 28 },
-  { id: "90d", label: "Last 90 days", days: 90 },
-  { id: "180d", label: "Last 6 months", days: 180 },
-] as const;
-
-const DEFAULT_RANGE = RANGE_PRESETS[1]; // 28d
-const RANGE_LS_KEY = "admin:analytics:days";
-
-function loadStoredDays(): number {
-  if (typeof window === "undefined") return DEFAULT_RANGE.days;
-  const raw = window.localStorage.getItem(RANGE_LS_KEY);
-  const n = raw ? Number(raw) : NaN;
-  if (!Number.isFinite(n) || n < 1 || n > 365 * 2) return DEFAULT_RANGE.days;
-  return n;
-}
-
-function persistDays(days: number) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(RANGE_LS_KEY, String(days));
-  } catch {
-    /* localStorage may be unavailable */
-  }
-}
-
-function presetForDays(days: number): RangePreset {
-  // A stored value outside the presets (still within loadStoredDays' 1–730
-  // bounds) is what gets fetched, so label the chip with it rather than
-  // falling back to the default preset's name.
-  return (
-    RANGE_PRESETS.find((p) => p.days === days) ?? {
-      id: `custom-${days}d`,
-      label: `Last ${days} days`,
-      days,
-    }
-  );
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -81,9 +33,10 @@ interface SeoSnapshot {
 }
 
 interface Keyword {
-  keyword: string;
+  query: string;
   clicks: number | null | undefined;
   impressions: number | null | undefined;
+  /** Percent (e.g. 6.06 = 6.06%) */
   ctr: number | null | undefined;
   position: number | null | undefined;
 }
@@ -190,11 +143,23 @@ function Sparkline({
   readonly field: "clicks" | "impressions";
 }) {
   if (!data.length) return null;
-  const vals = data.map((d) => d[field] ?? 0);
+  // History arrives newest-first (table order); a trend line must plot
+  // oldest → newest or it renders backwards in time.
+  const ordered = [...data].sort((a, b) => a.date.localeCompare(b.date));
+  const vals = ordered.map((d) => d[field] ?? 0);
   const max = Math.max(...vals) || 1;
   const min = Math.min(...vals);
   const W = 240;
   const H = 48;
+  const color = field === "clicks" ? "#a855f7" : "#22d3ee";
+  if (vals.length === 1) {
+    const cy = H - ((vals[0] - min) / (max - min || 1)) * H;
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: H }}>
+        <circle cx={W / 2} cy={cy} r={2.5} fill={color} />
+      </svg>
+    );
+  }
   const pts = vals.map((v, i) => {
     const x = (i / (vals.length - 1)) * W;
     const y = H - ((v - min) / (max - min || 1)) * H;
@@ -206,7 +171,7 @@ function Sparkline({
       <polyline
         points={pts.join(" ")}
         fill="none"
-        stroke={field === "clicks" ? "#a855f7" : "#22d3ee"}
+        stroke={color}
         strokeWidth="1.5"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -222,19 +187,17 @@ function OverviewTab({
   web,
   setTab,
   tabs,
-  rangeLabel,
 }: {
   readonly snapshot: SeoSnapshot | null;
   readonly web: WebAnalytics | null;
   readonly setTab: (tab: Tab) => void;
   readonly tabs: { id: Tab; label: string }[];
-  readonly rangeLabel: string;
 }) {
   return (
     <div className="space-y-6">
       <div>
         <p className="mb-3 font-mono text-xs text-slate-500">
-          {rangeLabel} · Google Search Console
+          Lake gold snapshot · Google Search Console
         </p>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <StatCard
@@ -337,15 +300,14 @@ async function handleTabFetch<T>(
 
 // ─── Overview data loader ─────────────────────────────────────────────────────
 
-async function loadOverviewData(days: number): Promise<{
+async function loadOverviewData(): Promise<{
   snapshot: SeoSnapshot | null;
   analytics: WebAnalytics | null;
   overviewError: string | null;
 }> {
-  const qs = `?days=${days}`;
   const [seoRes, webRes] = await Promise.allSettled([
-    fetchWithAuth(`/api/admin/analytics/seo${qs}`),
-    fetchWithAuth(`/api/admin/analytics/web${qs}`),
+    fetchWithAuth("/api/admin/analytics/seo"),
+    fetchWithAuth("/api/admin/analytics/web"),
   ]);
 
   let snapshot: SeoSnapshot | null = null;
@@ -371,16 +333,6 @@ async function loadOverviewData(days: number): Promise<{
 
 export default function AdminAnalyticsPage() {
   const [tab, setTab] = useState<Tab>("overview");
-
-  // ── Date-range filter ──
-  // Initialize to default 28d on first render (SSR-safe). On mount, restore
-  // any persisted value from localStorage (which would refetch via the
-  // effect that watches `days`).
-  // Lazy initializer: read from localStorage on first render (during SSR this
-  // returns DEFAULT_RANGE.days since loadStoredDays() short-circuits on !window).
-  // Avoids the mount-then-setState pattern that triggers
-  // react-hooks/set-state-in-effect.
-  const [days, setDays] = useState<number>(() => loadStoredDays());
 
   // ── Data state ──
   const [snapshot, setSnapshot] = useState<SeoSnapshot | null>(null);
@@ -415,7 +367,7 @@ export default function AdminAnalyticsPage() {
     setLoading("overview", true);
     setError("overview", null);
     try {
-      const { snapshot, analytics, overviewError } = await loadOverviewData(days);
+      const { snapshot, analytics, overviewError } = await loadOverviewData();
       if (overviewError) {
         setError("overview", overviewError);
       } else {
@@ -426,80 +378,63 @@ export default function AdminAnalyticsPage() {
       setLoading("overview", false);
       markFetched("overview");
     }
-  }, [days]);
+  }, []);
 
   const fetchKeywords = useCallback(
     () =>
       handleTabFetch(
         "keywords",
-        `/api/admin/analytics/keywords?limit=50&days=${days}`,
+        "/api/admin/analytics/keywords?limit=50",
         setKeywords as (d: unknown) => void,
         (v) => setLoading("keywords", v),
         (v) => setError("keywords", v),
         () => markFetched("keywords"),
         (j) => (j.keywords ?? []) as Keyword[]
       ),
-    [days]
+    []
   );
 
   const fetchPages = useCallback(
     () =>
       handleTabFetch(
         "pages",
-        `/api/admin/analytics/pages?limit=25&days=${days}`,
+        "/api/admin/analytics/pages?limit=25",
         setPages as (d: unknown) => void,
         (v) => setLoading("pages", v),
         (v) => setError("pages", v),
         () => markFetched("pages"),
         (j) => (j.pages ?? []) as PageRow[]
       ),
-    [days]
+    []
   );
 
-  // History tab uses `weeks` (different from the rolling day window), but we
-  // still derive a reasonable default from `days` so the trend window roughly
-  // matches the headline KPIs (16 weeks for 90d+, otherwise enough to cover
-  // the chosen window with some padding for trend context).
-  const historyWeeks = Math.max(4, Math.min(Math.ceil(days / 7) + 4, 26));
   const fetchHistory = useCallback(
     () =>
       handleTabFetch(
         "history",
-        `/api/admin/analytics/history?weeks=${historyWeeks}`,
+        "/api/admin/analytics/history",
         setHistory as (d: unknown) => void,
         (v) => setLoading("history", v),
         (v) => setError("history", v),
         () => markFetched("history"),
         (j) => (j.history ?? []) as HistoryPoint[]
       ),
-    [historyWeeks]
+    []
   );
 
   const fetchCtr = useCallback(
     () =>
       handleTabFetch(
         "ctr",
-        `/api/admin/analytics/ctr-opportunities?limit=40&days=${days}`,
+        "/api/admin/analytics/ctr-opportunities?limit=40",
         setOpportunities as (d: unknown) => void,
         (v) => setLoading("ctr", v),
         (v) => setError("ctr", v),
         () => markFetched("ctr"),
         (j) => (j.opportunities ?? []) as CtrOpportunity[]
       ),
-    [days]
+    []
   );
-
-  // When the date range changes, clear the "already fetched" set so each tab
-  // refetches against the new window the next time it's visited. The ref guard
-  // prevents firing on first render (which would be a no-op since fetchedTabs
-  // starts empty) — that's what react-hooks/set-state-in-effect was flagging.
-  const prevDaysRef = useRef<number>(days);
-  useEffect(() => {
-    if (prevDaysRef.current !== days) {
-      prevDaysRef.current = days;
-      setFetchedTabs(new Set());
-    }
-  }, [days]);
 
   // Lazy-load: only fetch when tab is first opened
   useEffect(() => {
@@ -515,19 +450,6 @@ export default function AdminAnalyticsPage() {
     }
   }, [tab, fetchedTabs, fetchOverview, fetchKeywords, fetchPages, fetchHistory, fetchCtr]);
 
-  const currentPreset = useMemo(() => presetForDays(days), [days]);
-  const isFiltered = days !== DEFAULT_RANGE.days;
-
-  const applyDays = useCallback((d: number) => {
-    setDays(d);
-    persistDays(d);
-  }, []);
-
-  const resetFilters = useCallback(() => {
-    setDays(DEFAULT_RANGE.days);
-    persistDays(DEFAULT_RANGE.days);
-  }, []);
-
   const currentLoading = loadingTab[tab];
   const currentError = errors[tab];
 
@@ -536,21 +458,13 @@ export default function AdminAnalyticsPage() {
     if (currentError) return <ErrorState msg={currentError} />;
     switch (tab) {
       case "overview":
-        return (
-          <OverviewTab
-            snapshot={snapshot}
-            web={web}
-            setTab={setTab}
-            tabs={TABS}
-            rangeLabel={RANGE_PRESETS.find((p) => p.days === days)?.label ?? `Last ${days} days`}
-          />
-        );
+        return <OverviewTab snapshot={snapshot} web={web} setTab={setTab} tabs={TABS} />;
       case "keywords":
         return <KeywordsTab keywords={keywords} />;
       case "pages":
         return <PagesTab pages={pages} />;
       case "history":
-        return <HistoryTab history={history} weeks={historyWeeks} />;
+        return <HistoryTab history={history} />;
       case "ctr":
         return <CtrTab opportunities={opportunities} />;
     }
@@ -570,58 +484,6 @@ export default function AdminAnalyticsPage() {
       </div>
 
       <InsightPanel domain="seo" />
-
-      <div
-        className="mb-4 flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Date range filter"
-      >
-        <span className="font-mono text-[10px] tracking-wide text-slate-500 uppercase">Range</span>
-        {RANGE_PRESETS.map((p) => {
-          const active = p.days === days;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => applyDays(p.days)}
-              aria-pressed={active}
-              className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-all ${
-                active
-                  ? "bg-neon-cyan/10 text-neon-cyan border-neon-cyan/30 border"
-                  : "border border-slate-800 text-slate-400 hover:border-slate-700 hover:text-white"
-              }`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {isFiltered && (
-        <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Active filters">
-          <span className="font-mono text-[10px] tracking-wide text-slate-500 uppercase">
-            Active
-          </span>
-          <span className="bg-neon-magenta/10 text-neon-magenta border-neon-magenta/20 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs">
-            {currentPreset.label}
-            <button
-              type="button"
-              onClick={resetFilters}
-              aria-label={`Clear ${currentPreset.label} filter`}
-              className="hover:text-white"
-            >
-              ✕
-            </button>
-          </span>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="font-mono text-[10px] tracking-wide text-slate-500 uppercase underline-offset-2 hover:text-slate-300 hover:underline"
-          >
-            Reset to default
-          </button>
-        </div>
-      )}
 
       <div className="mb-6 flex flex-wrap gap-2">
         {TABS.map((t) => (
@@ -691,7 +553,7 @@ function KeywordsTab({ keywords }: { readonly keywords: Keyword[] }) {
                 className="hover:bg-void-lighter/30 border-b border-slate-800/50 transition-colors"
               >
                 <td className="px-6 py-3 font-mono text-xs text-slate-600">{i + 1}</td>
-                <td className="px-6 py-3 text-white">{kw.keyword}</td>
+                <td className="px-6 py-3 text-white">{kw.query}</td>
                 <td className="px-6 py-3 text-right font-mono text-sm text-white">
                   {(kw.clicks ?? 0).toLocaleString()}
                 </td>
@@ -802,13 +664,7 @@ function PagesTab({ pages }: { readonly pages: PageRow[] }) {
 
 // ─── History Tab ──────────────────────────────────────────────────────────────
 
-function HistoryTab({
-  history,
-  weeks,
-}: {
-  readonly history: HistoryPoint[];
-  readonly weeks: number;
-}) {
+function HistoryTab({ history }: { readonly history: HistoryPoint[] }) {
   if (history.length === 0) {
     return (
       <div className="bg-void-light/50 rounded-xl border border-slate-800 p-12 text-center">
@@ -821,14 +677,14 @@ function HistoryTab({
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="bg-void-light/50 rounded-xl border border-slate-800 p-5">
-          <p className="mb-1 font-mono text-xs text-slate-500">Clicks ({weeks} weeks)</p>
+          <p className="mb-1 font-mono text-xs text-slate-500">Clicks (gold history)</p>
           <p className="font-heading text-neon-magenta mb-3 text-2xl font-bold">
             {history.reduce((s, h) => s + (h.clicks ?? 0), 0).toLocaleString()}
           </p>
           <Sparkline data={history} field="clicks" />
         </div>
         <div className="bg-void-light/50 rounded-xl border border-slate-800 p-5">
-          <p className="mb-1 font-mono text-xs text-slate-500">Impressions ({weeks} weeks)</p>
+          <p className="mb-1 font-mono text-xs text-slate-500">Impressions (gold history)</p>
           <p className="font-heading text-neon-cyan mb-3 text-2xl font-bold">
             {history.reduce((s, h) => s + (h.impressions ?? 0), 0).toLocaleString()}
           </p>
@@ -838,14 +694,14 @@ function HistoryTab({
 
       <div className="bg-void-light/50 overflow-hidden rounded-xl border border-slate-800">
         <div className="border-b border-slate-800 px-6 py-3">
-          <h3 className="font-mono text-xs font-medium text-slate-400">Weekly Breakdown</h3>
+          <h3 className="font-mono text-xs font-medium text-slate-400">Breakdown</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-800">
                 <th className="px-6 py-3 text-left font-mono text-xs font-medium text-slate-500">
-                  Week of
+                  Date
                 </th>
                 <th className="px-6 py-3 text-right font-mono text-xs font-medium text-slate-500">
                   Clicks

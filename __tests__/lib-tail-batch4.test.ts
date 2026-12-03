@@ -72,11 +72,13 @@ describe("mail-to-slack classifyEmail", () => {
 });
 
 describe("gsc-dimension-gold mapGoldRowsForGscDimension", () => {
-  it("query dimension returns top_keywords rows", () => {
+  it("query dimension normalizes top_keywords rows", () => {
     const r = mapGoldRowsForGscDimension("query", {
       top_keywords: [{ query: "cloud", clicks: 3 }],
     });
-    expect(r.rows).toEqual([{ query: "cloud", clicks: 3 }]);
+    expect(r.rows).toEqual([
+      { query: "cloud", clicks: 3, impressions: 0, ctr: 0, position: 0 },
+    ]);
   });
 });
 
