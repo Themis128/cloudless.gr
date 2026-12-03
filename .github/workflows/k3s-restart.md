@@ -12,9 +12,9 @@ permissions:
   pull-requests: read
   copilot-requests: write
 strict: false
-engine: copilot
+engine: claude
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: gpt-4.1
+model: sonnet
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -43,8 +43,8 @@ safe-outputs:
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: copilot
-      model: gpt-4.1
+      id: claude
+      model: haiku
 ---
 
 # k3s Restart
