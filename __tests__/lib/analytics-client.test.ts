@@ -121,4 +121,62 @@ describe("queryLakeParquet", () => {
       "SELECT * FROM (SELECT * FROM lake -- newest first\n) AS _lake_q LIMIT 500"
     );
   });
+
+  it("strips semicolons hidden behind trailing comments", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "SELECT * FROM lake; -- note");
+    // A `;` inside the subquery is a syntax error in DuckDB — it must be gone.
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (SELECT * FROM lake\n) AS _lake_q LIMIT 500"
+    );
+  });
+
+  it("does not strip semicolons inside string literals (quote parity)", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "SELECT ';' AS x FROM lake;");
+    // The inner ';' survives; only the real trailing one is stripped.
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (SELECT ';' AS x FROM lake\n) AS _lake_q LIMIT 500"
+    );
+  });
+
+  it("leading comments cannot bypass the row cap", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "-- header\nSELECT * FROM lake");
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (-- header\nSELECT * FROM lake\n) AS _lake_q LIMIT 500"
+    );
+  });
+
+  it("block comments cannot bypass the row cap either", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "/* header */ SELECT * FROM lake");
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (/* header */ SELECT * FROM lake\n) AS _lake_q LIMIT 500"
+    );
+  });
 });
