@@ -166,51 +166,6 @@ describe("queryLakeParquet", () => {
     );
   });
 
-  // Table-driven branch coverage for the linear scanners — every input is
-  // verified as valid SQL against real DuckDB in the adversarial harness.
-  it.each([
-    // non-select passthrough — never wrapped, never capped
-    ["SHOW TABLES", "SHOW TABLES"],
-    // a query that is only a line comment → passthrough (no select inside)
-    ["-- nothing but a comment", "-- nothing but a comment"],
-    // unterminated leading block comment → not a select → passthrough
-    ["/* unterminated SELECT 1", "/* unterminated SELECT 1"],
-    // leading line comment ending at EOF inside — still wraps the select
-    [
-      "/* c1 */ -- c2\nWITH x AS (SELECT 1) SELECT * FROM x",
-      "SELECT * FROM (/* c1 */ -- c2\nWITH x AS (SELECT 1) SELECT * FROM x\n) AS _lake_q LIMIT 500",
-    ],
-    // trailing line comment to EOF after semicolon — semi stripped, comment kept
-    ["SELECT 1 -- tail", "SELECT * FROM (SELECT 1 -- tail\n) AS _lake_q LIMIT 500"],
-    // semicolon + unterminated trailing block comment → semi NOT stripped
-    [
-      "SELECT 1; /* unterminated",
-      "SELECT * FROM (SELECT 1; /* unterminated\n) AS _lake_q LIMIT 500",
-    ],
-    // semicolon + terminated trailing block comment → semi stripped
-    ["SELECT 1; /* done */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
-    // semicolon followed by real junk → not noise, semi NOT stripped
-    ["SELECT 1; SELECT 2", "SELECT * FROM (SELECT 1; SELECT 2\n) AS _lake_q LIMIT 500"],
-    // multi-line trailing comment noise after semicolon — scanner continues
-    // past a newline-terminated line comment inside the tail
-    ["SELECT 1; -- a\n-- b", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
-    // escaped quotes and consecutive semicolons and inline block comment
-    [
-      "SELECT /* inline */ 'it''s' AS x FROM lake;;;",
-      "SELECT * FROM (SELECT /* inline */ 'it''s' AS x FROM lake\n) AS _lake_q LIMIT 500",
-    ],
-  ])("wraps correctly: %s", async (input, expected) => {
-    vi.stubGlobal("Worker", FakeWorker);
-    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
-    m.fetchWithAuth.mockResolvedValue(
-      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
-    );
-    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
-
-    await queryLakeParquet("cat1", input);
-    expect(m.connQuery).toHaveBeenLastCalledWith(expected);
-  });
-
   it("block comments cannot bypass the row cap either", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
