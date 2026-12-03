@@ -128,7 +128,7 @@ def header(m, name):
 
 
 def _is_attachment_part(payload):
-    if payload.get("filename"):
+    if payload.get("filename") or payload.get("body", {}).get("attachmentId"):
         return True
     return _part_header(payload, "Content-Disposition").startswith("attachment")
 
@@ -166,9 +166,19 @@ def _part_header(payload, name):
 
 def attachments(payload, include_data=False):
     out = []
-    if payload.get("filename"):
+    # a part is an attachment if it has a filename, an attachmentId, an
+    # attachment/inline disposition, or a Content-ID — filename-less inline
+    # parts are attachments too
+    disp = _part_header(payload, "Content-Disposition").split(";")[0].lower()
+    is_att = bool(
+        payload.get("filename")
+        or payload.get("body", {}).get("attachmentId")
+        or disp == "attachment"
+        or _part_header(payload, "Content-ID")
+    )
+    if is_att and not payload.get("mimeType", "").startswith("multipart/"):
         entry = {
-            "filename": payload["filename"],
+            "filename": payload.get("filename"),
             "mimeType": payload.get("mimeType"),
             "size": payload.get("body", {}).get("size", 0),
             "attachmentId": payload.get("body", {}).get("attachmentId"),
