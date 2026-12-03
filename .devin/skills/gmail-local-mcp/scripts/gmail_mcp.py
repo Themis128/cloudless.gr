@@ -128,7 +128,11 @@ def header(m, name):
 
 
 def _is_attachment_part(payload):
+    # mirror attachments() detection — filename, attachmentId, attachment
+    # disposition, or Content-ID all mark a part as non-body
     if payload.get("filename") or payload.get("body", {}).get("attachmentId"):
+        return True
+    if _part_header(payload, "Content-ID"):
         return True
     return _part_header(payload, "Content-Disposition").startswith("attachment")
 
