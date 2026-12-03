@@ -11,6 +11,13 @@ import React from "react";
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("next-intl/server", () => ({ setRequestLocale: vi.fn() }));
+// unstable_cache short-circuits outside a Next request scope — pass through.
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
 vi.mock("next/dynamic", () => ({
   default: () => () => <div data-testid="cloud-cockpit" />,
 }));
@@ -54,7 +61,13 @@ describe("homepage", () => {
         { slug: "p1", title: "First Post", excerpt: "x", date: "2026-01-01", category: "Cloud" },
         { slug: "p2", title: "Second Post", excerpt: "x", date: "2026-01-02", category: "Cloud" },
         { slug: "p3", title: "Third Post", excerpt: "x", date: "2026-01-03", category: "Cloud" },
-        { slug: "p4", title: "Fourth Post (cut)", excerpt: "x", date: "2026-01-04", category: "Cloud" },
+        {
+          slug: "p4",
+          title: "Fourth Post (cut)",
+          excerpt: "x",
+          date: "2026-01-04",
+          category: "Cloud",
+        },
       ],
       source: "static",
     } as never);

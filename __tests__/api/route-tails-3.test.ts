@@ -136,8 +136,12 @@ import { getFaqs, getFaqsByCategory, getAllFaqsAdmin } from "@/lib/appflowy-faqs
 
 describe("client-portals route", () => {
   const portal = {
-    token: "t1", label: "L", clientEmail: "c@x.co", clientName: "C",
-    createdAt: "d", expiresAt: "e",
+    token: "t1",
+    label: "L",
+    clientEmail: "c@x.co",
+    clientName: "C",
+    createdAt: "d",
+    expiresAt: "e",
     steps: [{ id: "s1", name: "Step", status: "pending", comments: [{ id: "cm1" }] }],
     deliverables: [{ id: "d1", title: "D" }],
     paymentLinks: [{ id: "pl1", status: "pending" }],
@@ -154,7 +158,10 @@ describe("client-portals route", () => {
     await portalsRoute.GET(req("/api/admin/client-portals?all=1"));
     expect(m.getActiveWorkspaceId).toHaveBeenCalledTimes(1); // not called for ?all=1
 
-    m.requireAdmin.mockResolvedValueOnce({ ok: false, response: new Response("x", { status: 401 }) });
+    m.requireAdmin.mockResolvedValueOnce({
+      ok: false,
+      response: new Response("x", { status: 401 }),
+    });
     expect((await portalsRoute.GET(req("/x"))).status).toBe(401);
 
     m.readPortals.mockRejectedValueOnce(new Error("boom"));
@@ -168,7 +175,15 @@ describe("client-portals route", () => {
     expect(res400.status).toBe(400);
 
     const res = await portalsRoute.POST(
-      req("/x", { method: "POST", body: JSON.stringify({ label: "L", clientEmail: "e@x.co", stepNames: ["A", "B"], workspaceId: "wX" }) })
+      req("/x", {
+        method: "POST",
+        body: JSON.stringify({
+          label: "L",
+          clientEmail: "e@x.co",
+          stepNames: ["A", "B"],
+          workspaceId: "wX",
+        }),
+      })
     );
     expect(res.status).toBe(201);
     const { portal: p } = await res.json();
@@ -185,21 +200,27 @@ describe("client-portals route", () => {
 
   it("PATCH dispatches every action", async () => {
     // fresh copy per read so mutations don't leak between actions
-    m.readPortals.mockImplementation(() =>
-      Promise.resolve([structuredClone(portal)])
-    );
+    m.readPortals.mockImplementation(() => Promise.resolve([structuredClone(portal)]));
     const patch = (body: Record<string, unknown>) =>
-      portalsRoute.PATCH(req("/x", { method: "PATCH", body: JSON.stringify({ token: "t1", ...body }) }));
+      portalsRoute.PATCH(
+        req("/x", { method: "PATCH", body: JSON.stringify({ token: "t1", ...body }) })
+      );
 
     expect((await patch({})).status).toBe(400); // missing action
     m.readPortals.mockResolvedValueOnce([{ ...portal, token: "other" }]);
     expect((await patch({ action: "add-step", name: "N" })).status).toBe(404);
 
-    expect((await patch({ action: "update-step", stepId: "s1", status: "completed" })).status).toBe(200);
+    expect((await patch({ action: "update-step", stepId: "s1", status: "completed" })).status).toBe(
+      200
+    );
     expect((await patch({ action: "update-step", stepId: "nope", status: "x" })).status).toBe(404);
     expect((await patch({ action: "add-comment", stepId: "s1", text: "" })).status).toBe(400);
-    expect((await patch({ action: "add-comment", stepId: "s1", author: "A", text: "hi" })).status).toBe(200);
-    expect((await patch({ action: "delete-comment", stepId: "s1", commentId: "cm1" })).status).toBe(200);
+    expect(
+      (await patch({ action: "add-comment", stepId: "s1", author: "A", text: "hi" })).status
+    ).toBe(200);
+    expect((await patch({ action: "delete-comment", stepId: "s1", commentId: "cm1" })).status).toBe(
+      200
+    );
     expect((await patch({ action: "add-step", name: " " })).status).toBe(400);
     expect((await patch({ action: "add-step", name: "New" })).status).toBe(200);
     expect((await patch({ action: "delete-step", stepId: "s1" })).status).toBe(200);
@@ -207,13 +228,30 @@ describe("client-portals route", () => {
     expect((await patch({ action: "rename-step", stepId: "x", name: "R" })).status).toBe(404);
     expect((await patch({ action: "add-deliverable", title: "T", url: "u" })).status).toBe(200);
     expect((await patch({ action: "add-deliverable", title: "" })).status).toBe(400);
-    expect((await patch({ action: "update-deliverable", deliverableId: "d1", status: "done", title: "T2", url: "", description: "d" })).status).toBe(200);
+    expect(
+      (
+        await patch({
+          action: "update-deliverable",
+          deliverableId: "d1",
+          status: "done",
+          title: "T2",
+          url: "",
+          description: "d",
+        })
+      ).status
+    ).toBe(200);
     expect((await patch({ action: "update-deliverable", deliverableId: "x" })).status).toBe(404);
     expect((await patch({ action: "delete-deliverable", deliverableId: "d1" })).status).toBe(200);
-    expect((await patch({ action: "add-payment-link", label: "L", url: "u", amountCents: 100 })).status).toBe(200);
+    expect(
+      (await patch({ action: "add-payment-link", label: "L", url: "u", amountCents: 100 })).status
+    ).toBe(200);
     expect((await patch({ action: "add-payment-link", label: "", url: "u" })).status).toBe(400);
-    expect((await patch({ action: "update-payment-link", paymentLinkId: "pl1", status: "paid" })).status).toBe(200);
-    expect((await patch({ action: "update-payment-link", paymentLinkId: "x", status: "paid" })).status).toBe(404);
+    expect(
+      (await patch({ action: "update-payment-link", paymentLinkId: "pl1", status: "paid" })).status
+    ).toBe(200);
+    expect(
+      (await patch({ action: "update-payment-link", paymentLinkId: "x", status: "paid" })).status
+    ).toBe(404);
     expect((await patch({ action: "delete-payment-link", paymentLinkId: "pl1" })).status).toBe(200);
     expect((await patch({ action: "set-reports-enabled", enabled: true })).status).toBe(200);
     expect((await patch({ action: "extend-token", ttlDays: 30 })).status).toBe(200);
@@ -224,9 +262,17 @@ describe("client-portals route", () => {
   });
 
   it("DELETE removes by token; 400 without", async () => {
-    expect((await portalsRoute.DELETE(req("/x", { method: "DELETE", body: "{}" }))).status).toBe(400);
+    expect((await portalsRoute.DELETE(req("/x", { method: "DELETE", body: "{}" }))).status).toBe(
+      400
+    );
     m.readPortals.mockResolvedValueOnce([portal]);
-    expect((await portalsRoute.DELETE(req("/x", { method: "DELETE", body: JSON.stringify({ token: "t1" }) }))).status).toBe(200);
+    expect(
+      (
+        await portalsRoute.DELETE(
+          req("/x", { method: "DELETE", body: JSON.stringify({ token: "t1" }) })
+        )
+      ).status
+    ).toBe(200);
     expect(m.writePortals).toHaveBeenCalledWith([]);
   });
 });
@@ -234,15 +280,33 @@ describe("client-portals route", () => {
 describe("integrations/status route", () => {
   it("builds the full report matrix from pings", async () => {
     m.getConfig.mockResolvedValue({
-      STRIPE_SECRET_KEY: "sk", ESPOCRM_BASE_URL: "https://espo", ESPOCRM_API_KEY: "k",
-      SLACK_BOT_TOKEN: "xoxb", NOTION_API_KEY: "nt", POSTIZ_API_URL: "https://postiz",
-      POSTIZ_API_KEY: "pk", APPFLOWY_API_URL: "https://af", N8N_API_URL: "https://n8n",
-      N8N_API_KEY: "nk", META_AD_ACCOUNT_ID: "act_1", META_ACCESS_TOKEN: "mt", META_PIXEL_ID: "px",
-      LINKEDIN_ACCESS_TOKEN: "lt", LINKEDIN_AD_ACCOUNT_ID: "la", LINKEDIN_ORGANIZATION_URN: "lo",
-      TIKTOK_APP_ID: "ti", TIKTOK_APP_SECRET: "ts",
-      X_API_KEY: "xk", X_ACCESS_TOKEN: "xt", X_API_SECRET: "xs", X_ACCESS_SECRET: "xs2",
-      GOOGLE_ADS_DEVELOPER_TOKEN: "gd", GOOGLE_ADS_CUSTOMER_ID: "gc",
-      GOOGLE_CLIENT_EMAIL: "ge", GOOGLE_PRIVATE_KEY: "gp", GOOGLE_CALENDAR_ID: "gcid",
+      STRIPE_SECRET_KEY: "sk",
+      ESPOCRM_BASE_URL: "https://espo",
+      ESPOCRM_API_KEY: "k",
+      SLACK_BOT_TOKEN: "xoxb",
+      NOTION_API_KEY: "nt",
+      POSTIZ_API_URL: "https://postiz",
+      POSTIZ_API_KEY: "pk",
+      APPFLOWY_API_URL: "https://af",
+      N8N_API_URL: "https://n8n",
+      N8N_API_KEY: "nk",
+      META_AD_ACCOUNT_ID: "act_1",
+      META_ACCESS_TOKEN: "mt",
+      META_PIXEL_ID: "px",
+      LINKEDIN_ACCESS_TOKEN: "lt",
+      LINKEDIN_AD_ACCOUNT_ID: "la",
+      LINKEDIN_ORGANIZATION_URN: "lo",
+      TIKTOK_APP_ID: "ti",
+      TIKTOK_APP_SECRET: "ts",
+      X_API_KEY: "xk",
+      X_ACCESS_TOKEN: "xt",
+      X_API_SECRET: "xs",
+      X_ACCESS_SECRET: "xs2",
+      GOOGLE_ADS_DEVELOPER_TOKEN: "gd",
+      GOOGLE_ADS_CUSTOMER_ID: "gc",
+      GOOGLE_CLIENT_EMAIL: "ge",
+      GOOGLE_PRIVATE_KEY: "gp",
+      GOOGLE_CALENDAR_ID: "gcid",
       GEMINI_API_KEY: "gm",
     });
     m.verifyACToken.mockResolvedValue({ status: "valid", message: "ok" });
@@ -269,7 +333,8 @@ describe("integrations/status route", () => {
       if (url.includes("postiz")) return new Response("{}", { status: 200 });
       if (url.includes("/api/health")) return new Response("ok", { status: 200 });
       if (url.includes("/api/v1/workflows")) return new Response("{}", { status: 401 });
-      if (url.includes("graph.facebook")) return json({ account_status: 2, disable_reason: 1, name: "Acct" });
+      if (url.includes("graph.facebook"))
+        return json({ account_status: 2, disable_reason: 1, name: "Acct" });
       return new Response("{}", { status: 200 });
     });
 
@@ -295,12 +360,19 @@ describe("integrations/status route", () => {
     expect(byId.workers_ai ?? byId["workers-ai"]).toBeDefined();
 
     // auth failure propagates
-    m.requireAdmin.mockResolvedValueOnce({ ok: false, response: new Response("x", { status: 401 }) });
+    m.requireAdmin.mockResolvedValueOnce({
+      ok: false,
+      response: new Response("x", { status: 401 }),
+    });
     expect((await statusRoute.GET(req("/x"))).status).toBe(401);
   });
 
   it("handles ping errors and unconfigured services", async () => {
-    m.getConfig.mockResolvedValue({ STRIPE_SECRET_KEY: "sk", POSTIZ_API_URL: "https://postiz", POSTIZ_API_KEY: "k" });
+    m.getConfig.mockResolvedValue({
+      STRIPE_SECRET_KEY: "sk",
+      POSTIZ_API_URL: "https://postiz",
+      POSTIZ_API_KEY: "k",
+    });
     mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("stripe.com")) throw new Error("net");
@@ -318,8 +390,11 @@ describe("integrations/status route", () => {
 
   it("survives a groups-probe rejection and reports an active Meta account", async () => {
     m.getConfig.mockResolvedValue({
-      POSTIZ_API_URL: "https://postiz", POSTIZ_API_KEY: "pk",
-      META_AD_ACCOUNT_ID: "act_1", META_ACCESS_TOKEN: "mt", META_PIXEL_ID: "px",
+      POSTIZ_API_URL: "https://postiz",
+      POSTIZ_API_KEY: "pk",
+      META_AD_ACCOUNT_ID: "act_1",
+      META_ACCESS_TOKEN: "mt",
+      META_PIXEL_ID: "px",
     });
     m.normalizeMetaId.mockReturnValue("act_1");
     m.metaGraphUrl.mockReturnValue("https://graph.facebook.com/v21/act_1");
@@ -327,8 +402,7 @@ describe("integrations/status route", () => {
       const url = String(input);
       if (url.includes("/api/public/v1/groups")) throw new Error("reset");
       if (url.includes("postiz")) return new Response("{}", { status: 200 });
-      if (url.includes("graph.facebook"))
-        return json({ account_status: 1, name: "Main Acct" });
+      if (url.includes("graph.facebook")) return json({ account_status: 1, name: "Main Acct" });
       return new Response("{}", { status: 200 });
     });
     const res = await statusRoute.GET(req("/x"));
@@ -366,7 +440,10 @@ describe("esp32 route", () => {
     expect(String(mockFetch.mock.calls[0][0])).toContain("/api/esp32/dev-1/config");
 
     expect((await esp32Route.GET(req("/x?action=bogus"))).status).toBe(400);
-    m.requireAdmin.mockResolvedValueOnce({ ok: false, response: new Response("x", { status: 401 }) });
+    m.requireAdmin.mockResolvedValueOnce({
+      ok: false,
+      response: new Response("x", { status: 401 }),
+    });
     expect((await esp32Route.GET(req("/x"))).status).toBe(401);
   });
 
@@ -381,11 +458,15 @@ describe("esp32 route", () => {
 
   it("POST command/ota + PUT config proxy through; bad device_id sanitized", async () => {
     mockFetch.mockResolvedValue(json({ ok: true }));
-    await esp32Route.POST(req("/x?action=command&device_id=dev%2F..", { method: "POST", body: "{}" }));
+    await esp32Route.POST(
+      req("/x?action=command&device_id=dev%2F..", { method: "POST", body: "{}" })
+    );
     expect(String(mockFetch.mock.calls[0][0])).toContain("/api/esp32/esp32-leds/command"); // sanitized
     await esp32Route.POST(req("/x?action=ota", { method: "POST", body: "{}" }));
     expect(String(mockFetch.mock.calls[1][0])).toContain("/api/esp32/ota");
-    expect((await esp32Route.POST(req("/x?action=bogus", { method: "POST", body: "{}" }))).status).toBe(400);
+    expect(
+      (await esp32Route.POST(req("/x?action=bogus", { method: "POST", body: "{}" }))).status
+    ).toBe(400);
     await esp32Route.PUT(req("/x?device_id=d1", { method: "PUT", body: "{}" }));
     expect(String(mockFetch.mock.calls.at(-1)![0])).toContain("/api/esp32/d1/config");
   });
@@ -395,7 +476,9 @@ describe("auth/activate route", () => {
   it("GET redirects: invalid token, db error, success", async () => {
     m.verifyToken.mockReturnValue(false);
     let res = await activateRoute.GET(req("/api/auth/activate?email=a@b.c&token=t"));
-    expect(res.headers.get("location")).toBe("https://cloudless.gr/en/auth/signup?activated=invalid");
+    expect(res.headers.get("location")).toBe(
+      "https://cloudless.gr/en/auth/signup?activated=invalid"
+    );
 
     m.verifyToken.mockReturnValue(true);
     m.getAuthDbFromEnv.mockReturnValue(null); // no db, no CF env → confirmUserD1 false
@@ -416,11 +499,15 @@ describe("auth/activate route", () => {
     m.getAuthDbFromEnv.mockReturnValue(null);
     process.env.CLOUDFLARE_ACCOUNT_ID = "acct";
     process.env.CLOUDFLARE_API_TOKEN = "tok";
-    mockFetch.mockResolvedValueOnce(json({ success: true, result: [{ results: [], success: true, meta: { changes: 1 } }] }));
-    m.markEmailVerified.mockImplementation(async (db: { prepare: (q: string) => { bind: () => { run: () => Promise<unknown> } } }) => {
-      await db.prepare("UPDATE user SET x=1").bind().run();
-      return true;
-    });
+    mockFetch.mockResolvedValueOnce(
+      json({ success: true, result: [{ results: [], success: true, meta: { changes: 1 } }] })
+    );
+    m.markEmailVerified.mockImplementation(
+      async (db: { prepare: (q: string) => { bind: () => { run: () => Promise<unknown> } } }) => {
+        await db.prepare("UPDATE user SET x=1").bind().run();
+        return true;
+      }
+    );
     const res = await activateRoute.GET(req("/api/auth/activate?email=a@b.c&token=t"));
     expect(res.headers.get("location")).toContain("activated=1");
     expect(String(mockFetch.mock.calls[0][0])).toContain("api.cloudflare.com");
@@ -430,18 +517,51 @@ describe("auth/activate route", () => {
 
   it("POST validates body, OTP, and confirms", async () => {
     expect((await activateRoute.POST(req("/x", { method: "POST", body: "bad" }))).status).toBe(400);
-    expect((await activateRoute.POST(req("/x", { method: "POST", body: JSON.stringify({ email: "e@x.co" }) }))).status).toBe(400);
+    expect(
+      (
+        await activateRoute.POST(
+          req("/x", { method: "POST", body: JSON.stringify({ email: "e@x.co" }) })
+        )
+      ).status
+    ).toBe(400);
 
     m.verifyOtp.mockReturnValue(false);
-    expect((await activateRoute.POST(req("/x", { method: "POST", body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }) }))).status).toBe(400);
+    expect(
+      (
+        await activateRoute.POST(
+          req("/x", {
+            method: "POST",
+            body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }),
+          })
+        )
+      ).status
+    ).toBe(400);
 
     m.verifyOtp.mockReturnValue(true);
     m.getAuthDbFromEnv.mockReturnValue(null);
-    expect((await activateRoute.POST(req("/x", { method: "POST", body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }) }))).status).toBe(503);
+    expect(
+      (
+        await activateRoute.POST(
+          req("/x", {
+            method: "POST",
+            body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }),
+          })
+        )
+      ).status
+    ).toBe(503);
 
     m.getAuthDbFromEnv.mockReturnValue({ prepare: vi.fn() });
     m.markEmailVerified.mockResolvedValue(true);
-    expect((await activateRoute.POST(req("/x", { method: "POST", body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }) }))).status).toBe(200);
+    expect(
+      (
+        await activateRoute.POST(
+          req("/x", {
+            method: "POST",
+            body: JSON.stringify({ email: "e@x.co", otp: "1", token: "t" }),
+          })
+        )
+      ).status
+    ).toBe(200);
   });
 
   it("rate limit propagates 429", async () => {
@@ -469,7 +589,9 @@ describe("appflowy-faqs lib", () => {
     m.afViews.mockResolvedValue(views);
     m.afDoc.mockResolvedValue({});
     m.afText
-      .mockResolvedValueOnce("**Answer**: A1\n**Published**: true\n**Order**: 2\n**Category**: pricing\n**Locale**: en")
+      .mockResolvedValueOnce(
+        "**Answer**: A1\n**Published**: true\n**Order**: 2\n**Category**: pricing\n**Locale**: en"
+      )
       .mockResolvedValueOnce("**Answer**: A2\n**Published**: yes\n**Order**: 1\n**Locale**: el");
     const faqs = await getFaqs("en");
     expect(faqs).toHaveLength(1); // v2 is el-only
@@ -506,7 +628,9 @@ describe("appflowy-faqs lib", () => {
     m.afText
       .mockResolvedValueOnce("**Published**: true\n**Category**: pricing")
       .mockResolvedValueOnce("**Published**: true\n**Category**: technical");
-    expect((await getFaqsByCategory("pricing" as never)).map((f) => f.category)).toEqual(["pricing"]);
+    expect((await getFaqsByCategory("pricing" as never)).map((f) => f.category)).toEqual([
+      "pricing",
+    ]);
 
     m.afConfigured.mockResolvedValue(false);
     const admin = await getAllFaqsAdmin();
@@ -532,7 +656,6 @@ describe("appflowy-faqs lib", () => {
 
 // ── auth/register + appflowy-testimonials ────────────────────────────────────
 
-
 vi.mock("@/lib/admin-notifications", () => ({ recordNotification: rm.recordNotification }));
 vi.mock("@/lib/email", () => ({
   sendActivationEmail: rm.sendActivationEmail,
@@ -542,13 +665,26 @@ vi.mock("@/lib/slack-notify", () => ({ slackRegistrationNotify: rm.slackReg }));
 vi.mock("@/lib/analytics", () => ({ trackAnalyticsEvent: rm.trackEvent }));
 vi.mock("@/lib/d1-http", () => ({ isD1WriteLimitError: rm.isD1Limit }));
 vi.mock("@/lib/turnstile", () => ({ verifyTurnstileToken: rm.verifyTurnstile }));
+// unstable_cache short-circuits outside a Next request scope — pass through.
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
 
 import * as registerRoute from "@/app/api/auth/register/route";
-import { getTestimonials, getFeaturedTestimonials, getAllTestimonialsAdmin } from "@/lib/appflowy-testimonials";
+import {
+  getTestimonials,
+  getFeaturedTestimonials,
+  getAllTestimonialsAdmin,
+} from "@/lib/appflowy-testimonials";
 
 describe("auth/register route", () => {
   const post = (body: unknown) =>
-    registerRoute.POST(req("/x", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
+    registerRoute.POST(
+      req("/x", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) })
+    );
 
   beforeEach(() => {
     rm.createUser.mockResolvedValue({ id: "u1" });
@@ -581,12 +717,12 @@ describe("auth/register route", () => {
 
     rm.verifyTurnstile.mockResolvedValue({ ok: true });
     m.rateLimit.mockReturnValue({ ok: false, response: new Response("rl", { status: 429 }) });
-    expect((await post({ email: "e@x.co", password: "p" }))).toMatchObject({ status: 429 });
+    expect(await post({ email: "e@x.co", password: "p" })).toMatchObject({ status: 429 });
   });
 
   it("400 weak password; 200-token on success with notifications", async () => {
     rm.validateStrength.mockReturnValue({ valid: false, error: "weak" });
-    expect((await post({ email: "e@x.co", password: "p" }))).toMatchObject({ status: 400 });
+    expect(await post({ email: "e@x.co", password: "p" })).toMatchObject({ status: 400 });
 
     rm.validateStrength.mockReturnValue({ valid: true });
     const res = await post({ email: "e@x.co", password: "p", name: "Full Name" });
@@ -595,10 +731,14 @@ describe("auth/register route", () => {
     expect(body.token).toBeTruthy();
     expect(rm.createUser).toHaveBeenCalledWith(expect.anything(), "e@x.co", "p", "Full Name");
     expect(rm.sendActivationEmail).toHaveBeenCalledWith("e@x.co", body.token);
-    expect(rm.recordNotification).toHaveBeenCalledWith(expect.objectContaining({ title: "New user sign-up" }));
+    expect(rm.recordNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "New user sign-up" })
+    );
     expect(rm.slackReg).toHaveBeenCalledWith("e@x.co");
     expect(rm.notifyTeam).toHaveBeenCalled();
-    expect(rm.trackEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "signup", critical: true }));
+    expect(rm.trackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "signup", critical: true })
+    );
   });
 
   it("hides existing-user enumeration; 500 other errors; 503 D1 write limit", async () => {
@@ -608,14 +748,14 @@ describe("auth/register route", () => {
     expect(await res.json()).toEqual({ ok: true });
 
     rm.createUser.mockResolvedValue({ error: "DB exploded" });
-    expect((await post({ email: "e@x.co", password: "p" }))).toMatchObject({ status: 500 });
+    expect(await post({ email: "e@x.co", password: "p" })).toMatchObject({ status: 500 });
 
     rm.createUser.mockRejectedValue(new Error("limit"));
     rm.isD1Limit.mockReturnValue(true);
-    expect((await post({ email: "e@x.co", password: "p" }))).toMatchObject({ status: 503 });
+    expect(await post({ email: "e@x.co", password: "p" })).toMatchObject({ status: 503 });
 
     rm.isD1Limit.mockReturnValue(false);
-    expect((await post({ email: "e@x.co", password: "p" }))).toMatchObject({ status: 500 });
+    expect(await post({ email: "e@x.co", password: "p" })).toMatchObject({ status: 500 });
   });
 });
 
@@ -635,10 +775,19 @@ describe("appflowy-testimonials lib", () => {
 
   it("maps fields, caps rating at 5, filters featured", async () => {
     m.afText
-      .mockResolvedValueOnce("**Company**: Acme\n**Role**: CTO\n**Quote**: Great\n**Rating**: 9\n**Featured**: true\n**Avatar**: /a.png\n**Service**: Cloud")
+      .mockResolvedValueOnce(
+        "**Company**: Acme\n**Role**: CTO\n**Quote**: Great\n**Rating**: 9\n**Featured**: true\n**Avatar**: /a.png\n**Service**: Cloud"
+      )
       .mockResolvedValueOnce("**Quote**: Nice\n**Rating**: 0");
     const out = await getTestimonials();
-    expect(out[0]).toMatchObject({ name: "Jane", company: "Acme", rating: 5, featured: true, avatar: "/a.png", service: "Cloud" });
+    expect(out[0]).toMatchObject({
+      name: "Jane",
+      company: "Acme",
+      rating: 5,
+      featured: true,
+      avatar: "/a.png",
+      service: "Cloud",
+    });
     expect(out[1].rating).toBeUndefined();
     expect(out[1].featured).toBe(false);
 
@@ -678,7 +827,6 @@ describe("appflowy-testimonials lib", () => {
     expect((await getAllTestimonialsAdmin())[0].name).toBe("Static T");
   });
 });
-
 
 describe("esp32 route — LAN guard tails", () => {
   afterEach(() => {

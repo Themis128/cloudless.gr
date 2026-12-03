@@ -88,11 +88,10 @@ async function getTestimonialsUncached(): Promise<Testimonial[]> {
 
 // Cached at the Data Cache layer: each render otherwise re-fetches every
 // testimonial page-view from AppFlowy (the "N+1 API Call" Sentry flood).
-export const getTestimonials = unstable_cache(
-  getTestimonialsUncached,
-  ["appflowy-testimonials"],
-  { revalidate: 300, tags: ["appflowy-testimonials"] }
-);
+export const getTestimonials = unstable_cache(getTestimonialsUncached, ["appflowy-testimonials"], {
+  revalidate: 300,
+  tags: ["appflowy-testimonials"],
+});
 
 export async function getFeaturedTestimonials(): Promise<Testimonial[]> {
   const all = await getTestimonials();
