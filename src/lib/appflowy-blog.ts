@@ -9,6 +9,7 @@
  *   [Review] <title> - queued for newsletter publishing
  */
 
+import { unstable_cache } from "next/cache";
 import {
   listAllWorkspaces,
   listAllViewsDeep,
@@ -108,29 +109,43 @@ function parseMarkdownTags(markdown: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
-export async function getPosts(): Promise<AppFlowyPost[]> {
+async function getPostsUncached(): Promise<AppFlowyPost[]> {
   if (!(await isAppFlowyConfigured())) return [];
 
   const workspaceId = await getPrimaryWorkspaceId();
   if (!workspaceId) return [];
 
+  const views = await listAllViewsDeep(workspaceId);
+  const blogViews = views.filter((v) => isBlogPage(v.name));
+
+  const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
+  const posts: AppFlowyPost[] = await Promise.all(
+    blogViews.map(async (view) => {
+      const markdown = docs.get(view.view_id);
+      return {
+        ...mapViewToPost(view),
+        tags: parseMarkdownTags(markdown),
+        html: markdown == null ? "" : await markdownToHtml(markdown),
+      };
+    })
+  );
+
+  return posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+// Cached at the Data Cache layer: every call otherwise re-fetches the full
+// document of EVERY [Blog]/[Review] page-view (N+1 AppFlowy API calls) plus
+// markdown→HTML conversion — the multi-second tail latency on /{locale} ISR
+// regens. Thrown errors are not cached, so a transient AppFlowy outage cannot
+// pin an empty blog for the revalidate window (same pattern as testimonials).
+const getPostsCached = unstable_cache(getPostsUncached, ["appflowy-blog-posts"], {
+  revalidate: 300,
+  tags: ["appflowy-blog-posts"],
+});
+
+export async function getPosts(): Promise<AppFlowyPost[]> {
   try {
-    const views = await listAllViewsDeep(workspaceId);
-    const blogViews = views.filter((v) => isBlogPage(v.name));
-
-    const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
-    const posts: AppFlowyPost[] = await Promise.all(
-      blogViews.map(async (view) => {
-        const markdown = docs.get(view.view_id);
-        return {
-          ...mapViewToPost(view),
-          tags: parseMarkdownTags(markdown),
-          html: markdown == null ? "" : await markdownToHtml(markdown),
-        };
-      })
-    );
-
-    return posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return await getPostsCached();
   } catch {
     return [];
   }

@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import {
   posts as staticPosts,
   getPostBySlug as getStaticPostBySlug,
@@ -63,7 +64,7 @@ function mapAppFlowyPost(post: AppFlowyPost): BlogPost {
   };
 }
 
-export async function getBlogPostsWithSource(): Promise<{
+async function getBlogPostsWithSourceUncached(): Promise<{
   posts: BlogPost[];
   source: CmsSource;
 }> {
@@ -88,7 +89,7 @@ export async function getBlogPostsWithSource(): Promise<{
     }
   }
 
-  const r2Posts = await getR2BlogPosts();
+  const r2Posts = await withCmsTimeout(getR2BlogPosts(), []);
   r2Count = r2Posts.length;
   for (const post of r2Posts) {
     if (!merged.has(post.slug)) merged.set(post.slug, post);
@@ -104,6 +105,27 @@ export async function getBlogPostsWithSource(): Promise<{
 
   const source: CmsSource = appFlowyCount > 0 ? "appflowy" : r2Count > 0 ? "r2" : "static";
   return { posts, source };
+}
+
+// Cached at the Data Cache layer: the merge above lists the R2 bucket and
+// GETs every newsletter article JSON on each call — on the homepage that
+// runs inside every ISR regen and was a major contributor to multi-second
+// /{locale} TTFB. 300s matches the testimonials cache; the content webhook
+// revalidateTag("blog-posts") for immediate invalidation on publish.
+const getBlogPostsWithSourceCached = unstable_cache(
+  getBlogPostsWithSourceUncached,
+  ["blog-posts-merged"],
+  {
+    revalidate: 300,
+    tags: ["blog-posts"],
+  }
+);
+
+export async function getBlogPostsWithSource(): Promise<{
+  posts: BlogPost[];
+  source: CmsSource;
+}> {
+  return getBlogPostsWithSourceCached();
 }
 
 export async function getBlogPosts(): Promise<BlogPost[]> {

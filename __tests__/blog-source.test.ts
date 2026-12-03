@@ -5,6 +5,15 @@ const getAppFlowyPostsMock = vi.fn();
 const getAppFlowyPostBySlugMock = vi.fn();
 const isAppFlowyConfiguredMock = vi.fn();
 
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as links-page tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 vi.mock("@/lib/appflowy-blog", () => ({
   getPosts: (...a: unknown[]) => getAppFlowyPostsMock(...a),
   getPostBySlug: (...a: unknown[]) => getAppFlowyPostBySlugMock(...a),
