@@ -319,7 +319,12 @@ def _mime_message(
         msg["Cc"] = cc
     if bcc:
         msg["Bcc"] = bcc
-    msg["Subject"] = email.header.Header(subject, "utf-8")
+    # copied headers arrive RFC 2047-encoded; decode once or Header() double-encodes
+    try:
+        subject_dec = str(email.header.make_header(email.header.decode_header(subject or "")))
+    except Exception:
+        subject_dec = subject or ""
+    msg["Subject"] = email.header.Header(subject_dec, "utf-8")
     me = "baltzakis.themis@gmail.com"
     msg["From"] = email.utils.formataddr(("Themistoklis Baltzakis", me))
     msg["Date"] = email.utils.formatdate(localtime=True)
