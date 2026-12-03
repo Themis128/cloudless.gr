@@ -143,7 +143,10 @@ function Sparkline({
   readonly field: "clicks" | "impressions";
 }) {
   if (!data.length) return null;
-  const vals = data.map((d) => d[field] ?? 0);
+  // History arrives newest-first (table order); a trend line must plot
+  // oldest → newest or it renders backwards in time.
+  const ordered = [...data].sort((a, b) => a.date.localeCompare(b.date));
+  const vals = ordered.map((d) => d[field] ?? 0);
   const max = Math.max(...vals) || 1;
   const min = Math.min(...vals);
   const W = 240;

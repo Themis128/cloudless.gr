@@ -162,6 +162,20 @@ describe("admin analytics — branch coverage", () => {
     }
   });
 
+  it("history plots oldest→newest even when the payload is newest-first", async () => {
+    routes[Q.history] = {
+      history: [
+        { date: "2026-01-12", clicks: 10, impressions: 100, ctr: 10, position: 2 },
+        { date: "2026-01-05", clicks: 0, impressions: 100, ctr: 0, position: 2 },
+      ],
+    };
+    const c = await renderPage();
+    await openTab("History");
+    const line = c.querySelector("polyline");
+    // oldest (clicks=0) anchors the left baseline; newest (clicks=10) peaks right
+    expect(line?.getAttribute("points")).toBe("0.0,48.0 240.0,0.0");
+  });
+
   it("history with null impressions totals and lists them as zero", async () => {
     routes[Q.history] = {
       history: [
