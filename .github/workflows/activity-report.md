@@ -14,8 +14,8 @@ permissions:
   actions: read
   copilot-requests: write
 strict: false
-engine: copilot
-model: gpt-4.1
+engine: claude
+model: sonnet
 # Bound runaway turns — the same 429-quota starvation pattern that hit
 # documentation-updater (2026-09-27). Account-level Copilot quota is shared
 # with IDE usage, so cap each run before retries burn the window.
@@ -51,8 +51,8 @@ safe-outputs:
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: copilot
-      model: gpt-4.1
+      id: claude
+      model: haiku
 ---
 
 # Activity Report
