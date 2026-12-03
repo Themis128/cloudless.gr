@@ -74,11 +74,35 @@ export function isDuckDBAvailable(): boolean {
 const MAX_RESULT_ROWS = 500;
 
 function capQueryRows(sql: string): string {
-  const trimmed = sql.trim().replace(/;+\s*$/, "");
-  if (!/^(select|with)\b/i.test(trimmed)) return trimmed;
+  const trimmed = stripTrailingSemicolons(sql.trim());
+  const uncommented = trimLeadingComments(trimmed);
+  if (!/^(select|with)\b/i.test(uncommented)) return trimmed;
   // Newline before the close paren: a trailing `--` line comment in the
   // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
+}
+
+/** Drop leading whitespace and `--`/`/* *\/` comments so the select/with
+ * test cannot be bypassed (an uncommented look would skip the row cap). */
+function trimLeadingComments(sql: string): string {
+  return sql.replace(/^(\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "");
+}
+
+/** Strip trailing semicolons even when followed only by whitespace or
+ * comments (`SELECT x; -- note` is invalid inside a subquery otherwise).
+ * Quote parity guards the edge: an odd number of `'` before the match means
+ * the semicolon sits inside a string literal (SQL escapes quotes by
+ * doubling, which preserves parity) and must not be touched. */
+function stripTrailingSemicolons(sql: string): string {
+  let out = sql;
+  for (;;) {
+    const m = /;+(\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*$/.exec(out);
+    if (!m) return out;
+    const before = out.slice(0, m.index);
+    const quotes = (before.match(/'/g) ?? []).length;
+    if (quotes % 2 === 1) return out;
+    out = before;
+  }
 }
 
 export async function queryLakeParquet(
