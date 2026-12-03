@@ -148,6 +148,15 @@ function Sparkline({
   const min = Math.min(...vals);
   const W = 240;
   const H = 48;
+  const color = field === "clicks" ? "#a855f7" : "#22d3ee";
+  if (vals.length === 1) {
+    const cy = H - ((vals[0] - min) / (max - min || 1)) * H;
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: H }}>
+        <circle cx={W / 2} cy={cy} r={2.5} fill={color} />
+      </svg>
+    );
+  }
   const pts = vals.map((v, i) => {
     const x = (i / (vals.length - 1)) * W;
     const y = H - ((v - min) / (max - min || 1)) * H;
@@ -159,7 +168,7 @@ function Sparkline({
       <polyline
         points={pts.join(" ")}
         fill="none"
-        stroke={field === "clicks" ? "#a855f7" : "#22d3ee"}
+        stroke={color}
         strokeWidth="1.5"
         strokeLinejoin="round"
         strokeLinecap="round"

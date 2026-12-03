@@ -147,6 +147,21 @@ describe("admin analytics — branch coverage", () => {
     ).toEqual(["0", "500", "—", "—"]);
   });
 
+  it("history with a single point renders dots instead of NaN polyline coords", async () => {
+    routes[Q.history] = {
+      history: [{ date: "2026-01-12", clicks: 4, impressions: 120, ctr: 3.3, position: 8 }],
+    };
+    const c = await renderPage();
+    await openTab("History");
+    expect(c.querySelectorAll("polyline")).toHaveLength(0);
+    const dots = Array.from(c.querySelectorAll("circle"));
+    expect(dots).toHaveLength(2);
+    for (const d of dots) {
+      expect(d.getAttribute("cx")).toBe("120");
+      expect(d.getAttribute("cy")).not.toBe("NaN");
+    }
+  });
+
   it("history with null impressions totals and lists them as zero", async () => {
     routes[Q.history] = {
       history: [
