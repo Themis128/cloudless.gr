@@ -20,18 +20,23 @@ OAuth tokens the watch/send skills already maintain.
 
 ## Tokens
 
-Two runtime variants of `gmail_mcp.py` exist — same tools, different
-token backends:
+One unified `gmail_mcp.py` resolves tokens in order — works on both
+Windows and WSL with no per-variant edits:
 
-- **Windows variant (this repo's copy)**: reads
-  `%APPDATA%/devin/secrets/gmail-token.json` (`gmail.readonly`) and
-  `gmail-send-token.json` (`gmail.modify`), refreshing via
-  `~/.config/google-calendar-mcp/gcp-oauth.keys.json`.
-- **WSL deployed variant** at
-  `~/.local/share/gmail-local-mcp/gmail_mcp.py` (the path registered in
-  `~/.config/devin/mcp_config.json`): reads `GMAIL_TOKEN_JSON` /
-  `GMAIL_SEND_TOKEN_JSON` / `GMAIL_OAUTH_CLIENT_ID|SECRET` from
-  `~/cu130-slim/.env`. Keep the tool surface in sync when editing one.
+1. `GMAIL_TOKEN_JSON` / `GMAIL_SEND_TOKEN_JSON` env vars (JSON blob).
+   The script self-loads `~/cu130-slim/.env` (GMAIL_* keys only), so the
+   WSL contract works even when the MCP host passes no env.
+2. Token files `gmail-token.json` / `gmail-send-token.json` found in:
+   `GMAIL_LOCAL_SECRETS_DIR`, `%APPDATA%/devin/secrets`,
+   `/mnt/c/Users/*/AppData/Roaming/devin/secrets`,
+   `~/.config/devin/secrets`, `~/.local/share/devin/secrets`.
+
+OAuth client for refresh: `GMAIL_OAUTH_CLIENT_ID|SECRET` env first, then
+`gcp-oauth.keys.json` (`~/.config/google-calendar-mcp/` or the /mnt/c
+equivalent; `GMAIL_LOCAL_OAUTH_KEYS` overrides).
+
+Deployed copy: `~/.local/share/gmail-local-mcp/gmail_mcp.py` must be a
+byte-copy of this file — never hand-patch the deployed copy.
 
 `invalid_grant` on refresh → re-consent via `gmail-send-ops` skill
 (CDP flow).
