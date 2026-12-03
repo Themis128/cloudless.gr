@@ -294,25 +294,40 @@ def _mime_message(
         content.attach(email.mime.text.MIMEText(html_body, "html", "utf-8"))
     else:
         content = text_part
+
+    def _mk_part(att):
+        maintype, _, subtype = (att.get("mimeType") or "application/octet-stream").partition("/")
+        part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
+        part.set_payload(att["data"])
+        email.encoders.encode_base64(part)
+        if att.get("contentId"):
+            cid = att["contentId"]
+            part["Content-ID"] = cid if cid.startswith("<") else f"<{cid}>"
+        part.add_header(
+            "Content-Disposition",
+            att.get("disposition") or "attachment",
+            filename=att.get("filename") or "attachment",
+        )
+        return part
+
     if attach_parts:
-        msg = email.mime.multipart.MIMEMultipart()
-        msg.attach(content)
-        for att in attach_parts:
-            maintype, _, subtype = (att.get("mimeType") or "application/octet-stream").partition(
-                "/"
-            )
-            part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
-            part.set_payload(att["data"])
-            email.encoders.encode_base64(part)
-            if att.get("contentId"):
-                cid = att["contentId"]
-                part["Content-ID"] = cid if cid.startswith("<") else f"<{cid}>"
-            part.add_header(
-                "Content-Disposition",
-                att.get("disposition") or "attachment",
-                filename=att.get("filename") or "attachment",
-            )
-            msg.attach(part)
+        # inline cid: parts belong in multipart/related around the body,
+        # regular attachments stay siblings under multipart/mixed
+        inline = [a for a in attach_parts if a.get("contentId") or a.get("disposition") == "inline"]
+        regular = [a for a in attach_parts if a not in inline]
+        if inline:
+            related = email.mime.multipart.MIMEMultipart("related")
+            related.attach(content)
+            for att in inline:
+                related.attach(_mk_part(att))
+            content = related
+        if regular:
+            msg = email.mime.multipart.MIMEMultipart()
+            msg.attach(content)
+            for att in regular:
+                msg.attach(_mk_part(att))
+        else:
+            msg = content
     else:
         msg = content
     msg["To"] = to
