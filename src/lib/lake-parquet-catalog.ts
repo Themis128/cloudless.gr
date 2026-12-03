@@ -64,13 +64,7 @@ export const LAKE_PARQUET_CATALOG = [
   { id: "churn", label: "Churn scores", path: "ml-parquet/scores_churn.parquet" },
 ] as const;
 
-export type LakeParquetCatalogId = (typeof LAKE_PARQUET_CATALOG)[number]["id"];
-
 export function lakeParquetPathById(id: string): string | null {
   const hit = LAKE_PARQUET_CATALOG.find((entry) => entry.id === id);
   return hit ? hit.path : null;
-}
-
-export function isCatalogParquetPath(path: string): boolean {
-  return LAKE_PARQUET_CATALOG.some((entry) => entry.path === path);
 }

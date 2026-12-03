@@ -54,7 +54,6 @@ import {
   generateAdminAiText,
   adminAiNotConfiguredResponse,
 } from "@/lib/admin-ai";
-import { listParquetPartitions, getParquetPresignedUrl } from "@/lib/analytics-duckdb";
 import {
   readWorkspaces,
   writeWorkspaces,
@@ -186,40 +185,6 @@ describe("generateAdminAiText provider chain", () => {
     const res = adminAiNotConfiguredResponse();
     expect(res.status).toBe(503);
     expect((await res.json()).error).toContain("NVIDIA_PROXY_URL");
-  });
-});
-
-describe("analytics-duckdb partitions", () => {
-  it("walks R2 pagination and sorts newest first", async () => {
-    const lists = [
-      {
-        objects: [
-          { key: "analytics/year=2025/month=01/day=02/a.parquet" },
-          { key: "analytics/other/x.parquet" }, // non-matching
-        ],
-        truncated: true,
-        cursor: "c1",
-      },
-      {
-        objects: [{ key: "analytics/year=2026/month=03/day=04/b.parquet" }],
-        truncated: false,
-      },
-    ];
-    const list = vi.fn();
-    for (const r of lists) list.mockResolvedValueOnce(r);
-    const r2 = { list } as unknown as R2Bucket;
-    const out = await listParquetPartitions(r2);
-    expect(out.map((p) => p.key)).toEqual([
-      "analytics/year=2026/month=03/day=04/b.parquet",
-      "analytics/year=2025/month=01/day=02/a.parquet",
-    ]);
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(list.mock.calls[1][0].cursor).toBe("c1");
-    expect(out[0]).toMatchObject({ year: "2026", month: "03", day: "04" });
-  });
-
-  it("returns null presigned URL placeholder", async () => {
-    expect(await getParquetPresignedUrl({} as R2Bucket, "k")).toBeNull();
   });
 });
 

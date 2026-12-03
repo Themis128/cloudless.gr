@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   connQuery: vi.fn(),
   connClose: vi.fn(),
   registerFileBuffer: vi.fn(),
+  dropFile: vi.fn(),
   instantiate: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock("@duckdb/duckdb-wasm", () => ({
   LogLevel: { WARNING: 2 },
   AsyncDuckDB: class {
     registerFileBuffer = m.registerFileBuffer;
+    dropFile = m.dropFile;
     instantiate = m.instantiate;
     connect = async () => ({ query: m.connQuery, close: m.connClose });
   },
@@ -40,6 +42,7 @@ beforeEach(() => {
   m.connQuery.mockResolvedValue({ toArray: () => [{ a: 1 }] });
   m.connClose.mockResolvedValue(undefined);
   m.registerFileBuffer.mockResolvedValue(undefined);
+  m.dropFile.mockResolvedValue(undefined);
   m.instantiate.mockResolvedValue(undefined);
 });
 
@@ -83,19 +86,39 @@ describe("queryLakeParquet", () => {
 
     // Worker script was fetched for the blob wrap.
     expect(mockFetch).toHaveBeenCalledWith("https://cdn.example/worker.js");
-    // Parquet registered under a sanitized name.
+    // Parquet registered under a sanitized, collision-free name.
     const [name, bytes] = m.registerFileBuffer.mock.calls[0];
-    expect(name).toBe("lake_cat_1.parquet");
+    expect(name).toMatch(/^lake_cat_1_[a-z0-9]+_[a-z0-9]{6}\.parquet$/);
     expect(bytes).toBeInstanceOf(Uint8Array);
-    // View created + user sql executed + conn closed.
+    // View created + user sql executed (row-capped) + conn closed + file dropped.
     expect(m.connQuery).toHaveBeenNthCalledWith(
       1,
-      "CREATE OR REPLACE VIEW lake AS SELECT * FROM read_parquet('lake_cat_1.parquet')"
+      `CREATE OR REPLACE VIEW lake AS SELECT * FROM read_parquet('${name}')`
     );
-    expect(m.connQuery).toHaveBeenNthCalledWith(2, "SELECT * FROM lake");
+    expect(m.connQuery).toHaveBeenNthCalledWith(
+      2,
+      "SELECT * FROM (SELECT * FROM lake\n) AS _lake_q LIMIT 500"
+    );
     expect(m.connClose).toHaveBeenCalled();
-    expect(m.fetchWithAuth).toHaveBeenCalledWith(
-      "/api/admin/analytics/lake-parquet?id=cat%2F1"
+    expect(m.dropFile).toHaveBeenCalledWith(name);
+    expect(m.fetchWithAuth).toHaveBeenCalledWith("/api/admin/analytics/lake-parquet?id=cat%2F1");
+  });
+
+  it("row-caps select queries but leaves a trailing line comment harmless", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:fake"),
+    });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "SELECT * FROM lake -- newest first");
+    // The `\n` before `)` keeps the `--` comment from swallowing the cap clause.
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (SELECT * FROM lake -- newest first\n) AS _lake_q LIMIT 500"
     );
   });
 });
