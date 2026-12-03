@@ -103,7 +103,8 @@ describe("getSeoFromLake + CTR opportunities", () => {
     const out = await getSeoFromLake(28);
     expect(out.snapshot.clicks).toBe(30);
     expect(out.snapshot.impressions).toBe(300);
-    expect(out.snapshot.ctr).toBeCloseTo(0.1);
+    // ctr is served as percent: 30/300 = 10%
+    expect(out.snapshot.ctr).toBeCloseTo(10);
     expect(out.keywords).toHaveLength(2);
     expect(out.fetchedAt).toBe("snap1");
   });
@@ -116,7 +117,11 @@ describe("getSeoFromLake + CTR opportunities", () => {
       { query: "pos1", clicks: 1, impressions: 50, ctr: 0.02, position: 2 },
     ])]);
     const out = await getCtrOpportunitiesFromLake(10);
-    expect(out.opportunities.map((o) => o.query)).toEqual(["keep"]);
+    expect(out.opportunities.map((o) => o.keyword)).toEqual(["keep"]);
+    expect(out.opportunities[0]).toMatchObject({
+      keyword: "keep",
+      potentialClicks: 2, // round(50*0.05) - 1
+    });
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * Populated-state interaction tests for the SEO & Analytics admin page —
  * overview KPIs, keywords/pages/history/CTR tabs (lazy fetch per tab),
- * date-range presets with localStorage persistence, error states.
+ * error states. All data comes from the lake-gold APIs (fixed window —
+ * no date-range selector).
  *
  * @vitest-environment jsdom
  */
@@ -39,8 +40,8 @@ import AdminAnalyticsPage from "@/app/[locale]/admin/analytics/page";
 const SNAPSHOT = { clicks: 1234, impressions: 56789, ctr: 2.17, avgPosition: 12.3 };
 const WEB = { clicks: 900, impressions: 40000, ctr: 2.25, position: 11.1 };
 const KEYWORDS = [
-  { keyword: "cloud consulting", clicks: 100, impressions: 5000, ctr: 2.0, position: 8.5 },
-  { keyword: "null fields", clicks: null, impressions: null, ctr: null, position: null },
+  { query: "cloud consulting", clicks: 100, impressions: 5000, ctr: 2.0, position: 8.5 },
+  { query: "null fields", clicks: null, impressions: null, ctr: null, position: null },
 ];
 const PAGES = [{ page: "/services", clicks: 50, impressions: 2000, ctr: 12.5, position: 2.5 }];
 const HISTORY = [
@@ -60,15 +61,12 @@ const OPPS = [
 
 function seedRoutes() {
   routes = {
-    "/api/admin/analytics/seo?days=28": { snapshot: SNAPSHOT },
-    "/api/admin/analytics/web?days=28": { analytics: WEB },
-    "/api/admin/analytics/keywords?limit=50&days=28": { keywords: KEYWORDS },
-    "/api/admin/analytics/pages?limit=25&days=28": { pages: PAGES },
-    "/api/admin/analytics/history?weeks=8": { history: HISTORY },
-    "/api/admin/analytics/ctr-opportunities?limit=40&days=28": { opportunities: OPPS },
-    // 7d range (used after preset switch)
-    "/api/admin/analytics/seo?days=7": { snapshot: SNAPSHOT },
-    "/api/admin/analytics/web?days=7": { analytics: WEB },
+    "/api/admin/analytics/seo": { snapshot: SNAPSHOT },
+    "/api/admin/analytics/web": { analytics: WEB },
+    "/api/admin/analytics/keywords?limit=50": { keywords: KEYWORDS },
+    "/api/admin/analytics/pages?limit=25": { pages: PAGES },
+    "/api/admin/analytics/history": { history: HISTORY },
+    "/api/admin/analytics/ctr-opportunities?limit=40": { opportunities: OPPS },
   };
 }
 
@@ -110,7 +108,7 @@ describe("admin analytics — populated interactions", () => {
     expect(c.textContent).toContain("#—"); // null position
 
     // seo fails → overview error
-    routes["/api/admin/analytics/seo?days=28"] = okJson({}, 500);
+    routes["/api/admin/analytics/seo"] = okJson({}, 500);
     cleanup();
     const c2 = await renderPage();
     expect(c2.textContent).toContain("Failed to load GSC overview");
@@ -127,8 +125,8 @@ describe("admin analytics — populated interactions", () => {
     expect(c.textContent).toContain("12.5%");
 
     await click(screen.getByText("History"));
-    expect(c.textContent).toContain("Clicks (8 weeks)");
-    expect(c.textContent).toContain("Weekly Breakdown");
+    expect(c.textContent).toContain("Clicks (gold history)");
+    expect(c.textContent).toContain("Breakdown");
     expect(c.textContent).toContain("5 Jan"); // en-IE → day-first
     expect(c.querySelector("polyline")).toBeTruthy();
 
@@ -138,10 +136,10 @@ describe("admin analytics — populated interactions", () => {
     expect(c.textContent).toContain("1 CTR Opportunities");
 
     // empty states
-    routes["/api/admin/analytics/keywords?limit=50&days=28"] = { keywords: [] };
-    routes["/api/admin/analytics/pages?limit=25&days=28"] = { pages: [] };
-    routes["/api/admin/analytics/history?weeks=8"] = { history: [] };
-    routes["/api/admin/analytics/ctr-opportunities?limit=40&days=28"] = { opportunities: [] };
+    routes["/api/admin/analytics/keywords?limit=50"] = { keywords: [] };
+    routes["/api/admin/analytics/pages?limit=25"] = { pages: [] };
+    routes["/api/admin/analytics/history"] = { history: [] };
+    routes["/api/admin/analytics/ctr-opportunities?limit=40"] = { opportunities: [] };
     cleanup();
     const c2 = await renderPage();
     for (const [tab, empty] of [
@@ -155,34 +153,21 @@ describe("admin analytics — populated interactions", () => {
     }
 
     // error state
-    routes["/api/admin/analytics/keywords?limit=50&days=28"] = okJson({}, 500);
+    routes["/api/admin/analytics/keywords?limit=50"] = okJson({}, 500);
     cleanup();
     const c3 = await renderPage();
     await click(screen.getByText("Keywords"));
     expect(c3.textContent).toContain("HTTP 500");
   });
 
-  it("range presets — persisted days, refetch, reset chip", async () => {
+  it("no date-range selector — lake gold is a fixed window", async () => {
     const c = await renderPage();
-    // switch to 7d → refetches overview with days=7, shows active chip
-    await click(screen.getByText("Last 7 days"));
-    expect(window.localStorage.getItem("admin:analytics:days")).toBe("7");
-    expect(c.textContent).toContain("Reset to default");
-    const calls7 = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).includes("days=7"));
-    expect(calls7.length).toBeGreaterThan(0);
-
-    // reset → back to 28d
-    await click(screen.getByText("Reset to default"));
-    expect(window.localStorage.getItem("admin:analytics:days")).toBe("28");
+    expect(c.textContent).not.toContain("Last 7 days");
     expect(c.textContent).not.toContain("Reset to default");
-
-    // persisted value on mount (localStorage preseeded)
-    window.localStorage.setItem("admin:analytics:days", "90");
-    routes["/api/admin/analytics/seo?days=90"] = { snapshot: SNAPSHOT };
-    routes["/api/admin/analytics/web?days=90"] = { analytics: WEB };
-    cleanup();
-    await renderPage();
-    const calls90 = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).includes("days=90"));
-    expect(calls90.length).toBeGreaterThan(0);
+    // all tab fetches hit the gold endpoints without a days param
+    await click(screen.getByText("History"));
+    const urls = fetchWithAuthMock.mock.calls.map(([u]) => String(u));
+    expect(urls).toContain("/api/admin/analytics/history");
+    expect(urls.every((u) => !u.includes("days="))).toBe(true);
   });
 });

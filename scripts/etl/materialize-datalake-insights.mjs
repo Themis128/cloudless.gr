@@ -216,6 +216,8 @@ Rules:
 - Only entities with status "active" are active; "paused"/"completed" are not.
 - "spend_eur"/"cost_eur" is money SPENT on ads — never call it revenue.
 - Report amounts in EUR (€), not dollars.
+- "ctr" metric values are FRACTIONS (0–1): 0.06 means 6%. Keys ending in
+  "_pct" or named "ctrPct" are already percentages — do not multiply those.
 - If a section has rowCount 0, say its data is empty — do not claim the
   business figure is zero unless a KPI row says so.
 

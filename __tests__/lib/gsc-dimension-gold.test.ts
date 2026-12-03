@@ -112,11 +112,12 @@ describe("mapGoldRowsForGscDimension", () => {
         avg_position: null,
         position: "2.5",
       };
+      // gold ctr fractions are served as percent: "0.1" → 10
       const expected = {
         page: "/en/store/vps",
         clicks: 7,
         impressions: 70,
-        ctr: 0.1,
+        ctr: 10,
         position: 2.5,
       };
       expect(mapGoldRowsForGscDimension("page", { top_pages: [row] }).rows).toEqual([expected]);

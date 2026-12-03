@@ -25,6 +25,41 @@ const DATALAKE_GOLD_SOURCE = "datalake-gold" as const;
 const SECTION_STRIPE_REVENUE = "stripe_revenue";
 const SECTION_ACQUISITION_FUNNEL = "acquisition_funnel";
 
+/** Gold GSC rows store ctr as a fraction (clicks/impressions); the admin UI
+ * contract is percent (6.06 = 6.06%). Scale at this boundary only. */
+function goldCtrToPercent(ctr: unknown): number {
+  return Math.round((Number(ctr) || 0) * 10000) / 100;
+}
+
+interface GscWeeklyReportRow {
+  id?: string;
+  week?: string;
+  date?: string;
+  clicks?: number;
+  impressions?: number;
+  /** Percent (e.g. 1.54 = 1.54%) */
+  ctrPct?: number;
+  avgPosition?: number;
+  keywords?: number;
+  [key: string]: unknown;
+}
+
+interface GscWeeklyGoldShape {
+  generated_at?: string;
+  snapshot?: {
+    clicks?: number;
+    impressions?: number;
+    /** Percent */
+    ctr?: number;
+    avgPosition?: number;
+    organicKeywords?: number;
+    [key: string]: unknown;
+  };
+  keywords?: unknown[];
+  reports?: GscWeeklyReportRow[];
+  [key: string]: unknown;
+}
+
 export async function getGoldSection(section: string): Promise<DatalakeSectionResult | null> {
   const dash = await getDatalakeDashboard({});
   return dash.sections.find((s) => s.section === section) ?? null;
@@ -80,12 +115,8 @@ export function assertInsightDomain(domain: string): InsightDomain | null {
 }
 
 /** GSC weekly gold (same object gsc-archive uses). */
-export async function getGscWeeklyGold(): Promise<{
-  generated_at?: string;
-  reports?: unknown[];
-  [key: string]: unknown;
-} | null> {
-  return readJsonFromR2(GSC_WEEKLY_KEY);
+export async function getGscWeeklyGold(): Promise<GscWeeklyGoldShape | null> {
+  return readJsonFromR2<GscWeeklyGoldShape>(GSC_WEEKLY_KEY);
 }
 
 /**
@@ -96,14 +127,17 @@ export async function getSeoFromLake(days = 28): Promise<{
   snapshot: {
     clicks: number;
     impressions: number;
+    /** Percent (e.g. 1.54 = 1.54%) — admin UI contract. */
     ctr: number;
-    position: number;
+    avgPosition: number;
+    organicKeywords: number;
     days: number;
   };
   keywords: Array<{
     query: string;
     clicks: number;
     impressions: number;
+    /** Percent */
     ctr: number;
     position: number;
   }>;
@@ -117,24 +151,59 @@ export async function getSeoFromLake(days = 28): Promise<{
     query: String(r.query ?? ""),
     clicks: Number(r.clicks) || 0,
     impressions: Number(r.impressions) || 0,
-    ctr: Number(r.ctr) || 0,
+    ctr: goldCtrToPercent(r.ctr),
     position: Number(r.avg_position ?? r.position) || 0,
   }));
-  const clicks = keywords.reduce((a, k) => a + k.clicks, 0);
-  const impressions = keywords.reduce((a, k) => a + k.impressions, 0);
-  const positionSum = keywords.reduce((a, k) => a + k.position, 0);
-  const snap = await loadDatalakeSnapshotFromR2();
 
-  return {
-    snapshot: {
+  const [snap, weekly] = await Promise.all([loadDatalakeSnapshotFromR2(), getGscWeeklyGold()]);
+
+  // Headline snapshot: prefer the dedicated gsc-weekly gold object — it holds
+  // site-wide totals (top_keywords is capped at 25 rows) with ctr already in
+  // percent and a proper avgPosition. Fall back to keyword-derived aggregates
+  // (impression-weighted position) when the weekly object is absent.
+  const wk = weekly?.snapshot;
+  const hasWeeklySnap =
+    wk != null &&
+    Number.isFinite(Number(wk.clicks)) &&
+    Number.isFinite(Number(wk.impressions));
+
+  let snapshot: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    avgPosition: number;
+    organicKeywords: number;
+    days: number;
+  };
+  if (hasWeeklySnap) {
+    snapshot = {
+      clicks: Number(wk.clicks),
+      impressions: Number(wk.impressions),
+      ctr: Number(wk.ctr) || 0,
+      avgPosition: Number(wk.avgPosition) || 0,
+      organicKeywords: Number(wk.organicKeywords ?? keywords.length) || 0,
+      days,
+    };
+  } else {
+    const clicks = keywords.reduce((a, k) => a + k.clicks, 0);
+    const impressions = keywords.reduce((a, k) => a + k.impressions, 0);
+    const posImpressions = keywords.reduce((a, k) => a + (k.impressions || 0), 0);
+    const posWeighted = keywords.reduce((a, k) => a + k.position * (k.impressions || 0), 0);
+    snapshot = {
       clicks,
       impressions,
-      ctr: impressions > 0 ? clicks / impressions : 0,
-      position: keywords.length > 0 ? positionSum / keywords.length : 0,
+      ctr: impressions > 0 ? Math.round((10000 * clicks) / impressions) / 100 : 0,
+      avgPosition:
+        posImpressions > 0 ? Math.round((posWeighted / posImpressions) * 100) / 100 : 0,
+      organicKeywords: keywords.length,
       days,
-    },
+    };
+  }
+
+  return {
+    snapshot,
     keywords: keywords.slice(0, 50),
-    fetchedAt: snap?.generated_at ?? new Date().toISOString(),
+    fetchedAt: weekly?.generated_at ?? snap?.generated_at ?? new Date().toISOString(),
     source: DATALAKE_GOLD_SOURCE,
     error: section?.error,
   };
@@ -142,14 +211,18 @@ export async function getSeoFromLake(days = 28): Promise<{
 
 /**
  * CTR opportunities derived from gold top_keywords (pos 4–20, CTR < 5%, impressions ≥ 20).
+ * Shape matches the admin CtrOpportunity contract (keyword + potentialClicks).
  */
 export async function getCtrOpportunitiesFromLake(limit = 50): Promise<{
   opportunities: Array<{
-    query: string;
+    keyword: string;
     clicks: number;
     impressions: number;
+    /** Percent */
     ctr: number;
     position: number;
+    /** Estimated additional clicks at a 5% CTR */
+    potentialClicks: number;
   }>;
   fetchedAt: string;
   source: typeof DATALAKE_GOLD_SOURCE;
@@ -157,7 +230,16 @@ export async function getCtrOpportunitiesFromLake(limit = 50): Promise<{
 }> {
   const seo = await getSeoFromLake(28);
   const opportunities = seo.keywords
-    .filter((k) => k.impressions >= 20 && k.ctr < 0.05 && k.position >= 4 && k.position <= 20)
+    .filter((k) => k.impressions >= 20 && k.ctr < 5 && k.position >= 4 && k.position <= 20)
+    .map((k) => ({
+      keyword: k.query,
+      clicks: k.clicks,
+      impressions: k.impressions,
+      ctr: k.ctr,
+      position: k.position,
+      potentialClicks: Math.max(0, Math.round(k.impressions * 0.05) - k.clicks),
+    }))
+    .sort((a, b) => b.potentialClicks - a.potentialClicks || b.impressions - a.impressions)
     .slice(0, limit);
   return {
     opportunities,
