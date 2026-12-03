@@ -18,7 +18,11 @@ Protocol: MCP stdio — newline-delimited JSON-RPC 2.0.
 """
 
 import base64
+import email.encoders
 import email.header
+import email.mime.application
+import email.mime.base
+import email.mime.multipart
 import email.mime.text
 import email.utils
 import json
@@ -252,8 +256,22 @@ def t_read_message(args):
     }
 
 
-def _mime_message(to, subject, body, cc=None, bcc=None, in_reply_to=None, references=None):
-    msg = email.mime.text.MIMEText(body, "plain", "utf-8")
+def _mime_message(to, subject, body, cc=None, bcc=None, in_reply_to=None,
+                  references=None, attach_parts=None):
+    if attach_parts:
+        msg = email.mime.multipart.MIMEMultipart()
+        msg.attach(email.mime.text.MIMEText(body, "plain", "utf-8"))
+        for att in attach_parts:
+            maintype, _, subtype = (att.get("mimeType") or
+                                    "application/octet-stream").partition("/")
+            part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
+            part.set_payload(att["data"])
+            email.encoders.encode_base64(part)
+            part.add_header("Content-Disposition", "attachment",
+                            filename=att.get("filename") or "attachment")
+            msg.attach(part)
+    else:
+        msg = email.mime.text.MIMEText(body, "plain", "utf-8")
     msg["To"] = to
     if cc:
         msg["Cc"] = cc
@@ -303,6 +321,7 @@ def _mime_for(args):
         bcc=_cc_bcc(args, "bcc"),
         in_reply_to=args.get("in_reply_to"),
         references=args.get("references"),
+        attach_parts=args.get("attach_parts"),
     )
 
 
@@ -357,9 +376,26 @@ def t_get_draft(args):
         "cc": header(m, "Cc"),
         "bcc": header(m, "Bcc"),
         "subject": header(m, "Subject"),
+        "in_reply_to": header(m, "In-Reply-To"),
+        "references": header(m, "References"),
         "attachments": attachments(p),
         "body": txt[:maxchars] + ("\n...[truncated]" if len(txt) > maxchars else ""),
     }
+
+
+def _fetch_attachments(message_id, atts):
+    out = []
+    for a in atts:
+        if not a.get("attachmentId"):
+            continue
+        r = send_api(
+            f"messages/{message_id}/attachments/{a['attachmentId']}")
+        out.append({
+            "filename": a.get("filename"),
+            "mimeType": a.get("mimeType"),
+            "data": base64.urlsafe_b64decode(r["data"]),
+        })
+    return out
 
 
 def t_update_draft(args):
@@ -372,6 +408,10 @@ def t_update_draft(args):
         "body": args.get("body", cur["body"]),
         "cc": args.get("cc", cur["cc"]),
         "bcc": args.get("bcc", cur["bcc"]),
+        "in_reply_to": args.get("in_reply_to", cur.get("in_reply_to")),
+        "references": args.get("references", cur.get("references")),
+        "attach_parts": _fetch_attachments(cur["messageId"],
+                                           cur.get("attachments", [])),
     }
     body = {"message": {"raw": _mime_for(merged)}}
     if cur.get("threadId"):
