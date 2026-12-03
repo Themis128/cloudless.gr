@@ -125,6 +125,15 @@ async function getPostsUncached(): Promise<AppFlowyPost[]> {
   const blogViews = views.filter((v) => isBlogPage(v.name));
 
   const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
+  if (blogViews.length > 0 && blogViews.every((v) => docs.get(v.view_id) == null)) {
+    // Every document fetch failed while the view listing succeeded — a
+    // partial AppFlowy outage. fetchViewMarkdownMap swallows per-doc errors
+    // to null, so without this check the posts would resolve with empty
+    // bodies and unstable_cache would pin them for the revalidate window.
+    // Docs fetch in parallel, so a systemic failure hits all of them; a
+    // single broken document among healthy ones still degrades gracefully.
+    throw new Error("appflowy document fetches failed for all blog views");
+  }
   const posts: AppFlowyPost[] = await Promise.all(
     blogViews.map(async (view) => {
       const markdown = docs.get(view.view_id);

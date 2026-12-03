@@ -49,7 +49,12 @@ beforeEach(() => {
   vi.resetModules();
   cacheStore.clear();
   vi.clearAllMocks();
-  mocks.fetchViewMarkdownMap.mockResolvedValue(new Map());
+  // Realistic default: fetchViewMarkdownMap always emits one entry per view
+  // (markdown string on success, null only when that doc's fetch failed).
+  mocks.fetchViewMarkdownMap.mockImplementation(
+    async (_ws: string, views: { view_id: string }[]) =>
+      new Map(views.map((v) => [v.view_id, "# body"] as const))
+  );
   mocks.markdownToHtml.mockResolvedValue("");
   mocks.getR2BlogPosts.mockResolvedValue([]);
   mocks.getR2BlogPostBySlug.mockResolvedValue(null);
@@ -128,6 +133,59 @@ describe("blog-source cache degradation", () => {
     ]);
     const second = await getBlogPostsWithSource();
     expect(second.posts.some((p) => p.slug === "2099-01-01-r2-back")).toBe(true);
+  });
+});
+
+describe("appflowy partial outage (document fetches fail)", () => {
+  it("all-failed document fetches are treated as an outage, not cacheable posts", async () => {
+    mocks.isAppFlowyConfigured.mockResolvedValue(true);
+    mocks.listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
+    mocks.listAllViewsDeep.mockResolvedValue([
+      { view_id: "a", name: "[Blog] Post A", last_edited_time: "2026-12-01" },
+      { view_id: "b", name: "[Blog] Post B", last_edited_time: "2026-12-01" },
+    ]);
+    // Views list fine, but every document fetch transiently fails → null markdown.
+    mocks.fetchViewMarkdownMap.mockResolvedValueOnce(
+      new Map([
+        ["a", null],
+        ["b", null],
+      ])
+    );
+
+    const { getPosts } = await import("@/lib/appflowy-blog");
+    expect(await getPosts()).toEqual([]); // per-request degradation
+
+    // Recovery: documents fetch fine — the degraded empty-html posts must not
+    // have been cached.
+    mocks.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        ["a", "# A body"],
+        ["b", "# B body"],
+      ])
+    );
+    const posts = await getPosts();
+    expect(posts).toHaveLength(2);
+  });
+
+  it("a single failed document among healthy ones does NOT break the blog", async () => {
+    mocks.isAppFlowyConfigured.mockResolvedValue(true);
+    mocks.listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
+    mocks.listAllViewsDeep.mockResolvedValue([
+      { view_id: "a", name: "[Blog] Healthy", last_edited_time: "2026-12-01" },
+      { view_id: "b", name: "[Blog] Broken Doc", last_edited_time: "2026-12-01" },
+    ]);
+    mocks.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        ["a", "# Healthy body"],
+        ["b", null],
+      ])
+    );
+
+    const { getPosts } = await import("@/lib/appflowy-blog");
+    const posts = await getPosts();
+    // One permanently-broken doc must not take down the whole blog.
+    expect(posts).toHaveLength(2);
+    expect(posts.find((p) => p.slug === "healthy")).toBeDefined();
   });
 });
 
