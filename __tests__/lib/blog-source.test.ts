@@ -15,6 +15,7 @@ vi.mock("@/lib/appflowy", () => ({
 
 vi.mock("@/lib/appflowy-blog", () => ({
   getPosts: vi.fn().mockResolvedValue([]),
+  getPostsOrThrow: vi.fn().mockResolvedValue([]),
   getPostBySlug: vi.fn().mockResolvedValue(null),
 }));
 

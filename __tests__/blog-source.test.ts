@@ -16,6 +16,7 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/appflowy-blog", () => ({
   getPosts: (...a: unknown[]) => getAppFlowyPostsMock(...a),
+  getPostsOrThrow: (...a: unknown[]) => getAppFlowyPostsMock(...a),
   getPostBySlug: (...a: unknown[]) => getAppFlowyPostBySlugMock(...a),
 }));
 

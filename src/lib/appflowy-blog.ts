@@ -113,7 +113,13 @@ async function getPostsUncached(): Promise<AppFlowyPost[]> {
   if (!(await isAppFlowyConfigured())) return [];
 
   const workspaceId = await getPrimaryWorkspaceId();
-  if (!workspaceId) return [];
+  if (!workspaceId) {
+    // Configured but no workspace resolved — almost always a transient
+    // AppFlowy outage. Throw so unstable_cache does not pin an empty blog
+    // for the whole revalidate window; the exported wrappers still degrade
+    // to [] for this one request.
+    throw new Error("appflowy workspace lookup returned no workspace");
+  }
 
   const views = await listAllViewsDeep(workspaceId);
   const blogViews = views.filter((v) => isBlogPage(v.name));
@@ -149,6 +155,16 @@ export async function getPosts(): Promise<AppFlowyPost[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * Strict variant for callers that must distinguish "no blog posts exist"
+ * from "AppFlowy is unreachable right now" — e.g. the cached merged listing
+ * in blog-source, which must let transient failures propagate so nothing
+ * degraded is written to the Data Cache.
+ */
+export async function getPostsOrThrow(): Promise<AppFlowyPost[]> {
+  return getPostsCached();
 }
 
 export async function getPostBySlug(slug: string): Promise<AppFlowyPost | null> {
