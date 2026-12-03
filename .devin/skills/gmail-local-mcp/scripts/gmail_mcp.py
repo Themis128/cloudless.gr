@@ -137,6 +137,16 @@ def body_text(payload):
     return ""
 
 
+def body_html(payload):
+    if payload.get("mimeType") == "text/html" and payload.get("body", {}).get("data"):
+        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    for part in payload.get("parts", []):
+        t = body_html(part)
+        if t:
+            return t
+    return ""
+
+
 def attachments(payload):
     out = []
     if payload.get("filename"):
@@ -257,11 +267,26 @@ def t_read_message(args):
 
 
 def _mime_message(
-    to, subject, body, cc=None, bcc=None, in_reply_to=None, references=None, attach_parts=None
+    to,
+    subject,
+    body,
+    cc=None,
+    bcc=None,
+    in_reply_to=None,
+    references=None,
+    html_body=None,
+    attach_parts=None,
 ):
+    text_part = email.mime.text.MIMEText(body, "plain", "utf-8")
+    if html_body:
+        content = email.mime.multipart.MIMEMultipart("alternative")
+        content.attach(text_part)
+        content.attach(email.mime.text.MIMEText(html_body, "html", "utf-8"))
+    else:
+        content = text_part
     if attach_parts:
         msg = email.mime.multipart.MIMEMultipart()
-        msg.attach(email.mime.text.MIMEText(body, "plain", "utf-8"))
+        msg.attach(content)
         for att in attach_parts:
             maintype, _, subtype = (att.get("mimeType") or "application/octet-stream").partition(
                 "/"
@@ -274,7 +299,7 @@ def _mime_message(
             )
             msg.attach(part)
     else:
-        msg = email.mime.text.MIMEText(body, "plain", "utf-8")
+        msg = content
     msg["To"] = to
     if cc:
         msg["Cc"] = cc
@@ -324,6 +349,7 @@ def _mime_for(args):
         bcc=_cc_bcc(args, "bcc"),
         in_reply_to=args.get("in_reply_to"),
         references=args.get("references"),
+        html_body=args.get("html_body"),
         attach_parts=args.get("attach_parts"),
     )
 
@@ -405,20 +431,23 @@ def _fetch_attachments(message_id, atts):
 def t_update_draft(args):
     """Replace a draft's message. Omitted fields fall back to the current
     draft's values (merge semantics) since the API replaces wholesale."""
-    cur = t_get_draft({"draft_id": args["draft_id"], "max_chars": 100000})
+    dd = send_api("drafts/" + args["draft_id"] + "?format=full")
+    m = dd.get("message", {})
+    p = m.get("payload", {})
     merged = {
-        "to": args.get("to", cur["to"]),
-        "subject": args.get("subject", cur["subject"]),
-        "body": args.get("body", cur["body"]),
-        "cc": args.get("cc", cur["cc"]),
-        "bcc": args.get("bcc", cur["bcc"]),
-        "in_reply_to": args.get("in_reply_to", cur.get("in_reply_to")),
-        "references": args.get("references", cur.get("references")),
-        "attach_parts": _fetch_attachments(cur["messageId"], cur.get("attachments", [])),
+        "to": args.get("to", header(m, "To")),
+        "subject": args.get("subject", header(m, "Subject")),
+        "body": args.get("body", body_text(p)),
+        "cc": args.get("cc", header(m, "Cc")),
+        "bcc": args.get("bcc", header(m, "Bcc")),
+        "in_reply_to": args.get("in_reply_to", header(m, "In-Reply-To")),
+        "references": args.get("references", header(m, "References")),
+        "html_body": args.get("html_body", body_html(p)),
+        "attach_parts": _fetch_attachments(m.get("id"), attachments(p)),
     }
     body = {"message": {"raw": _mime_for(merged)}}
-    if cur.get("threadId"):
-        body["message"]["threadId"] = cur["threadId"]
+    if m.get("threadId"):
+        body["message"]["threadId"] = m["threadId"]
     r = send_api("drafts/" + args["draft_id"], body, method="PUT")
     m = r.get("message", {})
     return {
