@@ -256,19 +256,22 @@ def t_read_message(args):
     }
 
 
-def _mime_message(to, subject, body, cc=None, bcc=None, in_reply_to=None,
-                  references=None, attach_parts=None):
+def _mime_message(
+    to, subject, body, cc=None, bcc=None, in_reply_to=None, references=None, attach_parts=None
+):
     if attach_parts:
         msg = email.mime.multipart.MIMEMultipart()
         msg.attach(email.mime.text.MIMEText(body, "plain", "utf-8"))
         for att in attach_parts:
-            maintype, _, subtype = (att.get("mimeType") or
-                                    "application/octet-stream").partition("/")
+            maintype, _, subtype = (att.get("mimeType") or "application/octet-stream").partition(
+                "/"
+            )
             part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
             part.set_payload(att["data"])
             email.encoders.encode_base64(part)
-            part.add_header("Content-Disposition", "attachment",
-                            filename=att.get("filename") or "attachment")
+            part.add_header(
+                "Content-Disposition", "attachment", filename=att.get("filename") or "attachment"
+            )
             msg.attach(part)
     else:
         msg = email.mime.text.MIMEText(body, "plain", "utf-8")
@@ -388,13 +391,14 @@ def _fetch_attachments(message_id, atts):
     for a in atts:
         if not a.get("attachmentId"):
             continue
-        r = send_api(
-            f"messages/{message_id}/attachments/{a['attachmentId']}")
-        out.append({
-            "filename": a.get("filename"),
-            "mimeType": a.get("mimeType"),
-            "data": base64.urlsafe_b64decode(r["data"]),
-        })
+        r = send_api(f"messages/{message_id}/attachments/{a['attachmentId']}")
+        out.append(
+            {
+                "filename": a.get("filename"),
+                "mimeType": a.get("mimeType"),
+                "data": base64.urlsafe_b64decode(r["data"]),
+            }
+        )
     return out
 
 
@@ -410,8 +414,7 @@ def t_update_draft(args):
         "bcc": args.get("bcc", cur["bcc"]),
         "in_reply_to": args.get("in_reply_to", cur.get("in_reply_to")),
         "references": args.get("references", cur.get("references")),
-        "attach_parts": _fetch_attachments(cur["messageId"],
-                                           cur.get("attachments", [])),
+        "attach_parts": _fetch_attachments(cur["messageId"], cur.get("attachments", [])),
     }
     body = {"message": {"raw": _mime_for(merged)}}
     if cur.get("threadId"):
