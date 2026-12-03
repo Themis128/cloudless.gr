@@ -110,7 +110,19 @@ export function socialRecommendations(insights) {
  */
 export function socialMonetization(gates) {
 	if (!gates?.length) return null;
-	return gates.map((g) => {
+	// The same real account can surface as two SocialAccount rows (lane
+	// duplicates, retired merges left status='active') — keep the first
+	// row per platform+handle so the gate table stays one-line-per-channel.
+	const seen = new Set();
+	return [...gates]
+		// Prefer non-error duplicates when both rows name the same account.
+		.sort((a, b) => Number(Boolean(a.error)) - Number(Boolean(b.error)))
+		.filter((g) => {
+			const key = `${g.platform ?? ""}|${g.username ?? g.account_id ?? ""}`;
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		}).map((g) => {
 		const criteria = g.criteria || [];
 		return {
 			platform: g.platform ?? null,

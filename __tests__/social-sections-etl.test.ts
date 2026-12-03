@@ -116,6 +116,22 @@ describe("socialMonetization", () => {
     expect(rows[2].error).toBe("rate limited");
   });
 
+  it("dedupes duplicate rows for the same real account", () => {
+    const gates = [
+      // Retired-merge dupe: same platform+username as the canonical row.
+      { platform: "tiktok", username: "Cloudless", account_id: "old-row", error: "expired" },
+      { platform: "tiktok", username: "Cloudless", account_id: "new-row", program: "TikTok Creator Rewards", criteria: [{ name: "x", met: false }] },
+      // Distinct handle on the same platform must survive dedup.
+      { platform: "tiktok", username: "other.acct", account_id: "other" },
+    ];
+    const rows = socialMonetization(gates)!;
+    expect(rows).toHaveLength(2);
+    // The non-error canonical row wins over the retired dupe.
+    expect(rows[0].handle).toBe("Cloudless");
+    expect(rows[0].program).toBe("TikTok Creator Rewards");
+    expect(rows[1].handle).toBe("other.acct");
+  });
+
   it("returns null on empty input", () => {
     expect(socialMonetization(null)).toBeNull();
     expect(socialMonetization([])).toBeNull();

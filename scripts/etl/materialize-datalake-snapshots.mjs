@@ -355,6 +355,14 @@ function linkedinSummary(rows) {
 	return rows.slice(0, 50).map((r) => {
 		const out = {};
 		for (const [k, v] of Object.entries(r)) out[k] = v ?? null;
+		// Parquet rows carry cost_per_click — the dashboard column is `cpc`,
+		// and CPA derives from spend/conversions rather than a stored field.
+		out.cpc = out.cpc ?? out.cost_per_click ?? null;
+		out.cost_per_conversion =
+			out.cost_per_conversion ??
+			(Number(out.conversions) > 0
+				? Number((Number(out.spend) / Number(out.conversions)).toFixed(2))
+				: null);
 		return out;
 	});
 }
@@ -579,6 +587,16 @@ function linkedinAdsTruth(daily, snapshots) {
 			: null,
 		budget_used_pct: s.budget_eur
 			? Number(((s.spend_eur / s.budget_eur) * 100).toFixed(1))
+			: null,
+		// Dashboard + getRoiFromLake contract — they read ctr/spend/cpc/
+		// cost_per_conversion (same shape as the parquet fallback rows).
+		// ctr here is a FRACTION (the pct formatter multiplies by 100);
+		// ctr_pct above stays percent for the insights/email-digest path.
+		ctr: s.impressions ? s.clicks / s.impressions : 0,
+		spend: Number(s.spend_eur.toFixed(2)),
+		cpc: s.clicks ? Number((s.spend_eur / s.clicks).toFixed(2)) : null,
+		cost_per_conversion: s.conversions
+			? Number((s.spend_eur / s.conversions).toFixed(2))
 			: null,
 	}));
 	// Latest scraped snapshot adds live status/budget where the report lags.
