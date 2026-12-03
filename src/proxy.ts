@@ -309,9 +309,26 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // them as Soft 404s and penalize the index.
   const isThinShell =
     /^\/(en|el|fr|de)?\/?(auth|dashboard|admin)(\/|$)/.test(pathname);
+  // Direct origin hits (pi-origin.cloudless.gr via tunnel, NodePort,
+  // localhost dev) reach the app without the cloudless2 worker — which
+  // always rewrites Host to pi-origin and sets X-Forwarded-Host to the
+  // public hostname, so on proxied traffic the two always differ. Direct
+  // hits either lack X-Forwarded-Host or (when cloudflared adds it) have
+  // it equal to Host. Tagging them noindex stops the origin hostname from
+  // being indexed as duplicate content while the canonical site stays
+  // unaffected.
+  // Canonical hostnames are excluded first: if any hop ever mirrors Host
+  // into X-Forwarded-Host on production traffic, header equality must not
+  // tag canonical pages noindex.
+  const PUBLIC_ORIGIN_HOSTS = new Set(["cloudless.gr", "www.cloudless.gr"]);
+  const requestHost = (request.headers.get("host") ?? "").toLowerCase();
+  const xForwardedHost = request.headers.get("x-forwarded-host")?.toLowerCase() ?? null;
+  const isDirectOrigin =
+    !PUBLIC_ORIGIN_HOSTS.has(requestHost.split(":")[0]) &&
+    (!xForwardedHost || xForwardedHost.split(",")[0].trim() === requestHost);
   const noindexRes = async (res: Promise<NextResponse>): Promise<NextResponse> => {
     const r = await res;
-    if (isThinShell) r.headers.set("X-Robots-Tag", "noindex, nofollow");
+    if (isThinShell || isDirectOrigin) r.headers.set("X-Robots-Tag", "noindex, nofollow");
     return r;
   };
 
@@ -331,7 +348,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   if (pathname.startsWith("/api/")) {
-    return handleApiRoute(request, pathname, nonce);
+    return noindexRes(handleApiRoute(request, pathname, nonce));
   }
 
   return noindexRes(handlePageRoute(request, pathname, nonce));

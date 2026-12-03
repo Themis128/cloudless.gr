@@ -12,6 +12,7 @@
  *   **Avatar**: https://...
  */
 
+import { unstable_cache } from "next/cache";
 import {
   listAllWorkspaces,
   listAllViewsDeep,
@@ -65,13 +66,14 @@ function mapViewToTestimonial(
   };
 }
 
-export async function getTestimonials(): Promise<Testimonial[]> {
+async function getTestimonialsUncached(): Promise<Testimonial[]> {
   if (!(await isAppFlowyConfigured())) return [];
 
-  const workspaceId = await getPrimaryWorkspaceId();
-  if (!workspaceId) return [];
-
   try {
+    const workspaces = await listAllWorkspaces();
+    const workspaceId = workspaces[0]?.workspace_id ?? null;
+    if (!workspaceId) return [];
+
     const views = await listAllViewsDeep(workspaceId);
     const testimonialViews = views.filter((v) => isTestimonialPage(v.name));
     const docs = await fetchViewMarkdownMap(workspaceId, testimonialViews);
@@ -80,6 +82,24 @@ export async function getTestimonials(): Promise<Testimonial[]> {
     );
 
     return testimonials;
+  } catch (err) {
+    // Thrown, never []: unstable_cache only stores resolved values, so a
+    // transient AppFlowy failure cannot pin an empty section for the 300s
+    // revalidate window. getTestimonials() degrades to [] fresh per call.
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+// Cached at the Data Cache layer: each render otherwise re-fetches every
+// testimonial page-view from AppFlowy (the "N+1 API Call" Sentry flood).
+const getTestimonialsCached = unstable_cache(getTestimonialsUncached, ["appflowy-testimonials"], {
+  revalidate: 300,
+  tags: ["appflowy-testimonials"],
+});
+
+export async function getTestimonials(): Promise<Testimonial[]> {
+  try {
+    return await getTestimonialsCached();
   } catch {
     return [];
   }
