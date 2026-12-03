@@ -25,6 +25,7 @@ import email.mime.base
 import email.mime.multipart
 import email.mime.text
 import email.utils
+import glob
 import json
 import os
 import sys
@@ -33,27 +34,90 @@ import time
 import urllib.parse
 import urllib.request
 
-KEYS = os.path.join(os.environ.get("APPDATA", ""), "devin", "secrets")
-OAUTH_KEYS = os.path.expanduser(r"~\.config\google-calendar-mcp\gcp-oauth.keys.json")
 DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv():
+    """Seed GMAIL_* vars from ~/cu130-slim/.env — the WSL contract.
+
+    The MCP host launches this script with no env block, so the token
+    blobs/client creds live in the repo .env. Never overrides real env."""
+    envp = os.path.expanduser("~/cu130-slim/.env")
+    try:
+        with open(envp, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("GMAIL_") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+_load_dotenv()
+
+
+def _secret_dirs():
+    """Candidate dirs holding gmail-token.json / gmail-send-token.json."""
+    dirs = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        dirs.append(os.path.join(appdata, "devin", "secrets"))
+    dirs += sorted(glob.glob("/mnt/c/Users/*/AppData/Roaming/devin/secrets"))
+    dirs += [
+        os.path.expanduser("~/.config/devin/secrets"),
+        os.path.expanduser("~/.local/share/devin/secrets"),
+    ]
+    env = os.environ.get("GMAIL_LOCAL_SECRETS_DIR")
+    if env:
+        dirs.insert(0, env)
+    return dirs
+
+
+def _token_file(name):
+    for d in _secret_dirs():
+        p = os.path.join(d, name)
+        if os.path.isfile(p):
+            return p
+    raise FileNotFoundError(f"{name} not found in any of: {', '.join(_secret_dirs())}")
+
+
+def _oauth_keys_file():
+    cands = [
+        os.environ.get("GMAIL_LOCAL_OAUTH_KEYS"),
+        os.path.expanduser("~/.config/google-calendar-mcp/gcp-oauth.keys.json"),
+    ]
+    cands += sorted(glob.glob("/mnt/c/Users/*/.config/google-calendar-mcp/gcp-oauth.keys.json"))
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    raise FileNotFoundError(f"gcp-oauth.keys.json not found in: {cands}")
+
+
+def _do_refresh(t):
+    """Return access_token for token dict t, refreshing in place if needed."""
+    if t.get("expires_at", 0) >= time.time() + 30:
+        return t["access_token"]
+    ci = _oauth_client()
+    data = urllib.parse.urlencode(
+        {
+            "client_id": ci["client_id"],
+            "client_secret": ci["client_secret"],
+            "refresh_token": t["refresh_token"],
+            "grant_type": "refresh_token",
+        }
+    ).encode()
+    n = json.loads(urllib.request.urlopen(ci["token_uri"], data=data, timeout=30).read())
+    t.update(n)
+    t["expires_at"] = time.time() + n.get("expires_in", 3600) - 60
+    return t["access_token"]
 
 
 def _refresh(tfile):
     """Refresh an OAuth token file in place if expired; return access_token."""
     t = json.load(open(tfile))
     if t.get("expires_at", 0) < time.time() + 30:
-        ci = _oauth_client()
-        data = urllib.parse.urlencode(
-            {
-                "client_id": ci["client_id"],
-                "client_secret": ci["client_secret"],
-                "refresh_token": t["refresh_token"],
-                "grant_type": "refresh_token",
-            }
-        ).encode()
-        n = json.loads(urllib.request.urlopen(ci["token_uri"], data=data, timeout=30).read())
-        t.update(n)
-        t["expires_at"] = time.time() + n.get("expires_in", 3600) - 60
+        _do_refresh(t)
         # atomic write — a plain open(tfile,"w") truncates first, so a
         # concurrent reader could see an empty/partial token file; unique
         # tmp name per call so concurrent refreshers don't collide
@@ -71,12 +135,20 @@ def _refresh(tfile):
     return t["access_token"]
 
 
+def _token(env_var, fname):
+    """Resolve a token: env JSON blob (WSL .env contract) or file (Windows)."""
+    blob = os.environ.get(env_var)
+    if blob:
+        return _do_refresh(json.loads(blob))
+    return _refresh(_token_file(fname))
+
+
 def read_token():
-    return _refresh(os.path.join(KEYS, "gmail-token.json"))
+    return _token("GMAIL_TOKEN_JSON", "gmail-token.json")
 
 
 def send_token():
-    return _refresh(os.path.join(KEYS, "gmail-send-token.json"))
+    return _token("GMAIL_SEND_TOKEN_JSON", "gmail-send-token.json")
 
 
 def _api(base, token, path, payload=None, method="GET"):
@@ -105,7 +177,15 @@ def READ_API(path, payload=None, method="GET"):
 
 
 def _oauth_client():
-    k = json.load(open(OAUTH_KEYS))
+    cid = os.environ.get("GMAIL_OAUTH_CLIENT_ID")
+    csec = os.environ.get("GMAIL_OAUTH_CLIENT_SECRET")
+    if cid and csec:
+        return {
+            "client_id": cid,
+            "client_secret": csec,
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+    k = json.load(open(_oauth_keys_file()))
     return k.get("installed") or k.get("web")
 
 
