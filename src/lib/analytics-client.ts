@@ -14,6 +14,7 @@ type DuckConn = {
 
 type DuckRuntime = {
   registerFileBuffer: (name: string, buffer: Uint8Array) => Promise<void>;
+  dropFile?: (name: string) => Promise<void>;
   connect: () => Promise<DuckConn>;
 };
 
@@ -55,6 +56,9 @@ async function getDuckDB(): Promise<DuckRuntime> {
     await db.instantiate(bundle.mainModule, bundle.pthreadWorker ?? null);
     return db;
   })();
+  dbPromise.catch(() => {
+    dbPromise = null;
+  });
   return dbPromise;
 }
 
@@ -65,6 +69,16 @@ export function isDuckDBAvailable(): boolean {
     typeof crypto !== "undefined" &&
     typeof crypto.subtle !== "undefined"
   );
+}
+
+const MAX_RESULT_ROWS = 500;
+
+function capQueryRows(sql: string): string {
+  const trimmed = sql.trim().replace(/;+\s*$/, "");
+  if (!/^(select|with)\b/i.test(trimmed)) return trimmed;
+  // Newline before the close paren: a trailing `--` line comment in the
+  // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
+  return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
 }
 
 export async function queryLakeParquet(
@@ -78,14 +92,18 @@ export async function queryLakeParquet(
   if (!res.ok) throw new Error(`lake-parquet ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const db = await getDuckDB();
-  const name = `lake_${catalogId.replace(/[^a-z0-9]/gi, "_")}.parquet`;
+  const name = `lake_${catalogId.replace(/[^a-z0-9]/gi, "_")}_${Date.now().toString(36)}_${globalThis.crypto
+    .randomUUID()
+    .replace(/-/g, "")
+    .slice(0, 6)}.parquet`;
   await db.registerFileBuffer(name, bytes);
   const conn = await db.connect();
   try {
     await conn.query(`CREATE OR REPLACE VIEW lake AS SELECT * FROM read_parquet('${name}')`);
-    const result = await conn.query(sql);
+    const result = await conn.query(capQueryRows(sql));
     return result.toArray();
   } finally {
     await conn.close();
+    await db.dropFile?.(name).catch(() => {});
   }
 }

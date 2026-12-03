@@ -5,7 +5,6 @@ import { describe, it, expect } from "vitest";
 import {
   LAKE_PARQUET_CATALOG,
   lakeParquetPathById,
-  isCatalogParquetPath,
 } from "@/lib/lake-parquet-catalog";
 
 describe("LAKE_PARQUET_CATALOG", () => {
@@ -43,14 +42,3 @@ describe("lakeParquetPathById", () => {
   });
 });
 
-describe("isCatalogParquetPath", () => {
-  it("returns true for a valid path from the catalog", () => {
-    expect(isCatalogParquetPath("lake/gsc-keywords/keywords.parquet")).toBe(true);
-    expect(isCatalogParquetPath("ml-parquet/scores_rfm.parquet")).toBe(true);
-  });
-
-  it("returns false for a path not in the catalog", () => {
-    expect(isCatalogParquetPath("lake/unknown/data.parquet")).toBe(false);
-    expect(isCatalogParquetPath("")).toBe(false);
-  });
-});

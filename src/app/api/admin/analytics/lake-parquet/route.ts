@@ -39,7 +39,6 @@ export async function GET(req: NextRequest) {
     headers: {
       "Content-Type": "application/octet-stream",
       "Cache-Control": "private, max-age=120",
-      "X-Lake-Path": path,
     },
   });
 }
