@@ -334,7 +334,14 @@ def _mime_message(
     if attach_parts:
         # inline cid: parts belong in multipart/related around the body,
         # regular attachments stay siblings under multipart/mixed
-        inline = [a for a in attach_parts if a.get("contentId") or a.get("disposition") == "inline"]
+        # explicit disposition wins: an "attachment" part stays an
+        # attachment even when it also carries a Content-ID
+        inline = [
+            a
+            for a in attach_parts
+            if a.get("disposition") == "inline"
+            or (a.get("contentId") and a.get("disposition") != "attachment")
+        ]
         regular = [a for a in attach_parts if a not in inline]
         if inline:
             related = email.mime.multipart.MIMEMultipart("related")
