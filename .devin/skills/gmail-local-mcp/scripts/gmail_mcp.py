@@ -11,7 +11,8 @@ it. This server uses the LOCAL tokens instead:
 Both refresh via ~/.config/google-calendar-mcp/gcp-oauth.keys.json.
 
 Tools: gmail_search, gmail_read_thread, gmail_read_message, gmail_send,
-gmail_list_drafts, gmail_create_draft.
+gmail_list_drafts, gmail_get_draft, gmail_create_draft, gmail_update_draft,
+gmail_send_draft, gmail_delete_draft.
 
 Protocol: MCP stdio — newline-delimited JSON-RPC 2.0.
 """
@@ -341,6 +342,67 @@ def t_list_drafts(args):
     return {"drafts": out}
 
 
+def t_get_draft(args):
+    dd = send_api("drafts/" + args["draft_id"] + "?format=full")
+    m = dd.get("message", {})
+    p = m.get("payload", {})
+    maxchars = int(args.get("max_chars", 12000))
+    txt = body_text(p)
+    return {
+        "id": dd.get("id"),
+        "messageId": m.get("id"),
+        "threadId": m.get("threadId"),
+        "date": header(m, "Date"),
+        "to": header(m, "To"),
+        "cc": header(m, "Cc"),
+        "bcc": header(m, "Bcc"),
+        "subject": header(m, "Subject"),
+        "attachments": attachments(p),
+        "body": txt[:maxchars] + ("\n...[truncated]" if len(txt) > maxchars else ""),
+    }
+
+
+def t_update_draft(args):
+    """Replace a draft's message. Omitted fields fall back to the current
+    draft's values (merge semantics) since the API replaces wholesale."""
+    cur = t_get_draft({"draft_id": args["draft_id"], "max_chars": 100000})
+    merged = {
+        "to": args.get("to", cur["to"]),
+        "subject": args.get("subject", cur["subject"]),
+        "body": args.get("body", cur["body"]),
+        "cc": args.get("cc", cur["cc"]),
+        "bcc": args.get("bcc", cur["bcc"]),
+    }
+    body = {"message": {"raw": _mime_for(merged)}}
+    if cur.get("threadId"):
+        body["message"]["threadId"] = cur["threadId"]
+    r = send_api("drafts/" + args["draft_id"], body, method="PUT")
+    m = r.get("message", {})
+    return {
+        "id": r.get("id"),
+        "message": {"id": m.get("id"), "threadId": m.get("threadId")},
+    }
+
+
+def t_send_draft(args):
+    r = send_api("drafts/send", {"id": args["draft_id"]}, method="POST")
+    return {
+        "id": r.get("id"),
+        "threadId": r.get("threadId"),
+        "labelIds": r.get("labelIds"),
+    }
+
+
+def t_delete_draft(args):
+    req = urllib.request.Request(
+        "https://gmail.googleapis.com/gmail/v1/users/me/drafts/" + args["draft_id"],
+        method="DELETE",
+        headers={"Authorization": "Bearer " + send_token()},
+    )
+    urllib.request.urlopen(req, timeout=30).read()
+    return {"deleted": args["draft_id"]}
+
+
 TOOLS = [
     {
         "name": "gmail_search",
@@ -429,6 +491,52 @@ TOOLS = [
             "properties": {"max_results": {"type": "integer", "default": 20}},
         },
     },
+    {
+        "name": "gmail_get_draft",
+        "description": "Read a Gmail draft by id (to/cc/bcc/subject + full body).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "draft_id": {"type": "string"},
+                "max_chars": {"type": "integer", "default": 12000},
+            },
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_update_draft",
+        "description": "Update an existing Gmail draft. Merge semantics: omitted fields keep the draft's current values.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "draft_id": {"type": "string"},
+                "to": {"type": ["string", "array"], "items": {"type": "string"}},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "cc": {"type": ["string", "array"], "items": {"type": "string"}},
+                "bcc": {"type": ["string", "array"], "items": {"type": "string"}},
+            },
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_send_draft",
+        "description": "Send an existing Gmail draft by id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"draft_id": {"type": "string"}},
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_delete_draft",
+        "description": "Delete a Gmail draft by id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"draft_id": {"type": "string"}},
+            "required": ["draft_id"],
+        },
+    },
 ]
 
 DISPATCH = {
@@ -438,6 +546,10 @@ DISPATCH = {
     "gmail_send": t_send,
     "gmail_create_draft": t_create_draft,
     "gmail_list_drafts": t_list_drafts,
+    "gmail_get_draft": t_get_draft,
+    "gmail_update_draft": t_update_draft,
+    "gmail_send_draft": t_send_draft,
+    "gmail_delete_draft": t_delete_draft,
 }
 
 
