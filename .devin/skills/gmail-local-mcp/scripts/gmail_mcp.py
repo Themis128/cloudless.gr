@@ -11,13 +11,18 @@ it. This server uses the LOCAL tokens instead:
 Both refresh via ~/.config/google-calendar-mcp/gcp-oauth.keys.json.
 
 Tools: gmail_search, gmail_read_thread, gmail_read_message, gmail_send,
-gmail_list_drafts, gmail_create_draft.
+gmail_list_drafts, gmail_get_draft, gmail_create_draft, gmail_update_draft,
+gmail_send_draft, gmail_delete_draft.
 
 Protocol: MCP stdio — newline-delimited JSON-RPC 2.0.
 """
 
 import base64
+import email.encoders
 import email.header
+import email.mime.application
+import email.mime.base
+import email.mime.multipart
 import email.mime.text
 import email.utils
 import json
@@ -122,9 +127,21 @@ def header(m, name):
     )
 
 
+def _is_attachment_part(payload):
+    # mirror attachments() detection — filename, attachmentId, attachment
+    # disposition, or Content-ID all mark a part as non-body
+    if payload.get("filename") or payload.get("body", {}).get("attachmentId"):
+        return True
+    if _part_header(payload, "Content-ID"):
+        return True
+    return _part_header(payload, "Content-Disposition").startswith("attachment")
+
+
 def body_text(payload):
-    if payload.get("mimeType") == "text/plain" and payload.get("body", {}).get("data"):
-        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    if payload.get("mimeType") == "text/plain" and not _is_attachment_part(payload):
+        data = payload.get("body", {}).get("data")
+        if data:
+            return base64.urlsafe_b64decode(data).decode("utf-8", "replace")
     for part in payload.get("parts", []):
         t = body_text(part)
         if t:
@@ -132,19 +149,52 @@ def body_text(payload):
     return ""
 
 
-def attachments(payload):
-    out = []
-    if payload.get("filename"):
-        out.append(
-            {
-                "filename": payload["filename"],
-                "mimeType": payload.get("mimeType"),
-                "size": payload.get("body", {}).get("size", 0),
-                "attachmentId": payload.get("body", {}).get("attachmentId"),
-            }
-        )
+def body_html(payload):
+    if payload.get("mimeType") == "text/html" and not _is_attachment_part(payload):
+        data = payload.get("body", {}).get("data")
+        if data:
+            return base64.urlsafe_b64decode(data).decode("utf-8", "replace")
     for part in payload.get("parts", []):
-        out += attachments(part)
+        t = body_html(part)
+        if t:
+            return t
+    return ""
+
+
+def _part_header(payload, name):
+    return next(
+        (h["value"] for h in payload.get("headers", []) if h["name"].lower() == name.lower()),
+        "",
+    )
+
+
+def attachments(payload, include_data=False):
+    out = []
+    # a part is an attachment if it has a filename, an attachmentId, an
+    # attachment/inline disposition, or a Content-ID — filename-less inline
+    # parts are attachments too
+    disp = _part_header(payload, "Content-Disposition").split(";")[0].lower()
+    is_att = bool(
+        payload.get("filename")
+        or payload.get("body", {}).get("attachmentId")
+        or disp == "attachment"
+        or _part_header(payload, "Content-ID")
+    )
+    if is_att and not payload.get("mimeType", "").startswith("multipart/"):
+        entry = {
+            "filename": payload.get("filename"),
+            "mimeType": payload.get("mimeType"),
+            "size": payload.get("body", {}).get("size", 0),
+            "attachmentId": payload.get("body", {}).get("attachmentId"),
+            "contentId": _part_header(payload, "Content-ID"),
+            "disposition": _part_header(payload, "Content-Disposition").split(";")[0].lower(),
+        }
+        # raw bytes only for internal rebuild paths — never leak into tool output
+        if include_data:
+            entry["bodyData"] = payload.get("body", {}).get("data")
+        out.append(entry)
+    for part in payload.get("parts", []):
+        out += attachments(part, include_data)
     return out
 
 
@@ -251,14 +301,78 @@ def t_read_message(args):
     }
 
 
-def _mime_message(to, subject, body, cc=None, bcc=None, in_reply_to=None, references=None):
-    msg = email.mime.text.MIMEText(body, "plain", "utf-8")
+def _mime_message(
+    to,
+    subject,
+    body,
+    cc=None,
+    bcc=None,
+    in_reply_to=None,
+    references=None,
+    html_body=None,
+    attach_parts=None,
+):
+    text_part = email.mime.text.MIMEText(body, "plain", "utf-8")
+    if html_body:
+        content = email.mime.multipart.MIMEMultipart("alternative")
+        content.attach(text_part)
+        content.attach(email.mime.text.MIMEText(html_body, "html", "utf-8"))
+    else:
+        content = text_part
+
+    def _mk_part(att):
+        maintype, _, subtype = (att.get("mimeType") or "application/octet-stream").partition("/")
+        part = email.mime.base.MIMEBase(maintype, subtype or "octet-stream")
+        part.set_payload(att["data"])
+        email.encoders.encode_base64(part)
+        if att.get("contentId"):
+            cid = att["contentId"]
+            part["Content-ID"] = cid if cid.startswith("<") else f"<{cid}>"
+        part.add_header(
+            "Content-Disposition",
+            att.get("disposition") or "attachment",
+            filename=att.get("filename") or "attachment",
+        )
+        return part
+
+    if attach_parts:
+        # inline cid: parts belong in multipart/related around the body,
+        # regular attachments stay siblings under multipart/mixed
+        # explicit disposition wins: an "attachment" part stays an
+        # attachment even when it also carries a Content-ID
+        inline = [
+            a
+            for a in attach_parts
+            if a.get("disposition") == "inline"
+            or (a.get("contentId") and a.get("disposition") != "attachment")
+        ]
+        regular = [a for a in attach_parts if a not in inline]
+        if inline:
+            related = email.mime.multipart.MIMEMultipart("related")
+            related.attach(content)
+            for att in inline:
+                related.attach(_mk_part(att))
+            content = related
+        if regular:
+            msg = email.mime.multipart.MIMEMultipart()
+            msg.attach(content)
+            for att in regular:
+                msg.attach(_mk_part(att))
+        else:
+            msg = content
+    else:
+        msg = content
     msg["To"] = to
     if cc:
         msg["Cc"] = cc
     if bcc:
         msg["Bcc"] = bcc
-    msg["Subject"] = email.header.Header(subject, "utf-8")
+    # copied headers arrive RFC 2047-encoded; decode once or Header() double-encodes
+    try:
+        subject_dec = str(email.header.make_header(email.header.decode_header(subject or "")))
+    except Exception:
+        subject_dec = subject or ""
+    msg["Subject"] = email.header.Header(subject_dec, "utf-8")
     me = "baltzakis.themis@gmail.com"
     msg["From"] = email.utils.formataddr(("Themistoklis Baltzakis", me))
     msg["Date"] = email.utils.formatdate(localtime=True)
@@ -302,6 +416,8 @@ def _mime_for(args):
         bcc=_cc_bcc(args, "bcc"),
         in_reply_to=args.get("in_reply_to"),
         references=args.get("references"),
+        html_body=args.get("html_body"),
+        attach_parts=args.get("attach_parts"),
     )
 
 
@@ -339,6 +455,99 @@ def t_list_drafts(args):
             }
         )
     return {"drafts": out}
+
+
+def t_get_draft(args):
+    dd = send_api("drafts/" + args["draft_id"] + "?format=full")
+    m = dd.get("message", {})
+    p = m.get("payload", {})
+    maxchars = int(args.get("max_chars", 12000))
+    txt = body_text(p)
+    return {
+        "id": dd.get("id"),
+        "messageId": m.get("id"),
+        "threadId": m.get("threadId"),
+        "date": header(m, "Date"),
+        "to": header(m, "To"),
+        "cc": header(m, "Cc"),
+        "bcc": header(m, "Bcc"),
+        "subject": header(m, "Subject"),
+        "in_reply_to": header(m, "In-Reply-To"),
+        "references": header(m, "References"),
+        "attachments": attachments(p),
+        "body": txt[:maxchars] + ("\n...[truncated]" if len(txt) > maxchars else ""),
+    }
+
+
+def _fetch_attachments(message_id, atts):
+    out = []
+    for a in atts:
+        # small/inline parts carry bytes in body.data instead of an attachmentId
+        if a.get("bodyData") and not a.get("attachmentId"):
+            data = base64.urlsafe_b64decode(a["bodyData"])
+        elif a.get("attachmentId"):
+            r = send_api(f"messages/{message_id}/attachments/{a['attachmentId']}")
+            data = base64.urlsafe_b64decode(r["data"])
+        else:
+            continue
+        out.append(
+            {
+                "filename": a.get("filename"),
+                "mimeType": a.get("mimeType"),
+                "contentId": a.get("contentId"),
+                "disposition": a.get("disposition"),
+                "data": data,
+            }
+        )
+    return out
+
+
+def t_update_draft(args):
+    """Replace a draft's message. Omitted fields fall back to the current
+    draft's values (merge semantics) since the API replaces wholesale."""
+    dd = send_api("drafts/" + args["draft_id"] + "?format=full")
+    m = dd.get("message", {})
+    p = m.get("payload", {})
+    merged = {
+        "to": args.get("to", header(m, "To")),
+        "subject": args.get("subject", header(m, "Subject")),
+        "body": args.get("body", body_text(p)),
+        "cc": args.get("cc", header(m, "Cc")),
+        "bcc": args.get("bcc", header(m, "Bcc")),
+        "in_reply_to": args.get("in_reply_to", header(m, "In-Reply-To")),
+        "references": args.get("references", header(m, "References")),
+        # a new plain body with no html_body must not keep the stale html part
+        "html_body": args.get("html_body", body_html(p) if "body" not in args else None),
+        "attach_parts": _fetch_attachments(m.get("id"), attachments(p, include_data=True)),
+    }
+    body = {"message": {"raw": _mime_for(merged)}}
+    if m.get("threadId"):
+        body["message"]["threadId"] = m["threadId"]
+    r = send_api("drafts/" + args["draft_id"], body, method="PUT")
+    m = r.get("message", {})
+    return {
+        "id": r.get("id"),
+        "message": {"id": m.get("id"), "threadId": m.get("threadId")},
+    }
+
+
+def t_send_draft(args):
+    r = send_api("drafts/send", {"id": args["draft_id"]}, method="POST")
+    return {
+        "id": r.get("id"),
+        "threadId": r.get("threadId"),
+        "labelIds": r.get("labelIds"),
+    }
+
+
+def t_delete_draft(args):
+    req = urllib.request.Request(
+        "https://gmail.googleapis.com/gmail/v1/users/me/drafts/" + args["draft_id"],
+        method="DELETE",
+        headers={"Authorization": "Bearer " + send_token()},
+    )
+    urllib.request.urlopen(req, timeout=30).read()
+    return {"deleted": args["draft_id"]}
 
 
 TOOLS = [
@@ -429,6 +638,52 @@ TOOLS = [
             "properties": {"max_results": {"type": "integer", "default": 20}},
         },
     },
+    {
+        "name": "gmail_get_draft",
+        "description": "Read a Gmail draft by id (to/cc/bcc/subject + full body).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "draft_id": {"type": "string"},
+                "max_chars": {"type": "integer", "default": 12000},
+            },
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_update_draft",
+        "description": "Update an existing Gmail draft. Merge semantics: omitted fields keep the draft's current values.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "draft_id": {"type": "string"},
+                "to": {"type": ["string", "array"], "items": {"type": "string"}},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "cc": {"type": ["string", "array"], "items": {"type": "string"}},
+                "bcc": {"type": ["string", "array"], "items": {"type": "string"}},
+            },
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_send_draft",
+        "description": "Send an existing Gmail draft by id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"draft_id": {"type": "string"}},
+            "required": ["draft_id"],
+        },
+    },
+    {
+        "name": "gmail_delete_draft",
+        "description": "Delete a Gmail draft by id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"draft_id": {"type": "string"}},
+            "required": ["draft_id"],
+        },
+    },
 ]
 
 DISPATCH = {
@@ -438,6 +693,10 @@ DISPATCH = {
     "gmail_send": t_send,
     "gmail_create_draft": t_create_draft,
     "gmail_list_drafts": t_list_drafts,
+    "gmail_get_draft": t_get_draft,
+    "gmail_update_draft": t_update_draft,
+    "gmail_send_draft": t_send_draft,
+    "gmail_delete_draft": t_delete_draft,
 }
 
 

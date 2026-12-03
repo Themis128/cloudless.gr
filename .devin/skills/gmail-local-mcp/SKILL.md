@@ -4,7 +4,9 @@ Stdout MCP (stdio, newline-delimited JSON-RPC) for
 **baltzakis.themis@gmail.com**. Registered as `gmail-local` in
 `%APPDATA%/devin/mcp_config.json` — available next session as MCP tools
 `gmail_search`, `gmail_read_thread`, `gmail_read_message`, `gmail_send`,
-`gmail_create_draft`, `gmail_list_drafts`.
+`gmail_create_draft`, `gmail_list_drafts`, `gmail_get_draft`,
+`gmail_update_draft` (merge semantics), `gmail_send_draft`,
+`gmail_delete_draft`.
 
 ## Why this exists
 
@@ -18,12 +20,21 @@ OAuth tokens the watch/send skills already maintain.
 
 ## Tokens
 
-- Read: `%APPDATA%/devin/secrets/gmail-token.json` — `gmail.readonly`
-- Send/draft: `%APPDATA%/devin/secrets/gmail-send-token.json` —
-  `gmail.modify`
-- Both refresh via `~/.config/google-calendar-mcp/gcp-oauth.keys.json`
-  (same OAuth client as google-calendar-mcp). `invalid_grant` on
-  refresh → re-consent via `gmail-send-ops` skill (CDP flow).
+Two runtime variants of `gmail_mcp.py` exist — same tools, different
+token backends:
+
+- **Windows variant (this repo's copy)**: reads
+  `%APPDATA%/devin/secrets/gmail-token.json` (`gmail.readonly`) and
+  `gmail-send-token.json` (`gmail.modify`), refreshing via
+  `~/.config/google-calendar-mcp/gcp-oauth.keys.json`.
+- **WSL deployed variant** at
+  `~/.local/share/gmail-local-mcp/gmail_mcp.py` (the path registered in
+  `~/.config/devin/mcp_config.json`): reads `GMAIL_TOKEN_JSON` /
+  `GMAIL_SEND_TOKEN_JSON` / `GMAIL_OAUTH_CLIENT_ID|SECRET` from
+  `~/cu130-slim/.env`. Keep the tool surface in sync when editing one.
+
+`invalid_grant` on refresh → re-consent via `gmail-send-ops` skill
+(CDP flow).
 
 ## Usage
 
