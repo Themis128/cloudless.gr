@@ -67,10 +67,10 @@ function mapViewToTestimonial(
 }
 
 async function getTestimonialsUncached(): Promise<Testimonial[]> {
-  if (!(await isAppFlowyConfigured())) return [];
+  if (!(await isAppFlowyConfigured())) return staticTestimonials;
 
   const workspaceId = await getPrimaryWorkspaceId();
-  if (!workspaceId) return [];
+  if (!workspaceId) return staticTestimonials;
 
   try {
     const views = await listAllViewsDeep(workspaceId);
@@ -82,7 +82,7 @@ async function getTestimonialsUncached(): Promise<Testimonial[]> {
 
     return testimonials;
   } catch {
-    return [];
+    return staticTestimonials;
   }
 }
 
