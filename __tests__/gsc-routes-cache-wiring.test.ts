@@ -7,9 +7,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockRequireAdmin, mockGetSeoFromLake, mockGetGscDimensionFromLake } = vi.hoisted(() => ({
+const {
+  mockRequireAdmin,
+  mockGetSeoFromLake,
+  mockGetGscWeeklyGold,
+  mockGetGscDimensionFromLake,
+} = vi.hoisted(() => ({
   mockRequireAdmin: vi.fn(),
   mockGetSeoFromLake: vi.fn(),
+  mockGetGscWeeklyGold: vi.fn(),
   mockGetGscDimensionFromLake: vi.fn(),
 }));
 
@@ -20,6 +26,7 @@ vi.mock("@/lib/api-auth", () => ({
 
 vi.mock("@/lib/datalake-serve", () => ({
   getSeoFromLake: (...a: unknown[]) => mockGetSeoFromLake(...a),
+  getGscWeeklyGold: (...a: unknown[]) => mockGetGscWeeklyGold(...a),
   getGscDimensionFromLake: (...a: unknown[]) => mockGetGscDimensionFromLake(...a),
 }));
 
@@ -33,13 +40,15 @@ const SAMPLE_SEO = {
   snapshot: {
     clicks: 100,
     impressions: 2000,
-    ctr: 0.05,
-    position: 12.3,
+    /** Percent (5 = 5%) — admin UI contract. */
+    ctr: 5,
+    avgPosition: 12.3,
+    organicKeywords: 2,
     days: 28,
   },
   keywords: [
-    { query: "cloudless", clicks: 40, impressions: 800, ctr: 0.05, position: 3.1 },
-    { query: "ai seo greece", clicks: 20, impressions: 400, ctr: 0.05, position: 8.2 },
+    { query: "cloudless", clicks: 40, impressions: 800, ctr: 5, position: 3.1 },
+    { query: "ai seo greece", clicks: 20, impressions: 400, ctr: 5, position: 8.2 },
   ],
   fetchedAt: "2026-08-13T12:00:00.000Z",
   source: "datalake-gold" as const,
@@ -96,6 +105,7 @@ describe("GET /api/admin/analytics/history — lake wiring", () => {
     vi.clearAllMocks();
     mockRequireAdmin.mockResolvedValue(OK_ADMIN);
     mockGetSeoFromLake.mockResolvedValue(SAMPLE_SEO);
+    mockGetGscWeeklyGold.mockResolvedValue(null);
   });
 
   it("returns 401 when not admin", async () => {
@@ -118,7 +128,7 @@ describe("GET /api/admin/analytics/history — lake wiring", () => {
     expect(data.snapshot).toEqual(SAMPLE_SEO.snapshot);
     expect(data.source).toBe("datalake-gold");
     expect(data._filters).toEqual({ days: 16 });
-    expect(data.note).toMatch(/no live gsc/i);
+    expect(data.note).toMatch(/no dated gsc reports/i);
   });
 });
 

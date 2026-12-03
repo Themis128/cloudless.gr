@@ -154,12 +154,14 @@ const seoRoute = async (url: string) => {
   if (u.endsWith("/seo"))
     return okJson({
       snapshot: { clicks: 100, impressions: 5000, ctr: 2.0, avgPosition: 8.4, organicKeywords: 42 },
-      keywords: [{ keyword: "cloud migration", clicks: 30, impressions: 900, ctr: 3.3, position: 4.1 }],
+      keywords: [
+        { query: "cloud migration", clicks: 30, impressions: 900, ctr: 3.3, position: 4.1 },
+      ],
     });
   if (u.includes("search-intent"))
     return okJson({
       intent: {
-        brand: [{ keyword: "cloudless", clicks: 5, impressions: 50, ctr: 10, position: 1 }],
+        brand: [{ query: "cloudless", clicks: 5, impressions: 50, ctr: 10, position: 1 }],
         product: [],
         informational: [],
         navigational: [],

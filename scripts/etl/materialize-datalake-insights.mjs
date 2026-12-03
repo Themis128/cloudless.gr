@@ -95,6 +95,18 @@ function sectionPack(gold, sectionNames) {
   return packs;
 }
 
+// Gold GSC sections store ctr as a fraction (0–1); emit ctrPct (percent)
+// instead so the model never sees a bare 0.06060606060606061.
+const GSC_CTR_SECTIONS = new Set([
+  "top_keywords",
+  "top_pages",
+  "gsc_countries",
+  "gsc_devices",
+  "gsc_query_pages",
+]);
+
+const roundMetric = (v) => Math.round(v * 10000) / 10000;
+
 function extractMetrics(packs) {
   const metrics = [];
   for (const pack of packs) {
@@ -109,8 +121,17 @@ function extractMetrics(packs) {
     const first = pack.rows?.[0];
     if (first && typeof first === "object") {
       for (const [k, v] of Object.entries(first).slice(0, 6)) {
-        if (v === null || typeof v === "string" || typeof v === "number") {
+        if (v === null || typeof v === "string") {
           metrics.push({ key: `${pack.section}.${k}`, value: v });
+        } else if (typeof v === "number") {
+          if (k === "ctr" && GSC_CTR_SECTIONS.has(pack.section)) {
+            metrics.push({
+              key: `${pack.section}.ctrPct`,
+              value: Math.round(v * 10000) / 100,
+            });
+          } else {
+            metrics.push({ key: `${pack.section}.${k}`, value: roundMetric(v) });
+          }
         }
       }
     }
@@ -216,6 +237,8 @@ Rules:
 - Only entities with status "active" are active; "paused"/"completed" are not.
 - "spend_eur"/"cost_eur" is money SPENT on ads — never call it revenue.
 - Report amounts in EUR (€), not dollars.
+- "ctr" metric values are FRACTIONS (0–1): 0.06 means 6%. Keys ending in
+  "_pct" or named "ctrPct" are already percentages — do not multiply those.
 - If a section has rowCount 0, say its data is empty — do not claim the
   business figure is zero unless a KPI row says so.
 
