@@ -97,12 +97,28 @@ describe("queryLakeParquet", () => {
     );
     expect(m.connQuery).toHaveBeenNthCalledWith(
       2,
-      "SELECT * FROM (SELECT * FROM lake) AS _lake_q LIMIT 500"
+      "SELECT * FROM (SELECT * FROM lake\n) AS _lake_q LIMIT 500"
     );
     expect(m.connClose).toHaveBeenCalled();
     expect(m.dropFile).toHaveBeenCalledWith(name);
-    expect(m.fetchWithAuth).toHaveBeenCalledWith(
-      "/api/admin/analytics/lake-parquet?id=cat%2F1"
+    expect(m.fetchWithAuth).toHaveBeenCalledWith("/api/admin/analytics/lake-parquet?id=cat%2F1");
+  });
+
+  it("row-caps select queries but leaves a trailing line comment harmless", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:fake"),
+    });
+    m.fetchWithAuth.mockResolvedValue(
+      new Response(new Uint8Array([80, 65, 82, 49]).buffer, { status: 200 })
+    );
+    mockFetch.mockResolvedValueOnce(new Response("worker-js", { status: 200 }));
+
+    await queryLakeParquet("cat1", "SELECT * FROM lake -- newest first");
+    // The `\n` before `)` keeps the `--` comment from swallowing the cap clause.
+    expect(m.connQuery).toHaveBeenLastCalledWith(
+      "SELECT * FROM (SELECT * FROM lake -- newest first\n) AS _lake_q LIMIT 500"
     );
   });
 });

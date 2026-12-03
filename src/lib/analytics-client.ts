@@ -76,7 +76,9 @@ const MAX_RESULT_ROWS = 500;
 function capQueryRows(sql: string): string {
   const trimmed = sql.trim().replace(/;+\s*$/, "");
   if (!/^(select|with)\b/i.test(trimmed)) return trimmed;
-  return `SELECT * FROM (${trimmed}) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
+  // Newline before the close paren: a trailing `--` line comment in the
+  // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
+  return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
 }
 
 export async function queryLakeParquet(
