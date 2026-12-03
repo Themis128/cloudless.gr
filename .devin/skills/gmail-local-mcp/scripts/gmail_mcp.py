@@ -127,9 +127,17 @@ def header(m, name):
     )
 
 
+def _is_attachment_part(payload):
+    if payload.get("filename"):
+        return True
+    return _part_header(payload, "Content-Disposition").startswith("attachment")
+
+
 def body_text(payload):
-    if payload.get("mimeType") == "text/plain" and payload.get("body", {}).get("data"):
-        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    if payload.get("mimeType") == "text/plain" and not _is_attachment_part(payload):
+        data = payload.get("body", {}).get("data")
+        if data:
+            return base64.urlsafe_b64decode(data).decode("utf-8", "replace")
     for part in payload.get("parts", []):
         t = body_text(part)
         if t:
@@ -138,8 +146,10 @@ def body_text(payload):
 
 
 def body_html(payload):
-    if payload.get("mimeType") == "text/html" and payload.get("body", {}).get("data"):
-        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    if payload.get("mimeType") == "text/html" and not _is_attachment_part(payload):
+        data = payload.get("body", {}).get("data")
+        if data:
+            return base64.urlsafe_b64decode(data).decode("utf-8", "replace")
     for part in payload.get("parts", []):
         t = body_html(part)
         if t:
