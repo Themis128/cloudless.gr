@@ -12,9 +12,10 @@ permissions:
   issues: read
   copilot-requests: write
 strict: false
-engine: copilot
-# flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: gpt-4.1
+# Copilot premium quota exhausted 2026-11 — route inference through the
+# Anthropic API key (ANTHROPIC_API_KEY repo secret) instead of copilot-requests.
+engine: claude
+model: sonnet
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -43,12 +44,12 @@ safe-outputs:
     max: 1
   threat-detection:
     continue-on-error: true
-    # Run detection on Copilot instead of the workflow's Gemini engine —
+    # Run detection on Claude (haiku) — Copilot quota is exhausted and
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: copilot
-      model: gpt-4.1
+      id: claude
+      model: haiku
 ---
 
 # AGENTS.md Maintainer
