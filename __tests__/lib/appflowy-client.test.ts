@@ -280,6 +280,131 @@ describe("documents + collab extraction", () => {
     expect(doc.text.indexOf("**Date**")).toBeLessThan(doc.text.indexOf("Body text"));
   });
 
+  it("getDocument preferCollabJson falls back to page-view when the collab document renders empty", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("**Name**: Fallback Doc'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(
+        jsonRes({ data: { collab: { document: { page_id: "p", blocks: {} } } } })
+      )
+      .mockResolvedValueOnce(
+        jsonRes({
+          data: {
+            view: { view_id: "v", name: "V" },
+            data: { encoded_collab: Array.from(collab) },
+          },
+        })
+      );
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Fallback Doc");
+  });
+
+  it("getDocument preferCollabJson parses JSON-serialized text_map deltas", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: { id: "root", ty: "page", children: "rootChildren", parent: "" },
+              bodyBlock: {
+                id: "bodyBlock",
+                ty: "paragraph",
+                children: "bodyChildren",
+                external_id: "bodyText",
+                parent: "root",
+                data: "{}",
+              },
+            },
+            meta: {
+              children_map: { rootChildren: ["bodyBlock"], bodyChildren: [] },
+              text_map: {
+                bodyText: JSON.stringify([{ insert: "Delta body text." }]),
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Delta body text.");
+    expect(doc.text).not.toContain('"insert"');
+  });
+
+  it("getDocument preferCollabJson renders all block types, nesting, and text_map shapes", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null,
+      data: unknown = "{}"
+    ) => ({ id, ty, external_id, parent, children, data });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: block("root", "page", null, "", "rootCh"),
+              h: block("h", "heading", "hT", "root", null, { level: 1 }),
+              q: block("q", "quote", "qT", "root"),
+              b: block("b", "bulleted", "bT", "root", "bCh"),
+              n: block("n", "numbered", "nT", "root"),
+              t1: block("t1", "todo", "t1T", "root", null, { checked: true }),
+              t2: block("t2", "todo", "t2T", "root", null, "not-json"),
+              c: block("c", "code", "cT", "root"),
+              d: block("d", "divider", null, "root"),
+              empty: block("empty", "paragraph", null, "root"),
+              p: block("p", "paragraph", "pT", "b", null, '{"x":1}'),
+            },
+            meta: {
+              children_map: {
+                rootCh: ["h", "q", "b", "n", "t1", "t2", "c", "d", "empty"],
+                bCh: ["p"],
+              },
+              text_map: {
+                hT: "Title Heading",
+                qT: [{ insert: "Quote text" }],
+                bT: { insert: "Bullet item" },
+                nT: { delta: [{ insert: "Numbered item" }] },
+                t1T: "Done task",
+                t2T: "Open task",
+                cT: "code line",
+                pT: JSON.stringify([{ insert: "Nested para" }]),
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("# Title Heading");
+    expect(doc.text).toContain("> Quote text");
+    expect(doc.text).toContain("- Bullet item");
+    expect(doc.text).toContain("1. Numbered item");
+    expect(doc.text).toContain("- [x] Done task");
+    expect(doc.text).toContain("- [ ] Open task");
+    expect(doc.text).toContain("```\ncode line\n```");
+    expect(doc.text).toContain("---");
+    expect(doc.text).toContain("  Nested para");
+    expect(doc.text.indexOf("Bullet item")).toBeLessThan(doc.text.indexOf("Nested para"));
+  });
+
   it("getDocument preferCollabJson falls back to page-view extraction on older AppFlowy builds", async () => {
     const m = await load(USER_CFG);
     const collab = Buffer.from("\x00binary**Name**: Legacy Guide'junk", "latin1");

@@ -193,9 +193,14 @@ describe("appflowy-blog", () => {
       new Map([
         [
           "v1",
-          ["**Title**: Stale", "**Status**: Published", "**Published**: ✅", "", "Body."].join(
-            "\n"
-          ),
+          [
+            "_Notion page ID: abc123_",
+            "**Title**: Stale",
+            "**Status**: Published",
+            "**Published**: ✅",
+            "",
+            "Body.",
+          ].join("\n"),
         ],
         [
           "v2",
@@ -209,6 +214,7 @@ describe("appflowy-blog", () => {
 
     const posts = await blog.getPosts();
     expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
+    expect(posts.find((p) => p.id === "v1")?.html).not.toContain("Notion page ID");
     const coder = posts.find((p) => p.id === "v2");
     expect(coder?.published).toBe(true);
     expect(coder?.html).toContain("Status: not metadata");
