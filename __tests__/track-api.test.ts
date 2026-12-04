@@ -149,3 +149,75 @@ describe("GET /api/track", () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 });
+
+describe("POST /api/track — batch events", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    // The 429 test above vi.doMock's rate-limit; re-establish the allow-all default.
+    vi.doMock("@/lib/rate-limit", () => ({
+      rateLimit: () => ({ ok: true }),
+      getClientIp: () => "127.0.0.1",
+    }));
+  });
+
+  it("accepts a batch of valid events and reports the count", async () => {
+    const { POST } = await import("@/app/api/track/route");
+    const res = await POST(
+      makeRequest({
+        events: [
+          { type: "page_view", page: "/en" },
+          { type: "blog_view", page: "/en/blog/x" },
+        ],
+      })
+    );
+    expect(res.status).toBe(202);
+    const data = await res.json();
+    expect(data.accepted).toBe(2);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips invalid entries inside a batch instead of 400ing", async () => {
+    const { POST } = await import("@/app/api/track/route");
+    const res = await POST(
+      makeRequest({
+        events: [
+          { type: "page_view", page: "/en" },
+          { type: "nope" },
+          null,
+          "garbage",
+          { type: "doc_view", page: "/en/docs/y" },
+        ],
+      })
+    );
+    expect(res.status).toBe(202);
+    const data = await res.json();
+    expect(data.accepted).toBe(2);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("caps batches at 20 events", async () => {
+    const { POST } = await import("@/app/api/track/route");
+    const res = await POST(
+      makeRequest({
+        events: Array.from({ length: 30 }, () => ({ type: "page_view", page: "/en" })),
+      })
+    );
+    expect(res.status).toBe(202);
+    const data = await res.json();
+    expect(data.accepted).toBe(20);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(20);
+  });
+
+  it("passes utm fields through for batched events", async () => {
+    const { POST } = await import("@/app/api/track/route");
+    await POST(
+      makeRequest({
+        events: [{ type: "page_view", page: "/en", utm_source: "newsletter", utm_medium: "email", utm_campaign: "launch" }],
+      })
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "newsletter", medium: "email", campaign: "launch" })
+    );
+  });
+});

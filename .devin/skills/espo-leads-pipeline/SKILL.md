@@ -40,6 +40,22 @@ insights are built from the R2 parquet exports, NOT the API.
 - Service/interest metadata lives inside Contact `description` as
   `Service: <slug>` / `Tier:` / `Campaign:` lines — parse, don't add columns.
 
+## Contact.leadSource (custom field, added 2026-12-04)
+
+Contact has **no** `source`/`status`/`leadSource` in stock EspoCRM — unknown
+select fields are silently ignored and unknown where-attributes return **400**.
+A custom `leadSource` varchar(100) now exists (custom
+`entityDefs/Contact.json` on the pod PVC + `php rebuild.php`), carrying
+newsletter/source state: `Email` = subscriber, `Other` = unsubscribed.
+The whole newsletter pipeline (`/api/subscribe`, `/api/unsubscribe`,
+`listNewsletterSubscribers`, cron newsletter-auto recipients, Slack
+subscriber counts) depends on it — if the field ever disappears (pod
+rebuild without the PVC, EspoCRM upgrade wiping custom/), all of these
+silently return empty again. Verify with:
+`GET /api/v1/Contact?where[0][attribute]=leadSource` → expect 200.
+Lead (the entity) is different: it has native `source`/`status`, and
+`leadSource` in Lead API responses is an alias of `source`.
+
 ## Cache invalidation
 
 List reads go through `readThrough` (`src/lib/espocrm-cache.ts`, D1
@@ -122,3 +138,26 @@ account_name, created_at, modified_at),
 - Coverage ratchet is global (lines ≥99.5%) — new lib functions need tests
   in `__tests__/espocrm-client.test.ts` style (mock fetch, `lib()` dynamic
   import, `listResp`/`jsonResponse` helpers).
+
+## Companies / Account entities (2026-12-04 backfill)
+
+The admin `/admin/crm/companies` page lists EspoCRM **Account** entities —
+NOT lead accountNames. Accounts only materialize via `upsertCompany()`
+(contact upserts) or Espo's `/Lead/action/convert` (hot-lead conversion),
+so a lead-heavy CRM shows "No companies yet" even with 500+ company-named
+leads. Verified 2026-12-04: 727 leads / 3 contacts / 0 accounts.
+
+`scripts/espo_company_backfill.py` fixes this: pages all leads, dedupes +
+junk-filters `accountName` (placeholder/person/freelancer patterns),
+exact-name-checks `/Account`, creates only what's missing. Idempotent —
+re-runs create zero. Lives on host cron daily 09:20 (after the 08:50
+lifecycle sweep):
+
+```
+docker exec -i social-api python - < .devin/skills/espo-leads-pipeline/scripts/espo_company_backfill.py
+```
+
+Runs inside `social-api` (ESPOCRM_BASE_URL/API_KEY env already set);
+log → `~/logs/espo-company-backfill.log`. Gotchas: Espo 403s on
+`maxSize>200` (paginate at 200); transient `Server disconnected` on the
+Pi — re-run converges.
