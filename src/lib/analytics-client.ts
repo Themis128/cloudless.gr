@@ -82,7 +82,7 @@ function capQueryRows(sql: string): string {
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
 }
 
-/** Index just past the `*/` matching the `/*` at `i` — depth-aware because
+/** Index just past the close of the block comment starting at `i` — depth-aware because
  * DuckDB/PostgreSQL allow nested block comments. -1 when unclosed. */
 function blockCommentEnd(s: string, i: number): number {
   let depth = 0;
