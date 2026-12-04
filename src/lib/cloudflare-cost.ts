@@ -1,0 +1,309 @@
+/**
+ * Cloudflare cost analytics for `/admin/cost`.
+ *
+ * Live read path against the Cloudflare API (account scope):
+ *   - GET /accounts/{id}/billable-usage/info      → coverage + billing anchors
+ *   - GET /accounts/{id}/billable-usage           → FOCUS usage/cost rows
+ *   - GET /accounts/{id}/subscriptions            → active plans + prices
+ *   - GET /accounts/{id}/billing/history          → recent invoice charges
+ *
+ * Requires an API token with Account → Billing:Read. Resolution order:
+ *   CLOUDFLARE_BILLING_API_TOKEN → CLOUDFLARE_API_TOKEN
+ *   CLOUDFLARE_ACCOUNT_ID → CF_ACCOUNT_ID
+ *
+ * All failures degrade to `{ configured, error }` — the route never 502s on
+ * Cloudflare billing; the AWS snapshot keeps rendering regardless.
+ */
+
+const CF_API = "https://api.cloudflare.com/client/v4";
+const USAGE_LOOKBACK_DAYS = 45; // must include the billing-cycle anchor day
+
+export interface CfServiceTotal {
+  service: string;
+  total: number;
+}
+
+export interface CfDailyTotal {
+  cost_date: string;
+  total: number;
+}
+
+export interface CfSubscription {
+  id: string;
+  name: string;
+  ratePlan: string | null;
+  price: number | null;
+  currency: string | null;
+  periodEnd: string | null;
+}
+
+export interface CfCharge {
+  description: string | null;
+  amount: number;
+  amountToPay: number | null;
+  currency: string;
+  occurredAt: string | null;
+  status: string | null;
+}
+
+export interface CloudflareCostSummary {
+  configured: boolean;
+  error: string | null;
+  accountId: string | null;
+  covered: boolean | null;
+  currentPeriod: { start: string; end: string; total: number; currency: string } | null;
+  total_30d: number;
+  yesterday: number;
+  topServices: CfServiceTotal[];
+  dailyTrend: CfDailyTotal[];
+  subscriptions: CfSubscription[];
+  recentCharges: CfCharge[];
+}
+
+interface CfEnvelope<T> {
+  success?: boolean;
+  errors?: { code?: number; message?: string }[];
+  result?: T;
+}
+
+interface FocusUsageRow {
+  BilledCost?: number | null;
+  BillingCurrency?: string | null;
+  BillingPeriodStart?: string | null;
+  ChargePeriodStart?: string | null;
+  ServiceName?: string | null;
+  ServiceFamilyName?: string | null;
+  ChargeDescription?: string | null;
+}
+
+interface CfSubscriptionRaw {
+  id?: string;
+  rate_plan?: { id?: string; public_name?: string | null; name?: string | null } | null;
+  component_values?: { display_name?: string; price?: number; value?: number }[] | null;
+  currency?: string | null;
+  current_period_end?: string | null;
+}
+
+interface CfBillingItem {
+  description?: string | null;
+  amount?: number | null;
+  amount_to_pay?: number | null;
+  currency?: string | null;
+  occurred_at?: string | null;
+  status?: string | null;
+}
+
+function empty(error: string | null = null, configured = false): CloudflareCostSummary {
+  return {
+    configured,
+    error,
+    accountId: null,
+    covered: null,
+    currentPeriod: null,
+    total_30d: 0,
+    yesterday: 0,
+    topServices: [],
+    dailyTrend: [],
+    subscriptions: [],
+    recentCharges: [],
+  };
+}
+
+function isoDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Most recent billing-cycle anchor (day-of-month) at or before `today`. */
+function periodStartForAnchor(anchorDay: number, today: Date): Date {
+  const day = Math.min(Math.max(anchorDay, 1), 28); // clamp: all months have ≥28 days
+  const candidate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), day));
+  if (candidate.getTime() > today.getTime()) {
+    candidate.setUTCMonth(candidate.getUTCMonth() - 1);
+  }
+  return candidate;
+}
+
+async function cfGet<T>(token: string, path: string): Promise<T> {
+  const res = await fetch(`${CF_API}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await res.json().catch(() => null)) as CfEnvelope<T> | null;
+  if (!res.ok) {
+    const msg = body?.errors?.[0]?.message ?? `HTTP ${res.status}`;
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  if (body && body.success === false) {
+    throw new Error(body.errors?.[0]?.message ?? "cloudflare api error");
+  }
+  return (body?.result ?? []) as T;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export async function getCloudflareCostSummary(): Promise<CloudflareCostSummary> {
+  const token = process.env.CLOUDFLARE_BILLING_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN || "";
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID || "";
+  if (!token || !accountId) return empty(null, false);
+
+  const base = `/accounts/${accountId}`;
+  const out = empty(null, true);
+  out.accountId = accountId;
+
+  // Subscriptions + billing history are independent of usage coverage — fetch
+  // all three in parallel; usage endpoints degrade independently below.
+  const [infoRes, subsRes, histRes] = await Promise.allSettled([
+    cfGet<{
+      covered?: boolean;
+      subscriptions?: { billing_cycle_anchor_timestamp?: string; end_timestamp?: string | null }[];
+    }>(token, `${base}/billable-usage/info`),
+    cfGet<CfSubscriptionRaw[]>(token, `${base}/subscriptions`),
+    cfGet<CfBillingItem[]>(token, `${base}/billing/history?per_page=10`),
+  ]);
+
+  if (subsRes.status === "fulfilled") {
+    out.subscriptions = subsRes.value
+      .filter((s) => s?.id)
+      .map((s) => {
+        const comps = s.component_values ?? [];
+        const priced = comps.filter((c) => typeof c.price === "number" && c.price > 0);
+        const price =
+          priced.length > 0
+            ? round2(priced.reduce((sum, c) => sum + (c.price ?? 0) * (c.value ?? 1), 0))
+            : null;
+        return {
+          id: s.id as string,
+          name: s.rate_plan?.public_name || s.rate_plan?.name || s.rate_plan?.id || "subscription",
+          ratePlan: s.rate_plan?.id ?? null,
+          price,
+          currency: s.currency ?? null,
+          periodEnd: s.current_period_end ?? null,
+        };
+      });
+  }
+
+  if (histRes.status === "fulfilled") {
+    out.recentCharges = histRes.value
+      .filter((i) => i && typeof i.amount === "number")
+      .map((i) => ({
+        description: i.description ?? null,
+        amount: round2(i.amount ?? 0),
+        amountToPay: typeof i.amount_to_pay === "number" ? round2(i.amount_to_pay) : null,
+        currency: i.currency ?? "USD",
+        occurredAt: i.occurred_at ?? null,
+        status: i.status ?? null,
+      }));
+  }
+
+  if (infoRes.status === "rejected") {
+    const status = (infoRes.reason as { status?: number })?.status;
+    out.error =
+      status === 403
+        ? "Cloudflare billing API denied — token needs Account → Billing:Read."
+        : `billable-usage: ${(infoRes.reason as Error).message}`;
+    // Still return subscriptions/charges if they succeeded.
+    if (subsRes.status === "fulfilled" || histRes.status === "fulfilled") {
+      return out;
+    }
+    return out;
+  }
+
+  const info = infoRes.value;
+  out.covered = info.covered ?? null;
+  if (info.covered === false) {
+    out.error = "Account is not covered by Cloudflare billing (free-only usage).";
+    return out;
+  }
+
+  // Billing-cycle anchor → current period. info.subscriptions rows carry
+  // billing_cycle_anchor_timestamp; use the most recent anchor's day.
+  const anchorTs = (info.subscriptions ?? [])
+    .map((s) => s.billing_cycle_anchor_timestamp)
+    .filter((t): t is string => Boolean(t))
+    .sort()
+    .at(-1);
+  const today = new Date();
+  let periodStart: Date | null = null;
+  let periodEnd: Date | null = null;
+  if (anchorTs) {
+    const anchorDay = new Date(anchorTs).getUTCDate();
+    periodStart = periodStartForAnchor(anchorDay, today);
+    periodEnd = new Date(periodStart);
+    periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+    periodEnd.setUTCDate(periodEnd.getUTCDate() - 1); // day before next period
+    periodEnd.setUTCHours(23, 59, 59, 999);
+  }
+
+  // Usage query must include the anchor day — look back far enough to cover
+  // the current cycle even when the anchor hasn't occurred yet this month.
+  const from = new Date(today);
+  from.setUTCDate(from.getUTCDate() - USAGE_LOOKBACK_DAYS);
+  const usage = await cfGet<FocusUsageRow[]>(
+    token,
+    `${base}/billable-usage?from=${isoDay(from)}&to=${isoDay(today)}`
+  ).catch((err) => {
+    out.error = `billable-usage: ${(err as Error).message}`;
+    return [] as FocusUsageRow[];
+  });
+
+  if (!out.error) {
+    const partial = [subsRes, histRes].find((r) => r.status === "rejected");
+    if (partial) {
+      out.error = `partial: ${(partial as PromiseRejectedResult).reason.message}`;
+    }
+  }
+
+  const currency = usage.find((r) => r.BillingCurrency)?.BillingCurrency ?? "USD";
+  const rows = usage.filter((r) => typeof r.BilledCost === "number" && r.BilledCost !== 0);
+
+  // 30-day window
+  const cutoff30 = new Date(today);
+  cutoff30.setUTCDate(cutoff30.getUTCDate() - 30);
+  const yday = isoDay(new Date(today.getTime() - 86_400_000));
+  const byService = new Map<string, number>();
+  const byDay = new Map<string, number>();
+  for (let i = 29; i >= 0; i -= 1) {
+    const d = new Date(today);
+    d.setUTCDate(d.getUTCDate() - i);
+    byDay.set(isoDay(d), 0);
+  }
+  let total30 = 0;
+  let yesterday = 0;
+  let periodTotal = 0;
+  for (const r of rows) {
+    const day = (r.ChargePeriodStart ?? r.BillingPeriodStart ?? "").slice(0, 10);
+    if (!day) continue;
+    const cost = r.BilledCost as number;
+    const service = r.ServiceName || r.ServiceFamilyName || r.ChargeDescription || "other";
+    if (day >= isoDay(cutoff30)) {
+      total30 += cost;
+      byService.set(service, (byService.get(service) ?? 0) + cost);
+      if (byDay.has(day)) byDay.set(day, (byDay.get(day) ?? 0) + cost);
+      if (day === yday) yesterday += cost;
+    }
+    if (periodStart && day >= isoDay(periodStart)) periodTotal += cost;
+  }
+
+  out.total_30d = round2(total30);
+  out.yesterday = round2(yesterday);
+  out.topServices = [...byService.entries()]
+    .map(([service, total]) => ({ service, total: round2(total) }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 10);
+  out.dailyTrend = [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([cost_date, total]) => ({ cost_date, total: round2(total) }));
+  if (periodStart && periodEnd) {
+    out.currentPeriod = {
+      start: isoDay(periodStart),
+      end: isoDay(periodEnd),
+      total: round2(periodTotal),
+      currency,
+    };
+  }
+  return out;
+}
