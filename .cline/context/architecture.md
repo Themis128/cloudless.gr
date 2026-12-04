@@ -1,5 +1,7 @@
 # Architecture Overview
 
+> **Historical (pre-2026-08-08).** the 2-node keepalived/VIP HA cluster was retired on 2026-08-08; k3s is single-node on `omv` and omv-ha is a mail host. Kept for reference — do not follow as current ops.
+
 ## Request Flow
 
 ```
