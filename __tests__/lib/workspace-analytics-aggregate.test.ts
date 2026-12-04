@@ -189,4 +189,13 @@ describe("test-workspace filtering", () => {
     const out = await aggregateAllWorkspaceAnalytics();
     expect(out.workspaces).toHaveLength(2);
   });
+
+  it("keeps legit workspaces whose slug merely starts with e2e-", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-real", name: "Acme", slug: "acme" },
+      { id: "ws-e2e-co", name: "E2E Consulting", slug: "e2e-consulting" },
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces.map((w) => w.workspaceId)).toEqual(["ws-real", "ws-e2e-co"]);
+  });
 });
