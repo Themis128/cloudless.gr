@@ -434,6 +434,11 @@ function extractStringsFromCollab(encoded: unknown): string {
     const keyRe = new RegExp(`(?:^|[^A-Za-z])${key}(?![A-Za-z])`, "g");
     let match: RegExpExecArray | null;
     while ((match = keyRe.exec(latin)) !== null) {
+      // Reject keys embedded in a longer key name — e.g. "Description" inside
+      // "SEO Description": the boundary char is a space but the char before
+      // it is still a letter, so this isn't a standalone key occurrence.
+      const beforeBoundary = match.index === 0 ? "" : latin[match.index - 1];
+      if (beforeBoundary && /[A-Za-z]/.test(beforeBoundary)) continue;
       const window = latin.slice(
         match.index + match[0].length,
         match.index + match[0].length + 900
@@ -541,7 +546,19 @@ function childIds(value: unknown): string[] {
 }
 
 function textMapValueToPlainText(value: unknown): string {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    // Some collab builds serialize deltas as JSON strings — parse those so
+    // raw `[{"insert":...}]` payloads don't leak into rendered documents.
+    const trimmed = value.trim();
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        return textMapValueToPlainText(JSON.parse(trimmed));
+      } catch {
+        // Not JSON — fall through and return verbatim.
+      }
+    }
+    return value;
+  }
   if (Array.isArray(value)) {
     return value
       .map((part) => {
