@@ -31,7 +31,9 @@ vi.mock("@/lib/analytics-client", async (importOriginal) => {
 });
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) => (
-    <a href={href} {...rest}>{children}</a>
+    <a href={href} {...rest}>
+      {children}
+    </a>
   ),
 }));
 
@@ -144,19 +146,16 @@ describe("admin analytics social", () => {
       fetchWithAuthMock.mockClear();
       await act(async () => fireEvent.click(dayBtn));
       await waitFor(() =>
-        expect(
-          fetchWithAuthMock.mock.calls.some(([u]) => String(u).includes("days=7"))
-        ).toBe(true)
+        expect(fetchWithAuthMock.mock.calls.some(([u]) => String(u).includes("days=7"))).toBe(true)
       );
     }
   });
 
-  it("shows the Postiz-not-configured error", async () => {
+  it("shows the SocialAuto-not-configured error", async () => {
     fetchWithAuthMock.mockResolvedValue(new Response("x", { status: 503 }));
     const { container } = render(<SocialPage />);
-    await waitFor(() => expect(container.textContent).toContain("Postiz not configured"));
+    await waitFor(() => expect(container.textContent).toContain("SocialAuto not configured"));
   });
-
 
   it("surfaces an engagement API error", async () => {
     fetchWithAuthMock.mockImplementation(async (url: string) => {
@@ -164,9 +163,7 @@ describe("admin analytics social", () => {
       return new Response("x", { status: 500 });
     });
     const { container } = render(<SocialPage />);
-    await waitFor(() =>
-      expect(container.textContent).toContain("Engagement API error: 500")
-    );
+    await waitFor(() => expect(container.textContent).toContain("Engagement API error: 500"));
   });
 
   it("keeps engagement data when attribution fails with a non-503", async () => {
@@ -198,9 +195,7 @@ describe("admin analytics social", () => {
     const select = container.querySelector("select")!;
     await act(async () => fireEvent.change(select, { target: { value: "7" } }));
     await waitFor(() =>
-      expect(
-        fetchWithAuthMock.mock.calls.some(([u]) => String(u).includes("days=7"))
-      ).toBe(true)
+      expect(fetchWithAuthMock.mock.calls.some(([u]) => String(u).includes("days=7"))).toBe(true)
     );
 
     fetchWithAuthMock.mockClear();
@@ -225,14 +220,10 @@ describe("admin analytics explore tails", () => {
     expect((textarea as HTMLTextAreaElement).value.length).toBeGreaterThan(0);
 
     const second = LAKE_PARQUET_CATALOG[1]?.id ?? LAKE_PARQUET_CATALOG[0].id;
-    await act(async () =>
-      fireEvent.change(select, { target: { value: second } })
-    );
+    await act(async () => fireEvent.change(select, { target: { value: second } }));
     expect((select as HTMLSelectElement).value).toBe(second);
 
-    await act(async () =>
-      fireEvent.change(textarea, { target: { value: "select 1" } })
-    );
+    await act(async () => fireEvent.change(textarea, { target: { value: "select 1" } }));
     expect((textarea as HTMLTextAreaElement).value).toBe("select 1");
 
     queryLakeParquetMock.mockResolvedValueOnce([]);

@@ -528,6 +528,51 @@ export async function getChannelAnalytics(
   ];
 }
 
+// ── Top posts / per-post metrics → PostizPostPerformance ────────────────────
+
+export interface SaTopPost {
+  post_id: string;
+  content_text: string | null;
+  platform: string;
+  impressions: number;
+  engagement: number;
+  engagement_rate: number;
+  published_at: string | null;
+  external_url: string | null;
+}
+
+export interface SaPostMetrics {
+  post_id: string;
+  platform: string;
+  impressions: number;
+  clicks: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  engagement_rate: number;
+}
+
+/** Top posts by engagement across the team — `/analytics/top-posts`. */
+export async function getTopPosts(days: number, limit = 10): Promise<SaTopPost[]> {
+  return callThrowing<SaTopPost[]>(
+    `/analytics/top-posts?days=${Math.max(1, Math.min(days, 365))}&limit=${Math.max(1, Math.min(limit, 50))}`
+  );
+}
+
+/** Per-post metric breakdown — `/analytics/posts/{id}/metrics` returns one
+ *  row per channel target. Returns [] for snapshot-only posts that have no
+ *  SocialAuto post row (404). */
+export async function getPostMetrics(postId: string): Promise<SaPostMetrics[]> {
+  try {
+    return await callThrowing<SaPostMetrics[]>(
+      `/analytics/posts/${encodeURIComponent(postId)}/metrics`
+    );
+  } catch (err) {
+    if (err instanceof SocialAutoApiError && err.status === 404) return [];
+    throw err;
+  }
+}
+
 /** LinkedIn ads control fallback — SocialAuto toggles the ad set through the
  *  Campaign Manager browser sidecar. Used when the site's LinkedIn token
  *  lacks rw_ads. Admin-JWT authed; returns a queued ack (the toggle itself
