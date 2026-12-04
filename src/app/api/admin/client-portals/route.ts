@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import {
   computePortalExpiry,
   filterPortalsByWorkspace,
+  isPortalExpired,
+  partitionPortalsByExpiry,
   newDeliverable,
   newPaymentLink,
   readPortals,
@@ -67,7 +69,11 @@ export async function GET(request: NextRequest) {
     // Computed, non-persisted health score per portal (Phase 4). readPortals
     // normalizes record shape, so scoring can't throw on legacy data — the
     // try/catch is defense-in-depth, matching the sibling admin routes.
-    const withHealth = portals.map((p) => ({ ...p, health: scoreClientHealth(p) }));
+    const withHealth = portals.map((p) => ({
+      ...p,
+      health: scoreClientHealth(p),
+      expired: isPortalExpired(p),
+    }));
     return NextResponse.json({ portals: withHealth, workspaceId });
   } catch (err) {
     console.error("[client-portals] GET failed:", err);
@@ -420,11 +426,30 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const { token } = (await request.json()) as { token?: string };
-  if (!token) return NextResponse.json({ error: "token is required" }, { status: 400 });
-
+  const body = (await request.json()) as { token?: string; pruneExpired?: boolean };
   const portals = await readPortals();
-  const updated = portals.filter((p) => p.token !== token);
+
+  // Bulk housekeeping: drop every portal whose token TTL has lapsed. Dead
+  // tokens are already refused by findPortalByToken, so this only removes
+  // inert rows — live portals are never touched. Scope matches GET: only
+  // the active workspace's portals are pruned (`?all=1` for the global
+  // sweep), so an admin can't drop rows belonging to another workspace.
+  if (body.pruneExpired === true) {
+    const showAll = new URL(request.url).searchParams.get("all") === "1";
+    const workspaceId = showAll ? null : await getActiveWorkspaceId(request);
+    const visible = filterPortalsByWorkspace(portals, workspaceId);
+    const { active: kept, expired } = partitionPortalsByExpiry(visible);
+    const inScope = new Set(visible);
+    const writeErr = await persistPortals([...portals.filter((p) => !inScope.has(p)), ...kept]);
+    if (writeErr) return writeErr;
+    return NextResponse.json({ ok: true, removed: expired.length });
+  }
+
+  if (!body.token) {
+    return NextResponse.json({ error: "token is required" }, { status: 400 });
+  }
+
+  const updated = portals.filter((p) => p.token !== body.token);
   const writeErr = await persistPortals(updated);
   if (writeErr) return writeErr;
 
