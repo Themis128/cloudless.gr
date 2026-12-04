@@ -18,12 +18,19 @@ export interface GscTopKeyword {
 }
 
 export interface GscWeeklyReport {
-  /** Synthetic stable key — week-end ISO date. */
+  /** Stable key — window start/end ISO dates (legacy rows may use week-end only). */
   id: string;
-  /** Title, e.g. "Week of 2026-06-08". */
+  /** Title, e.g. "Week ending 2026-06-08" or "Partial 5d ending ...". */
   week: string;
   /** End date of the 7-day window (ISO date). */
   date: string;
+  startDate?: string;
+  endDate?: string;
+  windowDays?: number;
+  coveredDays?: number;
+  partial?: boolean;
+  grain?: string;
+  dataState?: string;
   clicks: number;
   impressions: number;
   ctrPct: number;

@@ -6,8 +6,7 @@ import { getGscReports } from "@/lib/gsc-weekly-archive";
  * Persisted weekly GSC archive (R2 snapshot at lake/snapshots/gsc-weekly.json,
  * written by scripts/etl/materialize-datalake-snapshots.mjs). Admin GSC
  * surfaces are gold (`datalake-serve`); `gsc.ts` is ETL/cache only — this
- * route does not query GSC live. History is also gold (empty until ETL
- * lands country/device/page dimensions).
+ * route does not query GSC live.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);

@@ -35,6 +35,13 @@ interface GscWeeklyReportRow {
   id?: string;
   week?: string;
   date?: string;
+  startDate?: string;
+  endDate?: string;
+  windowDays?: number;
+  coveredDays?: number;
+  partial?: boolean;
+  grain?: string;
+  dataState?: string;
   clicks?: number;
   impressions?: number;
   /** Percent (e.g. 1.54 = 1.54%) */
@@ -44,8 +51,26 @@ interface GscWeeklyReportRow {
   [key: string]: unknown;
 }
 
+interface GscKeywordStatRow {
+  query?: string;
+  clicks?: number;
+  impressions?: number;
+  /** Percent */
+  ctr?: number;
+  position?: number;
+  [key: string]: unknown;
+}
+
 interface GscWeeklyGoldShape {
   generated_at?: string;
+  window?: {
+    days?: number;
+    startDate?: string;
+    endDate?: string;
+    dataState?: string;
+    grain?: string;
+    [key: string]: unknown;
+  };
   snapshot?: {
     clicks?: number;
     impressions?: number;
@@ -56,6 +81,7 @@ interface GscWeeklyGoldShape {
     [key: string]: unknown;
   };
   keywords?: unknown[];
+  keywordStats?: GscKeywordStatRow[];
   reports?: GscWeeklyReportRow[];
   [key: string]: unknown;
 }
@@ -133,6 +159,7 @@ export async function getSeoFromLake(days = 28): Promise<{
     organicKeywords: number;
     days: number;
   };
+  window: GscWeeklyGoldShape["window"] | null;
   keywords: Array<{
     query: string;
     clicks: number;
@@ -165,6 +192,7 @@ export async function getSeoFromLake(days = 28): Promise<{
   const hasWeeklySnap =
     wk != null && Number.isFinite(Number(wk.clicks)) && Number.isFinite(Number(wk.impressions));
 
+  const windowDays = Math.max(1, Math.floor(Number(weekly?.window?.days) || days));
   let snapshot: {
     clicks: number;
     impressions: number;
@@ -180,7 +208,7 @@ export async function getSeoFromLake(days = 28): Promise<{
       ctr: Number(wk.ctr) || 0,
       avgPosition: Number(wk.avgPosition) || 0,
       organicKeywords: Number(wk.organicKeywords ?? keywords.length) || 0,
-      days,
+      days: windowDays,
     };
   } else {
     const clicks = keywords.reduce((a, k) => a + k.clicks, 0);
@@ -193,16 +221,59 @@ export async function getSeoFromLake(days = 28): Promise<{
       ctr: impressions > 0 ? Math.round((10000 * clicks) / impressions) / 100 : 0,
       avgPosition: posImpressions > 0 ? Math.round((posWeighted / posImpressions) * 100) / 100 : 0,
       organicKeywords: keywords.length,
-      days,
+      days: windowDays,
     };
   }
 
   return {
     snapshot,
+    window: weekly?.window ?? null,
     keywords: keywords.slice(0, 50),
     fetchedAt: weekly?.generated_at ?? snap?.generated_at ?? new Date().toISOString(),
     source: DATALAKE_GOLD_SOURCE,
     error: section?.error,
+  };
+}
+
+/**
+ * Uncapped query-level GSC stats for intent/analysis surfaces.
+ * Prefers `keywordStats` in gsc-weekly gold; falls back to the capped
+ * top_keywords section for older snapshots.
+ */
+export async function getGscKeywordStatsFromLake(limit = 1000): Promise<{
+  keywords: Array<{
+    query: string;
+    clicks: number;
+    impressions: number;
+    /** Percent */
+    ctr: number;
+    position: number;
+  }>;
+  fetchedAt: string;
+  source: typeof DATALAKE_GOLD_SOURCE;
+  error?: string;
+}> {
+  const weekly = await getGscWeeklyGold();
+  if (Array.isArray(weekly?.keywordStats)) {
+    return {
+      keywords: weekly.keywordStats.slice(0, limit).map((r) => ({
+        query: String(r.query ?? ""),
+        clicks: Number(r.clicks) || 0,
+        impressions: Number(r.impressions) || 0,
+        ctr: Number(r.ctr) || 0,
+        position: Number(r.position ?? r.avg_position) || 0,
+      })),
+      fetchedAt: weekly.generated_at ?? new Date().toISOString(),
+      source: DATALAKE_GOLD_SOURCE,
+    };
+  }
+
+  const seo = await getSeoFromLake(28);
+  return {
+    keywords: seo.keywords.slice(0, limit),
+    fetchedAt: seo.fetchedAt,
+    source: DATALAKE_GOLD_SOURCE,
+    error: seo.error,
   };
 }
 
@@ -256,6 +327,7 @@ export async function getGscDimensionFromLake(
   dimension: string;
   rows: GoldSectionRows;
   snapshot: Awaited<ReturnType<typeof getSeoFromLake>>["snapshot"];
+  window: Awaited<ReturnType<typeof getSeoFromLake>>["window"];
   fetchedAt: string;
   source: typeof DATALAKE_GOLD_SOURCE;
   note: string;
@@ -292,6 +364,7 @@ export async function getGscDimensionFromLake(
     dimension,
     rows: mapped.rows,
     snapshot: seo.snapshot,
+    window: seo.window,
     fetchedAt: seo.fetchedAt,
     source: DATALAKE_GOLD_SOURCE,
     note: mapped.note,

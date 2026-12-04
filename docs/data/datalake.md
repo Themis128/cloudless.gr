@@ -111,7 +111,14 @@ R2 datalake-bucket
    ├── lake/transactions/          stripe-to-r2
    ├── lake/clients/               clients-to-r2
    ├── lake/portals/               portals-to-r2
-   ├── lake/gsc-keywords/          gsc-to-r2
+   ├── lake/gsc-keywords/          gsc-to-r2 (28d finalized window, query+page)
+   ├── lake/gsc-countries/         gsc-to-r2
+   ├── lake/gsc-devices/           gsc-to-r2
+   ├── lake/gsc-totals/            gsc-to-r2 (property totals, dimensions [])
+   ├── lake/gsc-daily/             gsc-to-r2 (date grain, ~196d history)
+   ├── lake/gsc-query-daily/       gsc-to-r2 (date+query)
+   ├── lake/gsc-country-daily/     gsc-to-r2 (date+country)
+   ├── lake/gsc-device-daily/      gsc-to-r2 (date+device)
    ├── lake/ga4-daily/             ga4-to-r2
    ├── lake/ga4-channels/          ga4-to-r2
    ├── lake/clarity-insights/      clarity-to-r2 (all 9 dims, 72h window)

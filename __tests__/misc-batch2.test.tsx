@@ -27,8 +27,9 @@ vi.mock("@/lib/appflowy-case-studies", () => ({
 }));
 vi.mock("@/lib/appflowy-docs", () => ({
   getDocs: vi.fn(async () => [
-    { slug: "d1", published: true },
+    { slug: "d1", published: true, lastModified: "2026-03-01" },
     { slug: "d2", published: false },
+    { slug: "d3", published: true },
   ]),
 }));
 vi.mock("@/lib/appflowy", () => ({ isAppFlowyConfigured: vi.fn(async () => true) }));
@@ -84,8 +85,15 @@ describe("sitemap", () => {
     expect(urls).toContain("https://cloudless.gr/en/store/prod-1");
     expect(urls).toContain("https://cloudless.gr/en/case-studies/cs-1");
     expect(urls).toContain("https://cloudless.gr/en/docs/d1");
+    expect(urls).toContain("https://cloudless.gr/en/docs/d3");
     expect(urls).not.toContain("https://cloudless.gr/en/docs/d2"); // unpublished
     expect(entries[0].alternates?.languages?.el).toContain("cloudless.gr/el");
+    // lastmod comes from AppFlowy when present and is omitted when absent —
+    // never a build-time timestamp.
+    const docD1 = entries.find((e) => e.url.endsWith("/docs/d1"));
+    const docD3 = entries.find((e) => e.url.endsWith("/docs/d3"));
+    expect(docD1?.lastModified).toEqual(new Date("2026-03-01"));
+    expect(docD3?.lastModified).toBeUndefined();
   });
 
   it("falls back to static case studies and no docs when unconfigured", async () => {

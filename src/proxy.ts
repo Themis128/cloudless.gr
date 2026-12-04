@@ -310,22 +310,43 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const isThinShell =
     /^\/(en|el|fr|de)?\/?(auth|dashboard|admin)(\/|$)/.test(pathname);
   // Direct origin hits (pi-origin.cloudless.gr via tunnel, NodePort,
-  // localhost dev) reach the app without the cloudless2 worker — which
-  // always rewrites Host to pi-origin and sets X-Forwarded-Host to the
-  // public hostname, so on proxied traffic the two always differ. Direct
-  // hits either lack X-Forwarded-Host or (when cloudflared adds it) have
-  // it equal to Host. Tagging them noindex stops the origin hostname from
-  // being indexed as duplicate content while the canonical site stays
-  // unaffected.
-  // Canonical hostnames are excluded first: if any hop ever mirrors Host
-  // into X-Forwarded-Host on production traffic, header equality must not
-  // tag canonical pages noindex.
+  // localhost dev) reach the app without the cloudless2 worker. The worker
+  // sets X-Cloudless-Edge-Proxy + X-Cloudless-Public-Host; X-Forwarded-Host
+  // remains as a compatibility signal because cloudflared can overwrite it.
+  // Direct hits lack the trusted edge marker and are tagged noindex so the
+  // origin hostname cannot index as duplicate content.
+  //
+  // The marker headers alone are spoofable by anyone who can reach the
+  // origin directly, so when EDGE_PROXY_SECRET is configured on both the
+  // worker and this app, the worker must also present it in
+  // X-Cloudless-Edge-Auth. Until the secret is set everywhere the legacy
+  // marker check remains so the two deploys can land in either order.
   const PUBLIC_ORIGIN_HOSTS = new Set(["cloudless.gr", "www.cloudless.gr"]);
   const requestHost = (request.headers.get("host") ?? "").toLowerCase();
+  const requestHostOnly = requestHost.split(":")[0];
   const xForwardedHost = request.headers.get("x-forwarded-host")?.toLowerCase() ?? null;
+  const firstForwardedHost = xForwardedHost?.split(",")[0].trim() ?? null;
+  const edgeProxy = request.headers.get("x-cloudless-edge-proxy")?.toLowerCase() ?? null;
+  const edgePublicHost =
+    request.headers.get("x-cloudless-public-host")?.split(",")[0].trim().toLowerCase() ?? null;
+  const edgeHostOnly = edgePublicHost?.split(":")[0] ?? null;
+  const edgeSecret = process.env.EDGE_PROXY_SECRET;
+  const edgeAuthenticated = edgeSecret
+    ? request.headers.get("x-cloudless-edge-auth") === edgeSecret
+    : true;
+  const isEdgeProxy =
+    edgeProxy === "pi-tunnel-proxy" &&
+    edgeAuthenticated &&
+    edgeHostOnly != null &&
+    PUBLIC_ORIGIN_HOSTS.has(edgeHostOnly);
+  const isWorkerProxied =
+    edgeAuthenticated &&
+    (isEdgeProxy ||
+      (firstForwardedHost != null &&
+        PUBLIC_ORIGIN_HOSTS.has(firstForwardedHost.split(":")[0]) &&
+        firstForwardedHost !== requestHost));
   const isDirectOrigin =
-    !PUBLIC_ORIGIN_HOSTS.has(requestHost.split(":")[0]) &&
-    (!xForwardedHost || xForwardedHost.split(",")[0].trim() === requestHost);
+    !PUBLIC_ORIGIN_HOSTS.has(requestHostOnly) && !isWorkerProxied;
   const noindexRes = async (res: Promise<NextResponse>): Promise<NextResponse> => {
     const r = await res;
     if (isThinShell || isDirectOrigin) r.headers.set("X-Robots-Tag", "noindex, nofollow");

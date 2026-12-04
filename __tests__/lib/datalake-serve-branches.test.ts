@@ -23,6 +23,7 @@ vi.mock("@/lib/r2-client", () => ({ getDataLakeBucketFromEnv: mockGetBucket }));
 
 import {
   getGscDimensionFromLake,
+  getGscKeywordStatsFromLake,
   getKpiFromLake,
   getRoiFromLake,
   getSeoFromLake,
@@ -118,6 +119,48 @@ describe("getSeoFromLake", () => {
       organicKeywords: 2,
     });
     expect(seo.fetchedAt).toBe("snap-1");
+  });
+});
+
+describe("getGscKeywordStatsFromLake", () => {
+  const GSC_WEEKLY_KEY = "lake/snapshots/gsc-weekly.json";
+  const bucketWith = (body: unknown) =>
+    mockGetBucket.mockReturnValue({
+      get: vi.fn(async (key: string) =>
+        key === GSC_WEEKLY_KEY ? { text: async () => JSON.stringify(body) } : null
+      ),
+    });
+
+  it("prefers keywordStats from gsc-weekly gold and maps fields", async () => {
+    bucketWith({
+      generated_at: "2026-12-01T00:00:00Z",
+      keywordStats: [
+        { query: "cloud", clicks: 3, impressions: 90, ctr: 3.33, position: 7 },
+        { query: "second", clicks: 1, impressions: 4, ctr: 25, avg_position: 12 },
+      ],
+    });
+    const r = await getGscKeywordStatsFromLake(1);
+    expect(r).toMatchObject({
+      source: "datalake-gold",
+      fetchedAt: "2026-12-01T00:00:00Z",
+    });
+    expect(r.keywords).toEqual([
+      { query: "cloud", clicks: 3, impressions: 90, ctr: 3.33, position: 7 },
+    ]);
+  });
+
+  it("falls back to the capped top_keywords section when keywordStats is absent", async () => {
+    mockGetBucket.mockReturnValue(null);
+    dash(
+      section("top_keywords", [
+        { query: "a", clicks: 2, impressions: 10, ctr: 0.2, position: 4 },
+      ])
+    );
+    const r = await getGscKeywordStatsFromLake();
+    expect(r.source).toBe("datalake-gold");
+    expect(r.keywords).toEqual([
+      { query: "a", clicks: 2, impressions: 10, ctr: 20, position: 4 },
+    ]);
   });
 });
 

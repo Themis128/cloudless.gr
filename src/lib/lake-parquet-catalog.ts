@@ -4,6 +4,23 @@ export const LAKE_PARQUET_CATALOG = [
   { id: "gsc", label: "GSC keywords", path: "lake/gsc-keywords/keywords.parquet" },
   { id: "gsc-countries", label: "GSC countries", path: "lake/gsc-countries/countries.parquet" },
   { id: "gsc-devices", label: "GSC devices", path: "lake/gsc-devices/devices.parquet" },
+  { id: "gsc-totals", label: "GSC totals", path: "lake/gsc-totals/totals.parquet" },
+  { id: "gsc-daily", label: "GSC daily", path: "lake/gsc-daily/daily.parquet" },
+  {
+    id: "gsc-query-daily",
+    label: "GSC query daily",
+    path: "lake/gsc-query-daily/query-daily.parquet",
+  },
+  {
+    id: "gsc-country-daily",
+    label: "GSC country daily",
+    path: "lake/gsc-country-daily/country-daily.parquet",
+  },
+  {
+    id: "gsc-device-daily",
+    label: "GSC device daily",
+    path: "lake/gsc-device-daily/device-daily.parquet",
+  },
   { id: "ga4-daily", label: "GA4 daily", path: "lake/ga4-daily/daily.parquet" },
   {
     id: "ga4-channels",

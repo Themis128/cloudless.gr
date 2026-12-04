@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     const payload = await getSeoFromLake(days);
     return NextResponse.json({
       snapshot: payload.snapshot,
+      window: payload.window,
       keywords: payload.keywords,
       fetchedAt: payload.fetchedAt,
       source: payload.source,

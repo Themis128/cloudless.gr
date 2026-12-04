@@ -142,7 +142,8 @@ describe("admin SEO deep-dive page", () => {
     routes[INTENT] = {
       intent: {
         brand: [{ query: "cloudless", clicks: 9 }],
-        product: [],
+        transactional: [],
+        commercial: [],
         informational: [
           { query: "i1", clicks: 1 },
           { query: "i2", clicks: 1 },
@@ -152,6 +153,7 @@ describe("admin SEO deep-dive page", () => {
           { query: "i6", clicks: 1 },
         ],
         navigational: [],
+        unclassified: [],
       },
     };
     routes[ARCHIVE] = {
@@ -202,7 +204,7 @@ describe("admin SEO deep-dive page", () => {
     expect(c.textContent).toContain("cloudless(9)");
     expect(c.textContent).toContain("i5");
     expect(c.textContent).not.toContain("i6");
-    expect(screen.getAllByText("No keywords.")).toHaveLength(2);
+    expect(screen.getAllByText("No keywords.")).toHaveLength(4);
 
     expect(tableRows("TOP KEYWORDS")).toEqual([
       ["cloud audit", "10", "100", "10.00%", "3.0"],

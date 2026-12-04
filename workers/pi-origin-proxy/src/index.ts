@@ -11,6 +11,9 @@
 interface Env {
   PI_ORIGIN_HOST: string;
   PI_TIMEOUT_MS?: string;
+  /** Shared secret sent as X-Cloudless-Edge-Auth so the origin can tell
+   *  real edge-proxied traffic from direct hits spoofing the marker headers. */
+  EDGE_PROXY_SECRET?: string;
   ANALYTICS?: AnalyticsEngineDataset;
   AI?: Ai;
 }
@@ -42,6 +45,31 @@ export const RESPONSE_HOP_BY_HOP = new Set([
 ]);
 
 export const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export const EDGE_PROXY_HEADER = "X-Cloudless-Edge-Proxy";
+export const EDGE_PUBLIC_HOST_HEADER = "X-Cloudless-Public-Host";
+export const EDGE_AUTH_HEADER = "X-Cloudless-Edge-Auth";
+export const EDGE_PROXY_VALUE = "pi-tunnel-proxy";
+const CANONICAL_HOST = "cloudless.gr";
+const WWW_HOST = "www.cloudless.gr";
+const THIN_SHELL_PATH_RE = /^\/(en|el|fr|de)?\/?(auth|dashboard|admin)(\/|$)/;
+
+export function canonicalHostRedirectUrl(url: URL): string | null {
+  if (url.hostname.toLowerCase() !== WWW_HOST) return null;
+  const out = new URL(url.toString());
+  out.hostname = CANONICAL_HOST;
+  return out.toString();
+}
+
+export function shouldStripPublicNoindex(pathname: string, value: string | null): boolean {
+  if (!value) return false;
+  if (pathname.startsWith("/api/") || THIN_SHELL_PATH_RE.test(pathname)) return false;
+  const tokens = value
+    .split(",")
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  return tokens.length === 2 && tokens.includes("noindex") && tokens.includes("nofollow");
+}
 
 /**
  * Whether the client asked for `text/markdown` via Accept negotiation
@@ -131,6 +159,7 @@ export function buildForwardHeaders(
   url: URL,
   host: string,
   preserveUpgrade: boolean,
+  edgeAuth?: string | null,
 ): Headers {
   const headers = new Headers();
   for (const [k, v] of request.headers) {
@@ -147,6 +176,12 @@ export function buildForwardHeaders(
   headers.set("Host", host);
   headers.set("X-Forwarded-Host", url.host);
   headers.set("X-Forwarded-Proto", url.protocol.replace(":", ""));
+  headers.set(EDGE_PROXY_HEADER, EDGE_PROXY_VALUE);
+  headers.set(EDGE_PUBLIC_HOST_HEADER, url.host);
+  // Authenticate edge provenance for the origin's direct-hit detection.
+  // Always overwrite (or strip) any client-supplied value.
+  if (edgeAuth) headers.set(EDGE_AUTH_HEADER, edgeAuth);
+  else headers.delete(EDGE_AUTH_HEADER);
 
   const clientIp = request.headers.get("cf-connecting-ip");
   if (clientIp) {
@@ -220,6 +255,13 @@ export function buildResponseHeaders(upstream: Response, url: URL, host: string)
   for (const [k, v] of upstream.headers) {
     if (!RESPONSE_HOP_BY_HOP.has(k.toLowerCase())) out.set(k, v);
   }
+
+  // Public edge traffic must never inherit the origin's direct-host
+  // noindex header. cloudflared can rewrite X-Forwarded-Host, so the app also
+  // receives the cloudless2 marker below; this response-side guard covers
+  // older app builds during rollout.
+  const robotsTag = out.get("X-Robots-Tag");
+  if (shouldStripPublicNoindex(url.pathname, robotsTag)) out.delete("X-Robots-Tag");
 
   // Rewrite Location headers on 3xx that point at the raw origin so the
   // browser stays on the proxy hostname instead of landing on pi-origin.
@@ -307,8 +349,19 @@ export default {
     const target = new URL(url.pathname + url.search, `https://${host}`);
     const targetStr = target.toString();
 
+    const canonicalRedirect = canonicalHostRedirectUrl(url);
+    if (canonicalRedirect) {
+      return new Response(null, {
+        status: 308,
+        headers: {
+          Location: canonicalRedirect,
+          "x-served-by": "pi-tunnel-proxy",
+        },
+      });
+    }
+
     if (isWebSocketUpgrade(request)) {
-      const wsHeaders = buildForwardHeaders(request, url, host, true);
+      const wsHeaders = buildForwardHeaders(request, url, host, true, env.EDGE_PROXY_SECRET);
       try {
         return await proxyWebSocket(targetStr, request, wsHeaders);
       } catch (err) {
@@ -338,7 +391,7 @@ export default {
       }
     }
 
-    const headers = buildForwardHeaders(request, url, host, false);
+    const headers = buildForwardHeaders(request, url, host, false, env.EDGE_PROXY_SECRET);
 
     const timeoutMs = Number.parseInt(env.PI_TIMEOUT_MS || "30000", 10);
     const deadline = Date.now() + (Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30000);

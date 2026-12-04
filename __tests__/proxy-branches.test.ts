@@ -167,3 +167,34 @@ describe("proxy — development build", () => {
     expect(r.headers.get("Content-Security-Policy")).toContain("upgrade-insecure-requests");
   });
 });
+
+describe("proxy — AI bot fetch telemetry", () => {
+  it("emits a structured ai_bot_fetch log line for known AI crawlers", async () => {
+    const proxy = await loadProxy();
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await proxy(
+        req("/en/blog/post", {
+          headers: { "user-agent": "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)" },
+        })
+      );
+      const line = spy.mock.calls.find((c) => String(c[0]).includes("ai_bot_fetch"));
+      expect(line).toBeDefined();
+      const payload = JSON.parse(String(line?.[0]));
+      expect(payload).toMatchObject({ event: "ai_bot_fetch", bot: "GPTBot", path: "/en/blog/post" });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("stays silent for regular browsers", async () => {
+    const proxy = await loadProxy();
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await proxy(req("/en/blog/post", { headers: { "user-agent": "Mozilla/5.0 Chrome/120" } }));
+      expect(spy.mock.calls.some((c) => String(c[0]).includes("ai_bot_fetch"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

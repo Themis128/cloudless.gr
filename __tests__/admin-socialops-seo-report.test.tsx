@@ -162,9 +162,11 @@ const seoRoute = async (url: string) => {
     return okJson({
       intent: {
         brand: [{ query: "cloudless", clicks: 5, impressions: 50, ctr: 10, position: 1 }],
-        product: [],
+        transactional: [],
+        commercial: [],
         informational: [],
         navigational: [],
+        unclassified: [],
       },
     });
   if (u.includes("gsc-archive"))
