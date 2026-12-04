@@ -16,7 +16,7 @@ const INSIGHTS_PREFIX = "lake/snapshots/insights";
 const CONTENT_TYPE_JSON = "application/json";
 
 const DOMAINS = [
-  { domain: "seo", sections: ["top_keywords", "freshness"] },
+  { domain: "seo", sections: ["top_keywords", "gsc_query_pages", "gsc_countries", "gsc_devices", "freshness"] },
   { domain: "revenue", sections: ["stripe_revenue", "stripe_revenue_daily", "acquisition_funnel", "attribution"] },
   { domain: "crm_funnel", sections: ["espocrm_funnel", "espocrm_email", "social_leads"] },
   { domain: "ads", sections: ["linkedin_ads", "linkedin_ads_daily", "linkedin_ads_audience", "ads_funnel"] },
@@ -54,6 +54,30 @@ const DOMAINS = [
 ];
 
 const WORKERS_MODEL = process.env.WORKERS_AI_CHAT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast";
+
+const DOMAIN_HINTS = {
+	seo: "This domain is ORGANIC Google Search Console data (search queries, clicks, impressions, CTR, average position) — it is NOT paid advertising. Recommend SEO/content actions only (title and meta optimization, content targeting, CTR improvement, position gains); never mention ad spend, ad sets, bids, budgets, or ad creative.",
+	ads: "This domain is paid LinkedIn advertising — ad-set/creative/budget advice is appropriate here.",
+};
+
+// Paid-ad terminology that must never leak into organic-domain advice.
+// Prompt hints are soft; this is the hard filter.
+const PAID_AD_ADVICE_RE =
+	/\b(ad[ -]?sets?|ad[ -]?creative|ad[ -]?spend|paid[ -]?(ads?|search|campaigns?)|cost per click|cpc|roas|bids?|bidding|(ad|campaign)[ -]?budgets?|google ads|meta ads|linkedin ads)\b/i;
+
+/**
+ * Deterministic post-generation guard for organic domains: drop bullets that
+ * drift into paid-ad territory and replace a contaminated summary outright.
+ */
+function sanitizeInsightForDomain(domain, summary, bullets) {
+	if (domain !== "seo") return { summary, bullets };
+	return {
+		summary: PAID_AD_ADVICE_RE.test(summary)
+			? "Organic search performance from lake gold — see the cited metrics for the numbers."
+			: summary,
+		bullets: (bullets ?? []).filter((b) => !PAID_AD_ADVICE_RE.test(b)),
+	};
+}
 
 async function loadGold() {
   try {
@@ -297,7 +321,7 @@ function parseInsightJson(text) {
 
 function buildPrompt(domain, packs, metrics) {
   return `Domain: ${domain}
-Produce JSON with keys:
+${DOMAIN_HINTS[domain] ? `Domain context: ${DOMAIN_HINTS[domain]}\n` : ""}Produce JSON with keys:
   "summary" (string, 1-3 sentences),
   "bullets" (array of 3-7 actionable insight strings),
   "confidence" ("high"|"medium"|"low")
@@ -369,6 +393,13 @@ async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
       const result = await caller(prompt);
       if (!result) continue;
       const parsed = parseInsightJson(result.text);
+      const cleaned = sanitizeInsightForDomain(
+        domain,
+        String(parsed.summary ?? "").slice(0, 2000) || "No summary produced.",
+        Array.isArray(parsed.bullets)
+          ? parsed.bullets.map((b) => String(b).slice(0, 500)).slice(0, 10)
+          : []
+      );
       return {
         domain,
         generated_at: new Date().toISOString(),
@@ -378,10 +409,8 @@ async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
           gold_generated_at: goldGeneratedAt ?? null,
           sections: packs.map((p) => p.section),
         },
-        summary: String(parsed.summary ?? "").slice(0, 2000) || "No summary produced.",
-        bullets: Array.isArray(parsed.bullets)
-          ? parsed.bullets.map((b) => String(b).slice(0, 500)).slice(0, 10)
-          : [],
+        summary: cleaned.summary,
+        bullets: cleaned.bullets,
         metrics_cited: metrics.slice(0, 30),
         confidence: ["high", "medium", "low"].includes(parsed.confidence)
           ? parsed.confidence
@@ -437,7 +466,7 @@ async function main() {
 }
 
 // Export for tests — importing this module must not run main().
-export { sectionPack, extractMetrics, buildPrompt, parseInsightJson, DOMAINS };
+export { sectionPack, extractMetrics, buildPrompt, parseInsightJson, sanitizeInsightForDomain, DOMAINS };
 
 const isDirectRun =
   typeof process.argv[1] === "string" &&

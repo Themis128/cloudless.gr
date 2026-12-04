@@ -13,6 +13,7 @@ import {
   sectionPack,
   buildPrompt,
   parseInsightJson,
+  sanitizeInsightForDomain,
   DOMAINS,
   // @ts-expect-error - untyped .mjs module
 } from "../scripts/etl/materialize-datalake-insights.mjs";
@@ -167,6 +168,13 @@ describe("DOMAINS", () => {
     const crm = DOMAINS.find((d: { domain: string }) => d.domain === "crm_funnel");
     expect(crm.sections).toContain("social_leads");
   });
+
+  it("seo feeds query/country/device context, not just top_keywords", () => {
+    const seo = DOMAINS.find((d: { domain: string }) => d.domain === "seo");
+    for (const s of ["top_keywords", "gsc_query_pages", "gsc_countries", "gsc_devices"]) {
+      expect(seo.sections).toContain(s);
+    }
+  });
 });
 
 describe("buildPrompt", () => {
@@ -176,6 +184,37 @@ describe("buildPrompt", () => {
     expect(prompt).toMatch(/status "active"/i);
     expect(prompt).toMatch(/total_\*/i);
     expect(prompt).toMatch(/never treat the first row as/i);
+  });
+
+  it("frames the seo domain as organic GSC so it cannot produce paid-ad advice", () => {
+    const prompt = buildPrompt("seo", [], []);
+    expect(prompt).toMatch(/ORGANIC Google Search Console/i);
+    expect(prompt).toMatch(/never mention ad spend/i);
+  });
+});
+
+describe("sanitizeInsightForDomain", () => {
+  it("strips paid-ad bullets and replaces a contaminated summary for seo", () => {
+    const out = sanitizeInsightForDomain("seo", "Increase the ad set budget to win position.", [
+      "Optimize titles/meta for high-impression queries.",
+      "Update the ad creative to improve ad relevance.",
+      "Add more keywords to the ad set to reduce costs.",
+    ]);
+    expect(out.summary).not.toMatch(/ad set|budget/i);
+    expect(out.bullets).toEqual(["Optimize titles/meta for high-impression queries."]);
+  });
+
+  it("keeps legit organic phrases like 'crawl budget'", () => {
+    const bullets = ["Improve internal linking so the crawl budget reaches deep pages."];
+    const out = sanitizeInsightForDomain("seo", "Summary.", bullets);
+    expect(out.bullets).toEqual(bullets);
+  });
+
+  it("leaves other domains untouched", () => {
+    const bullets = ["Raise the ad set budget on winners."];
+    const out = sanitizeInsightForDomain("ads", "Paid spend summary.", bullets);
+    expect(out.summary).toBe("Paid spend summary.");
+    expect(out.bullets).toEqual(bullets);
   });
 });
 
