@@ -1,11 +1,21 @@
 import { describe, it, expect, vi } from "vitest";
 
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as links-page tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 vi.mock("@/lib/appflowy", () => ({
   isAppFlowyConfigured: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock("@/lib/appflowy-blog", () => ({
   getPosts: vi.fn().mockResolvedValue([]),
+  getPostsOrThrow: vi.fn().mockResolvedValue([]),
   getPostBySlug: vi.fn().mockResolvedValue(null),
 }));
 

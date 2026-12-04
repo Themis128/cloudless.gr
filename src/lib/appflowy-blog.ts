@@ -9,6 +9,7 @@
  *   [Review] <title> - queued for newsletter publishing
  */
 
+import { unstable_cache } from "next/cache";
 import {
   listAllWorkspaces,
   listAllViewsDeep,
@@ -108,32 +109,71 @@ function parseMarkdownTags(markdown: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
-export async function getPosts(): Promise<AppFlowyPost[]> {
+async function getPostsUncached(): Promise<AppFlowyPost[]> {
   if (!(await isAppFlowyConfigured())) return [];
 
   const workspaceId = await getPrimaryWorkspaceId();
-  if (!workspaceId) return [];
+  if (!workspaceId) {
+    // Configured but no workspace resolved — almost always a transient
+    // AppFlowy outage. Throw so unstable_cache does not pin an empty blog
+    // for the whole revalidate window; the exported wrappers still degrade
+    // to [] for this one request.
+    throw new Error("appflowy workspace lookup returned no workspace");
+  }
 
+  const views = await listAllViewsDeep(workspaceId);
+  const blogViews = views.filter((v) => isBlogPage(v.name));
+
+  const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
+  if (blogViews.length > 0 && blogViews.every((v) => docs.get(v.view_id) == null)) {
+    // Every document fetch failed while the view listing succeeded — a
+    // partial AppFlowy outage. fetchViewMarkdownMap swallows per-doc errors
+    // to null, so without this check the posts would resolve with empty
+    // bodies and unstable_cache would pin them for the revalidate window.
+    // Docs fetch in parallel, so a systemic failure hits all of them; a
+    // single broken document among healthy ones still degrades gracefully.
+    throw new Error("appflowy document fetches failed for all blog views");
+  }
+  const posts: AppFlowyPost[] = await Promise.all(
+    blogViews.map(async (view) => {
+      const markdown = docs.get(view.view_id);
+      return {
+        ...mapViewToPost(view),
+        tags: parseMarkdownTags(markdown),
+        html: markdown == null ? "" : await markdownToHtml(markdown),
+      };
+    })
+  );
+
+  return posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+// Cached at the Data Cache layer: every call otherwise re-fetches the full
+// document of EVERY [Blog]/[Review] page-view (N+1 AppFlowy API calls) plus
+// markdown→HTML conversion — the multi-second tail latency on /{locale} ISR
+// regens. Thrown errors are not cached, so a transient AppFlowy outage cannot
+// pin an empty blog for the revalidate window (same pattern as testimonials).
+const getPostsCached = unstable_cache(getPostsUncached, ["appflowy-blog-posts"], {
+  revalidate: 300,
+  tags: ["appflowy-blog-posts"],
+});
+
+export async function getPosts(): Promise<AppFlowyPost[]> {
   try {
-    const views = await listAllViewsDeep(workspaceId);
-    const blogViews = views.filter((v) => isBlogPage(v.name));
-
-    const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
-    const posts: AppFlowyPost[] = await Promise.all(
-      blogViews.map(async (view) => {
-        const markdown = docs.get(view.view_id);
-        return {
-          ...mapViewToPost(view),
-          tags: parseMarkdownTags(markdown),
-          html: markdown == null ? "" : await markdownToHtml(markdown),
-        };
-      })
-    );
-
-    return posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return await getPostsCached();
   } catch {
     return [];
   }
+}
+
+/**
+ * Strict variant for callers that must distinguish "no blog posts exist"
+ * from "AppFlowy is unreachable right now" — e.g. the cached merged listing
+ * in blog-source, which must let transient failures propagate so nothing
+ * degraded is written to the Data Cache.
+ */
+export async function getPostsOrThrow(): Promise<AppFlowyPost[]> {
+  return getPostsCached();
 }
 
 export async function getPostBySlug(slug: string): Promise<AppFlowyPost | null> {

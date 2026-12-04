@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { slackContactNotify } from "@/lib/slack-notify";
 import { sendEmail } from "@/lib/email";
 import { getConfig } from "@/lib/ssm-config";
@@ -82,6 +82,8 @@ async function handlePageUpdated(payload: WebhookPayload) {
       if (slug) revalidatePath(`/blog/${slug}`);
       revalidatePath("/api/blog/posts");
       if (slug) revalidatePath(`/api/blog/${slug}`);
+      revalidateTag("blog-posts", "max");
+      revalidateTag("appflowy-blog-posts", "max");
       if (data?.status === "Published" && page_id) {
         const { scheduleBlogShare } = await import("@/lib/postiz-blog");
         const baseUrl = process.env.SITE_URL ?? "https://cloudless.gr";
@@ -126,6 +128,7 @@ async function handlePageUpdated(payload: WebhookPayload) {
     case "testimonials":
       invalidateCache("testimonials");
       revalidatePath("/api/testimonials");
+      revalidateTag("appflowy-testimonials", "max");
       break;
     case "case-studies":
       invalidateCache("case-studies");
@@ -158,6 +161,8 @@ async function handlePageCreated(payload: WebhookPayload) {
       revalidatePath("/blog");
       revalidatePath("/api/blog/posts");
       revalidatePath(SITEMAP_PATH);
+      revalidateTag("blog-posts", "max");
+      revalidateTag("appflowy-blog-posts", "max");
       break;
     case "docs":
       invalidateCache("docs");
@@ -168,6 +173,7 @@ async function handlePageCreated(payload: WebhookPayload) {
     case "testimonials":
       invalidateCache("testimonials");
       revalidatePath("/api/testimonials");
+      revalidateTag("appflowy-testimonials", "max");
       break;
     case "case-studies":
       invalidateCache("case-studies");

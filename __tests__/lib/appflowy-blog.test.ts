@@ -4,6 +4,15 @@ const mockListAllWorkspaces = vi.fn().mockResolvedValue([]);
 const mockListAllViewsDeep = vi.fn().mockResolvedValue([]);
 const mockGetDoc = vi.fn().mockResolvedValue(null);
 const mockExtract = vi.fn().mockResolvedValue("");
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as links-page tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 vi.mock("@/lib/appflowy", () => ({
   fetchViewMarkdownMap: async (_ws: string, views: { view_id: string }[]) =>
     new Map(

@@ -10,6 +10,15 @@ const m = vi.hoisted(() => ({
   fetchViewMarkdownMap: vi.fn(),
 }));
 
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as links-page tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 vi.mock("@/lib/appflowy", () => ({
   isAppFlowyConfigured: m.isAppFlowyConfigured,
   listAllWorkspaces: m.listAllWorkspaces,
@@ -74,20 +83,38 @@ describe("appflowy-blog", () => {
     expect(await blog.getPosts()).toEqual([]);
   });
 
-  it("maps [Blog]/[Review] pages, sorts by edited desc, tolerates doc failures", async () => {
+  it("maps [Blog]/[Review] pages, sorts by edited desc, tolerates partial doc failures", async () => {
     configured([
       view("[Blog] First Post!", "v1", "2026-01-01"),
       view("[Review] Second Post", "v2", "2026-02-01"),
       view("Not a post", "v3"),
     ]);
-    m.extractDocText.mockRejectedValue(new Error("doc fail"));
+    // v1's document fetch fails; v2 is healthy. A single broken doc must not
+    // break the blog — the healthy post keeps its content, the broken one
+    // degrades to an empty body.
+    m.getDocument.mockImplementation(async (_ws: string, id: string) => {
+      if (id === "v1") throw new Error("doc fail");
+      return { data: {} };
+    });
+    m.extractDocText.mockImplementation(async (doc: { data?: object } | null) =>
+      doc == null ? "" : "# content"
+    );
     const posts = await blog.getPosts();
     expect(posts).toHaveLength(2);
     expect(posts[0].slug).toBe("second-post");
     expect(posts[0].published).toBe(false);
     expect(posts[1].slug).toBe("first-post");
     expect(posts[1].published).toBe(true);
-    expect(posts[0].html).toBe("");
+    expect(posts[1].html).toBe("");
+  });
+
+  it("treats ALL document fetches failing as an outage — degrades to []", async () => {
+    configured([view("[Blog] First Post!", "v1"), view("[Blog] Second Post", "v2")]);
+    // Views list fine but every document fetch fails: partial AppFlowy outage.
+    // Returning empty-body posts here would let unstable_cache pin them for
+    // the whole revalidate window — the uncached path throws instead.
+    m.extractDocText.mockRejectedValue(new Error("doc fail"));
+    expect(await blog.getPosts()).toEqual([]);
   });
 
   it("returns [] when the view listing throws", async () => {
