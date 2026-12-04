@@ -286,9 +286,7 @@ describe("documents + collab extraction", () => {
     mockFetch
       .mockResolvedValueOnce(tokenOk())
       .mockResolvedValueOnce(jsonRes("missing", 404))
-      .mockResolvedValueOnce(
-        jsonRes({ data: { data: { encoded_collab: Array.from(collab) } } })
-      );
+      .mockResolvedValueOnce(jsonRes({ data: { data: { encoded_collab: Array.from(collab) } } }));
 
     const doc = (await m.getDocument("w", "legacy", { preferCollabJson: true })) as {
       text: string;

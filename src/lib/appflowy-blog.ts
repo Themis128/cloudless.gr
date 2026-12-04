@@ -104,9 +104,7 @@ function normalizeMetadataKey(key: string): string {
 }
 
 function metadataKeyFromLine(line: string): string | null {
-  const match = /^(?:\*\*)?([A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(
-    line.trim()
-  );
+  const match = /^(?:\*\*)?([A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(line.trim());
   if (!match?.[1]) return null;
   const key = normalizeMetadataKey(match[1]);
   return BLOG_METADATA_KEYS.has(key) ? key : null;
@@ -119,9 +117,7 @@ function parseMarkdownFields(markdown: string | null | undefined): Record<string
   for (const line of markdown.split(/\r?\n/)) {
     const key = metadataKeyFromLine(line);
     if (!key) continue;
-    const match = /^(?:\*\*)?(?:[A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(
-      line.trim()
-    );
+    const match = /^(?:\*\*)?(?:[A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(line.trim());
     const value = (match?.[1] ?? "").trim();
     if (!(key in fields) || value) fields[key] = value;
   }
@@ -202,10 +198,7 @@ function estimateReadTime(contentMarkdown: string): string {
   return `${minutes} min read`;
 }
 
-function resolvePublishedState(
-  viewName: string,
-  fields: Record<string, string>
-): boolean {
+function resolvePublishedState(viewName: string, fields: Record<string, string>): boolean {
   const status = (fields.status ?? "").trim().toLowerCase();
   if (status) {
     if (/draft|review|archived|unpublished/.test(status)) return false;
@@ -232,8 +225,7 @@ function mapViewToPost(
   const contentMarkdown = stripCmsMetadata(markdown);
   const explicitReadTime = (fields.readtime ?? "").trim();
   const date =
-    firstValidDate(fields.date, fields.publishedat, view.last_edited_time) ||
-    view.last_edited_time;
+    firstValidDate(fields.date, fields.publishedat, view.last_edited_time) || view.last_edited_time;
 
   return {
     id: view.view_id,
