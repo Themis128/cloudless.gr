@@ -110,11 +110,28 @@ function metadataKeyFromLine(line: string): string | null {
   return BLOG_METADATA_KEYS.has(key) ? key : null;
 }
 
+const CMS_RULE_LINE = /^-{3,}\s*$/;
+const CMS_NOTE_LINE = /^_(?:Notion page ID|Created|Source):/i;
+
+/** CMS metadata lives in a leading block of `**Key**: value` lines, optionally
+ *  fenced by `---` rules and `_Notion…_` notes. Returns the index of the first
+ *  real body line — anything after it (including fenced code) is content. */
+function cmsBodyStart(lines: string[]): number {
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || CMS_RULE_LINE.test(trimmed) || CMS_NOTE_LINE.test(trimmed)) continue;
+    if (metadataKeyFromLine(trimmed)) continue;
+    return i;
+  }
+  return lines.length;
+}
+
 /** Parse CMS metadata lines in either `**Key**: value` or `Key: value` form. */
 function parseMarkdownFields(markdown: string | null | undefined): Record<string, string> {
   const fields: Record<string, string> = {};
   if (!markdown) return fields;
-  for (const line of markdown.split(/\r?\n/)) {
+  const lines = markdown.split(/\r?\n/);
+  for (const line of lines.slice(0, cmsBodyStart(lines))) {
     const key = metadataKeyFromLine(line);
     if (!key) continue;
     const match = /^(?:\*\*)?(?:[A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(line.trim());
@@ -155,14 +172,11 @@ function firstValidDate(...values: Array<string | undefined>): string {
 
 function stripCmsMetadata(markdown: string | null | undefined): string {
   if (!markdown) return "";
-  const kept: string[] = [];
-  for (const line of markdown.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (metadataKeyFromLine(trimmed)) continue;
-    if (/^_(?:Notion page ID|Created|Source):/i.test(trimmed)) continue;
-    kept.push(line);
-  }
-  return kept
+  const lines = markdown.split(/\r?\n/);
+  // Drop only the leading metadata block — body lines (incl. fenced code)
+  // that happen to look like `Key: value` must survive verbatim.
+  return lines
+    .slice(cmsBodyStart(lines))
     .join("\n")
     .replace(/^(?:\s*---\s*)+/, "")
     .trim();
@@ -200,13 +214,12 @@ function estimateReadTime(contentMarkdown: string): string {
 
 function resolvePublishedState(viewName: string, fields: Record<string, string>): boolean {
   const status = (fields.status ?? "").trim().toLowerCase();
-  if (status) {
-    if (/draft|review|archived|unpublished/.test(status)) return false;
-    if (/published|live/.test(status)) return true;
-  }
-  const checkbox = parseCheckbox(fields.published);
-  if (checkbox !== undefined) return checkbox;
-  if (validDateValue(fields.publishedat)) return true;
+  if (status && /draft|review|archived|unpublished/.test(status)) return false;
+  if (parseCheckbox(fields.published) === false) return false;
+  // The view-name prefix is the editorial state — the admin tool flips
+  // [Draft]/[Review]/[Archived]/[Blog] without touching the body. Body
+  // metadata may unpublish a [Blog] post but can never publish a
+  // non-[Blog] one (stale `Status: Published` lines must not leak drafts).
   return isPublished(viewName);
 }
 

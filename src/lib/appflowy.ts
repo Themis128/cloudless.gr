@@ -675,7 +675,11 @@ async function getDocumentFromCollabJson(workspaceId: string, viewId: string): P
   const document = collabJsonDocumentFromPayload(response);
   if (!document) throw new Error("appflowy collab json response missing document");
   const text = renderCollabJsonDocument(document);
-  return { text, content: text ? [text] : [], raw: response };
+  // A malformed/unexpected document shape renders as "" — treat that as a
+  // fetch failure so callers fall back to the page-view endpoint instead of
+  // caching an empty body.
+  if (!text.trim()) throw new Error("appflowy collab json rendered empty document");
+  return { text, content: [text], raw: response };
 }
 
 export async function getDocument(

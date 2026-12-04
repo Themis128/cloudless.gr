@@ -187,6 +187,34 @@ describe("appflowy-blog", () => {
     });
   });
 
+  it("keeps [Draft]/[Archived] unpublished despite stale body metadata, and preserves metadata-like lines inside code fences", async () => {
+    configured([view("[Draft] Stale Meta", "v1"), view("[Blog] Coder", "v2")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          ["**Title**: Stale", "**Status**: Published", "**Published**: ✅", "", "Body."].join(
+            "\n"
+          ),
+        ],
+        [
+          "v2",
+          ["**Title**: Coder", "", "```", "Status: not metadata", "```", "", "Real body."].join(
+            "\n"
+          ),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+
+    const posts = await blog.getPosts();
+    expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
+    const coder = posts.find((p) => p.id === "v2");
+    expect(coder?.published).toBe(true);
+    expect(coder?.html).toContain("Status: not metadata");
+    expect(coder?.html).not.toContain("**Title**");
+  });
+
   it("treats ALL document fetches failing as an outage — degrades to []", async () => {
     configured([view("[Blog] First Post!", "v1"), view("[Blog] Second Post", "v2")]);
     // Views list fine but every document fetch fails: partial AppFlowy outage.
