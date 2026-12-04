@@ -321,4 +321,28 @@ describe("GET /api/admin/kpi", () => {
     const data = await res.json();
     expect(data.insight).toBeNull();
   });
+
+  it("surfaces AppFlowy list failures as section errors", async () => {
+    mockListProjects.mockRejectedValue(new Error("appflowy down"));
+    mockListTasks.mockRejectedValue(new Error("appflowy down"));
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.projects.total).toBe(0);
+    expect(data.projects.error).toBe("appflowy listProjects failed");
+    expect(data.tasks.summary).toEqual({});
+    expect(data.tasks.error).toBe("appflowy listTasks failed");
+  });
+
+  it("treats a throwing isAppFlowyConfigured as unconfigured", async () => {
+    mockIsAppFlowyConfigured.mockRejectedValue(new Error("config db down"));
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(mockListProjects).not.toHaveBeenCalled();
+    expect(data.projects.configured).toBe(false);
+    expect(data.errors).toContain("appflowy: not configured");
+  });
 });
