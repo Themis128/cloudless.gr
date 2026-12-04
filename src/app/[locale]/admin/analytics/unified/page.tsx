@@ -432,7 +432,11 @@ export default function UnifiedAnalyticsPage() {
                 </div>
                 <AdminDailyBars
                   title="Daily revenue"
-                  unitLabel="EUR · lake gold"
+                  unitLabel={
+                    data.stripe.dailyTrendSource === "d1-stripe-transaction"
+                      ? "EUR · D1 stripe_transaction"
+                      : "EUR · lake gold"
+                  }
                   points={(data.stripe.dailyTrend ?? []).map((d) => ({
                     day: d.day,
                     value: d.revenueMinor / 100,
