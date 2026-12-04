@@ -24,8 +24,7 @@ export interface SearchIntentBreakdown {
 }
 
 const BRAND_RE = /cloudless/i;
-const NAVIGATIONAL_RE =
-  /\b(login|log\s*in|sign\s*in|signin|sign\s*up|signup|contact|account)\b/i;
+const NAVIGATIONAL_RE = /\b(login|log\s*in|sign\s*in|signin|sign\s*up|signup|contact|account)\b/i;
 const TRANSACTIONAL_RE =
   /\b(buy|order|purchase|checkout|discount|coupon|deal|deals|price|pricing|store|shop|cart|subscribe|trial|demo|download|get\s*started)\b/i;
 const INFORMATIONAL_RE =

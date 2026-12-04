@@ -223,14 +223,23 @@ function windowFields(r, startDate, endDate) {
 }
 
 async function fetchWindowRows(token, startDate, endDate, dimensions, rowLimit) {
-	const data = await queryGsc(token, {
-		startDate,
-		endDate,
-		dimensions,
-		rowLimit,
-		dataState: DATA_STATE,
-	});
-	return data.rows || [];
+	const rows = [];
+	// GSC paginates via startRow; keep pulling until a short page so daily
+	// query/device series are not silently truncated at rowLimit.
+	for (let startRow = 0; startRow < 500_000; startRow += rowLimit) {
+		const data = await queryGsc(token, {
+			startDate,
+			endDate,
+			dimensions,
+			rowLimit,
+			startRow,
+			dataState: DATA_STATE,
+		});
+		const page = data.rows || [];
+		rows.push(...page);
+		if (page.length < rowLimit) break;
+	}
+	return rows;
 }
 
 async function main() {

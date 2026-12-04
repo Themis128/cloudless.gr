@@ -581,7 +581,7 @@ function buildGscWeeklyGold({
 			impressions: snapshotTotals.impressions,
 			ctr: snapshotTotals.impressions > 0 ? round2(100 * snapshotTotals.ctr) : 0,
 			avgPosition: snapshotTotals.avgPosition,
-			organicKeywords: stats.length,
+			organicKeywords: currentQueryRows.length,
 		},
 		keywords: stats.slice(0, 20).map((row) => ({
 			keyword: row.query,
