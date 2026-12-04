@@ -113,14 +113,23 @@ function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Most recent billing-cycle anchor (day-of-month) at or before `today`. */
+/** Day-of-month of the billing anchor clamped to the days that month has. */
+function anchorDayInMonth(anchorDay: number, year: number, month: number): number {
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return Math.min(Math.max(anchorDay, 1), lastDay);
+}
+
+/** Most recent billing-cycle anchor date at or before `today`. */
 function periodStartForAnchor(anchorDay: number, today: Date): Date {
-  const day = Math.min(Math.max(anchorDay, 1), 28); // clamp: all months have ≥28 days
-  const candidate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), day));
-  if (candidate.getTime() > today.getTime()) {
-    candidate.setUTCMonth(candidate.getUTCMonth() - 1);
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth();
+  for (let back = 0; back < 3; back += 1) {
+    const monthIndex = m - back;
+    const candidate = new Date(Date.UTC(y, monthIndex, anchorDayInMonth(anchorDay, y, monthIndex)));
+    if (candidate.getTime() <= today.getTime()) return candidate;
   }
-  return candidate;
+  // Unreachable in practice (today always matches its own month) — safe fallback.
+  return new Date(Date.UTC(y, m, anchorDayInMonth(anchorDay, y, m)));
 }
 
 async function cfGet<T>(token: string, path: string): Promise<T> {
@@ -232,10 +241,19 @@ export async function getCloudflareCostSummary(): Promise<CloudflareCostSummary>
   if (anchorTs) {
     const anchorDay = new Date(anchorTs).getUTCDate();
     periodStart = periodStartForAnchor(anchorDay, today);
-    periodEnd = new Date(periodStart);
-    periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
-    periodEnd.setUTCDate(periodEnd.getUTCDate() - 1); // day before next period
-    periodEnd.setUTCHours(23, 59, 59, 999);
+    if (periodStart) {
+      // Period end = day before the next anchor occurrence.
+      const nextMonthIndex = periodStart.getUTCMonth() + 1;
+      const nextStart = new Date(
+        Date.UTC(
+          periodStart.getUTCFullYear(),
+          nextMonthIndex,
+          anchorDayInMonth(anchorDay, periodStart.getUTCFullYear(), nextMonthIndex)
+        )
+      );
+      periodEnd = new Date(nextStart.getTime() - 86_400_000);
+      periodEnd.setUTCHours(23, 59, 59, 999);
+    }
   }
 
   // Usage query must include the anchor day — look back far enough to cover
@@ -260,9 +278,13 @@ export async function getCloudflareCostSummary(): Promise<CloudflareCostSummary>
   const currency = usage.find((r) => r.BillingCurrency)?.BillingCurrency ?? "USD";
   const rows = usage.filter((r) => typeof r.BilledCost === "number" && r.BilledCost !== 0);
 
-  // 30-day window
+  // 30-day window — (today-30, today], matching the 30 byDay buckets.
   const cutoff30 = new Date(today);
   cutoff30.setUTCDate(cutoff30.getUTCDate() - 30);
+  const cutoff30Str = isoDay(cutoff30);
+  const todayStr = isoDay(today);
+  const periodStartStr = periodStart ? isoDay(periodStart) : null;
+  const periodEndStr = periodEnd ? isoDay(periodEnd) : null;
   const yday = isoDay(new Date(today.getTime() - 86_400_000));
   const byService = new Map<string, number>();
   const byDay = new Map<string, number>();
@@ -279,13 +301,15 @@ export async function getCloudflareCostSummary(): Promise<CloudflareCostSummary>
     if (!day) continue;
     const cost = r.BilledCost as number;
     const service = r.ServiceName || r.ServiceFamilyName || r.ChargeDescription || "other";
-    if (day >= isoDay(cutoff30)) {
+    if (day > cutoff30Str && day <= todayStr) {
       total30 += cost;
       byService.set(service, (byService.get(service) ?? 0) + cost);
       if (byDay.has(day)) byDay.set(day, (byDay.get(day) ?? 0) + cost);
       if (day === yday) yesterday += cost;
     }
-    if (periodStart && day >= isoDay(periodStart)) periodTotal += cost;
+    if (periodStartStr && periodEndStr && day >= periodStartStr && day <= periodEndStr) {
+      periodTotal += cost;
+    }
   }
 
   out.total_30d = round2(total30);

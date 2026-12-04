@@ -117,6 +117,20 @@ describe("getCloudflareCostSummary", () => {
             ServiceName: "Legacy",
             BillingCurrency: "USD",
           },
+          // exactly on the exclusive 30d cutoff — excluded
+          {
+            ChargePeriodStart: "2026-11-10",
+            BilledCost: 100,
+            ServiceName: "Boundary",
+            BillingCurrency: "USD",
+          },
+          // after period end AND after today — excluded from both windows
+          {
+            ChargePeriodStart: "2026-12-20",
+            BilledCost: 50,
+            ServiceName: "Future",
+            BillingCurrency: "USD",
+          },
           // zero-cost row is filtered
           {
             ChargePeriodStart: "2026-12-01",
@@ -150,6 +164,8 @@ describe("getCloudflareCostSummary", () => {
       { service: "Workers AI", total: 3.5 },
       { service: "R2", total: 0.5 },
     ]);
+    expect(out.topServices.map((s) => s.service)).not.toContain("Boundary");
+    expect(out.topServices.map((s) => s.service)).not.toContain("Future");
     expect(out.dailyTrend).toHaveLength(30);
     expect(out.dailyTrend.at(-1)).toEqual({ cost_date: "2026-12-10", total: 0.5 });
     expect(out.subscriptions).toEqual([
@@ -236,6 +252,37 @@ describe("getCloudflareCostSummary", () => {
     const out = await getCloudflareCostSummary();
     expect(out.error).toMatch(/^partial: /);
     expect(out.configured).toBe(true);
+  });
+
+  it("handles a billing anchor on the 31st across short months", async () => {
+    process.env.CLOUDFLARE_BILLING_API_TOKEN = "tok";
+    process.env.CLOUDFLARE_ACCOUNT_ID = "acct1";
+    stubFetch((url) => {
+      if (url.includes("/billable-usage/info"))
+        return okJson({
+          covered: true,
+          subscriptions: [{ billing_cycle_anchor_timestamp: "2026-10-31T00:00:00Z" }],
+        });
+      if (url.includes("/subscriptions")) return okJson([]);
+      if (url.includes("/billing/history")) return okJson([]);
+      if (url.includes("/billable-usage"))
+        return okJson([
+          {
+            ChargePeriodStart: "2026-12-01",
+            BilledCost: 5,
+            ServiceName: "Workers",
+            BillingCurrency: "USD",
+          },
+        ]);
+      return errJson(404, url);
+    });
+    const out = await getCloudflareCostSummary();
+    // anchor day 31 → Nov has 30 days → period Nov 30 → Dec 31
+    expect(out.currentPeriod).toMatchObject({
+      start: "2026-11-30",
+      end: "2026-12-30",
+      total: 5,
+    });
   });
 
   it("uses BillingPeriodStart when ChargePeriodStart is absent", async () => {
