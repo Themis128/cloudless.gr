@@ -87,6 +87,8 @@ export async function invalidateKey(
 export async function invalidateEspoListCaches(): Promise<void> {
   await Promise.all([
     invalidatePrefix("espocrm:listContacts"),
+    invalidatePrefix("espocrm:listLeads"),
+    invalidatePrefix("espocrm:listAllLeads"),
     invalidatePrefix("espocrm:listCompanies"),
     invalidatePrefix("espocrm:listTickets"),
     invalidatePrefix("espocrm:listDeals"),

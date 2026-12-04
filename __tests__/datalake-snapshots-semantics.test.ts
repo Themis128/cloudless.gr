@@ -4,6 +4,7 @@ import {
   buildGscWeeklyGold,
   espocrmEmail,
   espocrmFunnel,
+  isTestEspoContact,
   linkedinAdsDailyTruth,
   stripeRevenueDaily,
   // @ts-expect-error - untyped .mjs module
@@ -54,6 +55,59 @@ describe("espocrmFunnel gold semantics", () => {
     });
   });
 
+  it("excludes E2E/test contacts from funnel counts", () => {
+    const rows = espocrmFunnel(
+      [
+        { contact_id: "c1", lead_source: "Web Site", email: "real@acme.com" },
+        { contact_id: "t1", lead_source: "Web Site", email: "e2e-survey-1@example.com" },
+        { contact_id: "t2", lead_source: "Web Site", email: "e2e-webhook@cloudless.gr" },
+        {
+          contact_id: "t3",
+          lead_source: "Web Site",
+          email: "someone@gmail.com",
+          first_name: "Devin E2E",
+          last_name: "Webhook Test",
+        },
+      ],
+      []
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ lead_source: "Web Site", contact_count: 1 });
+  });
+
+  it("counts Lead entities per source and flags emailable ones", () => {
+    const rows = espocrmFunnel(
+      [{ contact_id: "c1", lead_source: "Web Site" }],
+      [],
+      [
+        { lead_id: "l1", source: "Newsletter", email: "a@acme.com" },
+        { lead_id: "l2", source: "Newsletter" },
+        { lead_id: "l3", source: "Web Site", email: "b@acme.com" },
+        { lead_id: "l4", source: "Web Site", email: "e2e-x@example.com" },
+      ]
+    );
+    const newsletter = rows.find((r: { lead_source: string }) => r.lead_source === "Newsletter");
+    expect(newsletter).toMatchObject({ lead_count: 2, leads_with_email: 1 });
+    const web = rows.find((r: { lead_source: string }) => r.lead_source === "Web Site");
+    expect(web).toMatchObject({
+      lead_count: 1,
+      leads_with_email: 1,
+      contact_count: 1,
+    });
+  });
+
+  it("returns a leads-only funnel when contacts and opportunities are absent", () => {
+    const rows = espocrmFunnel(null, null, [
+      { lead_id: "l1", source: "Partner", email: "p@acme.com" },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      lead_source: "Partner",
+      lead_count: 1,
+      leads_with_email: 1,
+    });
+  });
+
   it("keeps every lead source so downstream section totals are not truncated", () => {
     const contacts = Array.from({ length: 25 }, (_, i) => ({
       contact_id: `c${i}`,
@@ -99,6 +153,8 @@ describe("espocrmEmail gold semantics", () => {
       ]
     );
     expect(rows[0]).toEqual({
+      total_leads: 0,
+      leads_with_email: 0,
       total_contacts: 2,
       total_campaigns: 2,
       emails_sent: 150,
@@ -107,6 +163,43 @@ describe("espocrmEmail gold semantics", () => {
       avg_open_rate_pct: 33.33,
       avg_click_rate_pct: 6.67,
     });
+  });
+
+  it("excludes test contacts from total_contacts", () => {
+    const rows = espocrmEmail(
+      [
+        { contact_id: "c1", email: "real@acme.com" },
+        { contact_id: "t1", email: "qa@service.test" },
+      ],
+      [{ campaign_id: "e1", type: "Email", sent_count: 10, opened_count: 5, clicked_count: 1 }]
+    );
+    expect(rows[0].total_contacts).toBe(1);
+  });
+
+  it("counts leads and emailable leads, excluding test records", () => {
+    const rows = espocrmEmail(
+      [],
+      [],
+      [
+        { lead_id: "l1", email: "real@acme.com" },
+        { lead_id: "l2" },
+        { lead_id: "l3", email: "e2e-survey-1@example.com" },
+      ]
+    );
+    expect(rows[0]).toMatchObject({ total_leads: 2, leads_with_email: 1 });
+  });
+});
+
+describe("isTestEspoContact", () => {
+  it("flags reserved domains, e2e localparts, staff domain, and E2E names", () => {
+    expect(isTestEspoContact({ email: "a@example.com" })).toBe(true);
+    expect(isTestEspoContact({ email: "a@foo.test" })).toBe(true);
+    expect(isTestEspoContact({ email: "e2e-x@acme.com" })).toBe(true);
+    expect(isTestEspoContact({ email: "x+e2e@acme.com" })).toBe(true);
+    expect(isTestEspoContact({ email: "staff@cloudless.gr" })).toBe(true);
+    expect(isTestEspoContact({ email: "a@gmail.com", first_name: "Devin E2E" })).toBe(true);
+    expect(isTestEspoContact({ email: "real@acme.com" })).toBe(false);
+    expect(isTestEspoContact({ contact_id: "c1" })).toBe(false);
   });
 });
 
@@ -213,134 +306,134 @@ describe("stripeRevenueDaily", () => {
 });
 
 describe("buildGscWeeklyGold", () => {
-	it("uses property totals for the snapshot and builds finalized 7-day reports from daily parquet", () => {
-		const daily = Array.from({ length: 14 }, (_, i) => {
-			const day = String(i + 1).padStart(2, "0");
-			return { date: `2026-11-${day}`, clicks: 1, impressions: 10, ctr: 0.1, position: 10 };
-		});
-		const queryDaily = [
-			{ date: "2026-11-02", query: "alpha", clicks: 1, impressions: 10, ctr: 0.1, position: 5 },
-			{ date: "2026-11-10", query: "alpha", clicks: 1, impressions: 10, ctr: 0.1, position: 5 },
-			{ date: "2026-11-10", query: "beta", clicks: 0, impressions: 5, ctr: 0, position: 20 },
-			{ date: "2026-11-11", query: "gamma", clicks: 1, impressions: 15, ctr: 0.0667, position: 8 },
-		];
-		const countryDaily = [
-			{ date: "2026-11-10", country: "grc", clicks: 1, impressions: 10, ctr: 0.1, position: 8 },
-		];
-		const deviceDaily = [
-			{ date: "2026-11-10", device: "MOBILE", clicks: 2, impressions: 20, ctr: 0.1, position: 8 },
-			{ date: "2026-11-10", device: "DESKTOP", clicks: 1, impressions: 10, ctr: 0.1, position: 8 },
-		];
+  it("uses property totals for the snapshot and builds finalized 7-day reports from daily parquet", () => {
+    const daily = Array.from({ length: 14 }, (_, i) => {
+      const day = String(i + 1).padStart(2, "0");
+      return { date: `2026-11-${day}`, clicks: 1, impressions: 10, ctr: 0.1, position: 10 };
+    });
+    const queryDaily = [
+      { date: "2026-11-02", query: "alpha", clicks: 1, impressions: 10, ctr: 0.1, position: 5 },
+      { date: "2026-11-10", query: "alpha", clicks: 1, impressions: 10, ctr: 0.1, position: 5 },
+      { date: "2026-11-10", query: "beta", clicks: 0, impressions: 5, ctr: 0, position: 20 },
+      { date: "2026-11-11", query: "gamma", clicks: 1, impressions: 15, ctr: 0.0667, position: 8 },
+    ];
+    const countryDaily = [
+      { date: "2026-11-10", country: "grc", clicks: 1, impressions: 10, ctr: 0.1, position: 8 },
+    ];
+    const deviceDaily = [
+      { date: "2026-11-10", device: "MOBILE", clicks: 2, impressions: 20, ctr: 0.1, position: 8 },
+      { date: "2026-11-10", device: "DESKTOP", clicks: 1, impressions: 10, ctr: 0.1, position: 8 },
+    ];
 
-		const gold = buildGscWeeklyGold({
-			keywords: [],
-			countries: [],
-			devices: [],
-			totals: [
-				{
-					start_date: "2026-11-01",
-					end_date: "2026-11-28",
-					data_state: "final",
-					clicks: 100,
-					impressions: 1000,
-					ctr: 0.1,
-					position: 12.5,
-				},
-			],
-			daily,
-			queryDaily,
-			countryDaily,
-			deviceDaily,
-		});
+    const gold = buildGscWeeklyGold({
+      keywords: [],
+      countries: [],
+      devices: [],
+      totals: [
+        {
+          start_date: "2026-11-01",
+          end_date: "2026-11-28",
+          data_state: "final",
+          clicks: 100,
+          impressions: 1000,
+          ctr: 0.1,
+          position: 12.5,
+        },
+      ],
+      daily,
+      queryDaily,
+      countryDaily,
+      deviceDaily,
+    });
 
-		expect(gold.window).toMatchObject({
-			days: 28,
-			startDate: "2026-11-01",
-			endDate: "2026-11-28",
-			dataState: "final",
-			grain: "window",
-		});
-		expect(gold.snapshot).toMatchObject({
-			clicks: 100,
-			impressions: 1000,
-			ctr: 10,
-			avgPosition: 12.5,
-			organicKeywords: 3,
-		});
-		expect(gold.reports).toHaveLength(2);
-		expect(gold.reports[0]).toMatchObject({
-			week: "Week ending 2026-11-14",
-			startDate: "2026-11-08",
-			endDate: "2026-11-14",
-			windowDays: 7,
-			coveredDays: 7,
-			partial: false,
-			grain: "week",
-			dataState: "final",
-			clicks: 7,
-			impressions: 70,
-			avgPosition: 10,
-			keywords: 3,
-			topCountry: "grc",
-			mobilePct: 66.7,
-		});
-		expect(gold.reports[1]).toMatchObject({
-			endDate: "2026-11-07",
-			clicks: 7,
-			impressions: 70,
-			keywords: 1,
-		});
-	});
+    expect(gold.window).toMatchObject({
+      days: 28,
+      startDate: "2026-11-01",
+      endDate: "2026-11-28",
+      dataState: "final",
+      grain: "window",
+    });
+    expect(gold.snapshot).toMatchObject({
+      clicks: 100,
+      impressions: 1000,
+      ctr: 10,
+      avgPosition: 12.5,
+      organicKeywords: 3,
+    });
+    expect(gold.reports).toHaveLength(2);
+    expect(gold.reports[0]).toMatchObject({
+      week: "Week ending 2026-11-14",
+      startDate: "2026-11-08",
+      endDate: "2026-11-14",
+      windowDays: 7,
+      coveredDays: 7,
+      partial: false,
+      grain: "week",
+      dataState: "final",
+      clicks: 7,
+      impressions: 70,
+      avgPosition: 10,
+      keywords: 3,
+      topCountry: "grc",
+      mobilePct: 66.7,
+    });
+    expect(gold.reports[1]).toMatchObject({
+      endDate: "2026-11-07",
+      clicks: 7,
+      impressions: 70,
+      keywords: 1,
+    });
+  });
 
-	it("falls back to impression-weighted keyword aggregates when only legacy window rows exist", () => {
-		const gold = buildGscWeeklyGold({
-			keywords: [
-				{
-					query: "alpha",
-					page: "/a",
-					clicks: 1,
-					impressions: 10,
-					ctr: 0.1,
-					position: 5,
-					start_date: "2026-11-01",
-					end_date: "2026-11-28",
-				},
-				{
-					query: "alpha",
-					page: "/b",
-					clicks: 1,
-					impressions: 30,
-					ctr: 0.033,
-					position: 15,
-					start_date: "2026-11-01",
-					end_date: "2026-11-28",
-				},
-				{
-					query: "beta",
-					page: "/a",
-					clicks: 0,
-					impressions: 5,
-					ctr: 0,
-					position: 20,
-					start_date: "2026-11-01",
-					end_date: "2026-11-28",
-				},
-			],
-			countries: [],
-			devices: [],
-		});
+  it("falls back to impression-weighted keyword aggregates when only legacy window rows exist", () => {
+    const gold = buildGscWeeklyGold({
+      keywords: [
+        {
+          query: "alpha",
+          page: "/a",
+          clicks: 1,
+          impressions: 10,
+          ctr: 0.1,
+          position: 5,
+          start_date: "2026-11-01",
+          end_date: "2026-11-28",
+        },
+        {
+          query: "alpha",
+          page: "/b",
+          clicks: 1,
+          impressions: 30,
+          ctr: 0.033,
+          position: 15,
+          start_date: "2026-11-01",
+          end_date: "2026-11-28",
+        },
+        {
+          query: "beta",
+          page: "/a",
+          clicks: 0,
+          impressions: 5,
+          ctr: 0,
+          position: 20,
+          start_date: "2026-11-01",
+          end_date: "2026-11-28",
+        },
+      ],
+      countries: [],
+      devices: [],
+    });
 
-		expect(gold.snapshot).toMatchObject({
-			clicks: 2,
-			impressions: 45,
-			avgPosition: 13.3,
-			organicKeywords: 2,
-		});
-		expect(gold.keywordStats).toHaveLength(2);
-		expect(gold.reports[0]).toMatchObject({
-			grain: "window",
-			dataState: "legacy",
-			keywords: 2,
-		});
-	});
+    expect(gold.snapshot).toMatchObject({
+      clicks: 2,
+      impressions: 45,
+      avgPosition: 13.3,
+      organicKeywords: 2,
+    });
+    expect(gold.keywordStats).toHaveLength(2);
+    expect(gold.reports[0]).toMatchObject({
+      grain: "window",
+      dataState: "legacy",
+      keywords: 2,
+    });
+  });
 });

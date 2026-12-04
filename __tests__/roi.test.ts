@@ -150,10 +150,11 @@ describe("buildRoiSummary", () => {
     const recent = new Date(Date.now() - 86_400_000).toISOString();
     const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
     mockListContacts.mockResolvedValue([
-      { properties: { createdate: recent } },
-      { properties: { createdate: recent } },
-      { properties: { createdate: old } },
-      { properties: {} },
+      { emailAddress: "a@acme.com", createdAt: recent },
+      { emailAddress: "b@acme.com", createdAt: recent },
+      { emailAddress: "old@acme.com", createdAt: old },
+      { emailAddress: "e2e-survey-1@example.com", createdAt: recent },
+      {},
     ]);
     const summary = await buildRoiSummary(30);
     expect(summary.totals.newLeads).toBe(2);
@@ -185,7 +186,6 @@ describe("buildRoiSummary", () => {
     expect((await buildRoiSummary(9999)).windowDays).toBe(365);
     expect((await buildRoiSummary(-5)).windowDays).toBe(1);
   });
-
 
   it("falls back to an empty channel when a collector rejects", async () => {
     mockLinkedInConfigured.mockResolvedValue(true);

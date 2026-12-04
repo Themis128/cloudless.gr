@@ -226,6 +226,7 @@ export const LAKE_SCHEMA_CONTRACTS = {
   "lake/linkedin-ads/insights.parquet": ["campaign_id", "day", "impressions", "clicks", "spend"],
   "lake/linkedin-ads/demographics.parquet": ["pivot", "pivot_value", "impressions", "clicks", "spend"],
   "lake/espocrm-contacts/contacts.parquet": ["contact_id", "email"],
+  "lake/espocrm-leads/leads.parquet": ["lead_id", "status"],
   "lake/espocrm-opportunities/opportunities.parquet": ["opportunity_id", "stage", "amount"],
   "lake/clients/clients.parquet": ["user_id", "email"],
   "lake/n8n-workflows/workflows.parquet": ["workflow_id", "name", "active"],

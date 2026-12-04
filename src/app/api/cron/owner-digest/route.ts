@@ -6,6 +6,7 @@ import { scoreClientHealth } from "@/lib/client-health";
 import { getCalendarItems } from "@/lib/content-calendar";
 import { listContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
+import { isTestLead } from "@/lib/test-leads";
 
 /**
  * Weekly owner digest (Phase 4) — one Slack message with everything that
@@ -23,7 +24,10 @@ import { isConfiguredAsync } from "@/lib/integrations";
 const WEEK_MS = 7 * 86_400_000;
 
 interface EspoCRMContactRecord {
-  properties?: { email?: string; createdate?: string };
+  emailAddress?: string;
+  firstName?: string;
+  lastName?: string;
+  createdAt?: string;
 }
 
 async function countNewLeads(sinceIso: string): Promise<number | null> {
@@ -31,8 +35,15 @@ async function countNewLeads(sinceIso: string): Promise<number | null> {
   try {
     const contacts = (await listContacts(100)) as EspoCRMContactRecord[];
     return contacts.filter((c) => {
-      const created = c.properties?.createdate;
-      return created !== undefined && created >= sinceIso;
+      if (
+        isTestLead({
+          email: c.emailAddress,
+          name: [c.firstName, c.lastName].filter(Boolean).join(" "),
+        })
+      ) {
+        return false;
+      }
+      return c.createdAt !== undefined && c.createdAt >= sinceIso;
     }).length;
   } catch {
     return null;

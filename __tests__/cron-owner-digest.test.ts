@@ -65,8 +65,9 @@ describe("GET /api/cron/owner-digest", () => {
   it("posts a digest with lead, content, review, payment, and health counts", async () => {
     const recent = new Date(Date.now() - DAY_MS).toISOString();
     mockListContacts.mockResolvedValue([
-      { properties: { createdate: recent } },
-      { properties: { createdate: "2020-01-01T00:00:00Z" } },
+      { emailAddress: "new@acme.com", createdAt: recent },
+      { emailAddress: "old@acme.com", createdAt: "2020-01-01T00:00:00Z" },
+      { emailAddress: "e2e-survey-1@example.com", createdAt: recent },
     ]);
     mockGetCalendarItems.mockResolvedValue([
       { status: "published" },

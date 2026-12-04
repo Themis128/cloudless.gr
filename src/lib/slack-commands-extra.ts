@@ -10,6 +10,7 @@ import { getSeoSnapshot, getTopKeywords } from "@/lib/gsc";
 import { listContacts, isEspoCRMConfigured } from "@/lib/espocrm";
 import { getTopErrors, isSentryConfigured } from "@/lib/sentry";
 import { listNewsletterSubscribers } from "@/lib/espocrm";
+import { isTestLead, isTestLeadEmail } from "@/lib/test-leads";
 
 // ---------------------------------------------------------------------------
 // /cloudless-seo — GSC top keywords + snapshot
@@ -120,8 +121,22 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
       ];
     }
 
-    const contacts = await listContacts(10);
-    const results = contacts as Array<{ properties?: Record<string, string> }>;
+    // EspoCRM returns flat records (emailAddress/firstName/createdAt), not
+    // the HubSpot-style `properties` bag this command used to read.
+    interface EspoLeadRow {
+      emailAddress?: string;
+      firstName?: string;
+      lastName?: string;
+      createdAt?: string;
+    }
+    const contacts = (await listContacts(10)) as EspoLeadRow[];
+    const results = contacts.filter(
+      (c) =>
+        !isTestLead({
+          email: c.emailAddress,
+          name: [c.firstName, c.lastName].filter(Boolean).join(" "),
+        })
+    );
 
     if (!results.length) {
       return [
@@ -144,11 +159,11 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
     }
 
     const rows = results.slice(0, 10).map((c) => {
-      const p = c.properties ?? {};
-      const name = [p.firstname, p.lastname].filter(Boolean).join(" ") || "—";
-      const email = p.email || "—";
-      const created = p.createdate
-        ? `<!date^${Math.floor(new Date(p.createdate).getTime() / 1000)}^{date_short}|${p.createdate}>`
+      const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || "—";
+      const email = c.emailAddress || "—";
+      const ts = c.createdAt ? new Date(c.createdAt).getTime() : NaN;
+      const created = Number.isFinite(ts)
+        ? `<!date^${Math.floor(ts / 1000)}^{date_short}|${c.createdAt}>`
         : "";
       return `• *${name}* — ${email} ${created}`;
     });
@@ -375,18 +390,11 @@ export async function buildSubscribersBlocks(userId: string): Promise<unknown[]>
       ];
     }
 
-    const subs = await listNewsletterSubscribers();
+    const subs = (await listNewsletterSubscribers()).filter((email) => !isTestLeadEmail(email));
     const total = subs.length;
     const recent = subs.slice(0, 5);
 
-    const rows = recent.map((s) => {
-      const p = (s as { properties?: Record<string, string> }).properties ?? {};
-      const email = p.email || "—";
-      const date = p.createdate
-        ? `<!date^${Math.floor(new Date(p.createdate).getTime() / 1000)}^{date_short}|>`
-        : "";
-      return `• ${email} ${date}`;
-    });
+    const rows = recent.map((email) => `• ${email}`);
 
     return [
       {

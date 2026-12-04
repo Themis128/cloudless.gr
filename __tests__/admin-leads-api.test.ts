@@ -5,14 +5,14 @@ const {
   mockRequireAdmin,
   mockIsConfiguredAsync,
   mockListContacts,
-  mockListLeads,
+  mockListAllLeads,
   mockPingEspoCRM,
   mockReadPendingClients,
 } = vi.hoisted(() => ({
   mockRequireAdmin: vi.fn(),
   mockIsConfiguredAsync: vi.fn(),
   mockListContacts: vi.fn(),
-  mockListLeads: vi.fn(),
+  mockListAllLeads: vi.fn(),
   mockPingEspoCRM: vi.fn(),
   mockReadPendingClients: vi.fn(),
 }));
@@ -29,7 +29,7 @@ vi.mock("@/lib/integrations", () => ({
 }));
 vi.mock("@/lib/espocrm", () => ({
   listContacts: mockListContacts,
-  listLeads: mockListLeads,
+  listAllLeads: mockListAllLeads,
   pingEspoCRM: mockPingEspoCRM,
 }));
 vi.mock("@/lib/pending-clients", () => ({
@@ -66,7 +66,7 @@ beforeEach(() => {
   mockRequireAdmin.mockResolvedValue({ ok: true });
   mockIsConfiguredAsync.mockResolvedValue(true);
   mockListContacts.mockResolvedValue([ESPOCRM_CONTACT]);
-  mockListLeads.mockResolvedValue([]);
+  mockListAllLeads.mockResolvedValue([]);
   mockPingEspoCRM.mockResolvedValue(true);
   mockReadPendingClients.mockResolvedValue([]);
 });
@@ -134,7 +134,7 @@ describe("GET /api/admin/leads", () => {
 
   it("merges EspoCRM lead records with tier/campaign interest extraction", async () => {
     mockListContacts.mockResolvedValue([]);
-    mockListLeads.mockResolvedValue([
+    mockListAllLeads.mockResolvedValue([
       {
         id: "l1",
         emailAddress: "lead@acme.com",
@@ -206,7 +206,7 @@ describe("GET /api/admin/leads", () => {
   it("returns 500 on unexpected errors", async () => {
     mockReadPendingClients.mockRejectedValue(new Error("disk on fire"));
     mockListContacts.mockRejectedValue(new Error("api down"));
-    mockListLeads.mockRejectedValue(new Error("api down"));
+    mockListAllLeads.mockRejectedValue(new Error("api down"));
     // Promise.allSettled absorbs both failures → empty result, not a 500.
     const res = await GET(makeRequest());
     expect(res.status).toBe(200);
@@ -328,7 +328,7 @@ describe("GET /api/admin/leads", () => {
         description: "Service: audit",
       },
     ]);
-    mockListLeads.mockResolvedValue([
+    mockListAllLeads.mockResolvedValue([
       {
         id: "l1",
         emailAddress: "jane@acme.com",

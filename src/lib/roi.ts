@@ -13,6 +13,7 @@ import { isXConfigured, getXStats } from "@/lib/campaigns/x-ads";
 import { isMetaAdsConfigured, getMetaInsights } from "@/lib/campaigns/meta-ads";
 import { listContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
+import { isTestLead } from "@/lib/test-leads";
 import { getStripeAnalyticsSnapshot } from "@/lib/stripe-analytics-read";
 
 export type RoiChannel = "google" | "linkedin" | "tiktok" | "x" | "meta";
@@ -141,7 +142,10 @@ async function collectMeta(start: string, end: string): Promise<ChannelRoi> {
 }
 
 interface EspoCRMContactRecord {
-  properties?: { createdate?: string };
+  emailAddress?: string;
+  firstName?: string;
+  lastName?: string;
+  createdAt?: string;
 }
 
 /** New EspoCRM contacts created since `sinceIso`. Null when EspoCRM is unconfigured. */
@@ -150,8 +154,15 @@ async function countNewLeads(sinceIso: string): Promise<number | null> {
   try {
     const contacts = (await listContacts(100)) as EspoCRMContactRecord[];
     return contacts.filter((c) => {
-      const created = c.properties?.createdate;
-      return created !== undefined && created >= sinceIso;
+      if (
+        isTestLead({
+          email: c.emailAddress,
+          name: [c.firstName, c.lastName].filter(Boolean).join(" "),
+        })
+      ) {
+        return false;
+      }
+      return c.createdAt !== undefined && c.createdAt >= sinceIso;
     }).length;
   } catch {
     return null;

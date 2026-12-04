@@ -80,9 +80,7 @@ describe("admin crm routes — error mapping tails", () => {
 
   for (const c of cases) {
     it(`${c.name}: IntegrationNotConfiguredError maps via mapIntegrationError`, async () => {
-      c.list().mockRejectedValueOnce(
-        new IntegrationNotConfiguredError(["ESPOCRM_URL"])
-      );
+      c.list().mockRejectedValueOnce(new IntegrationNotConfiguredError(["ESPOCRM_URL"]));
       const spy = vi.spyOn(console, "error").mockImplementation(() => {});
       const { GET } = await c.load();
       const res = await GET(req(c.path));
@@ -102,6 +100,45 @@ describe("admin crm routes — error mapping tails", () => {
       spy.mockRestore();
     });
   }
+});
+
+describe("GET /api/admin/crm/contacts — test-record filter", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requireAdminMock.mockReturnValue({ ok: true, user: { sub: "admin" } });
+    isConfiguredMock.mockResolvedValue(true);
+  });
+
+  const CONTACTS = [
+    { id: "c1", emailAddress: "real@acme.com", firstName: "Real", lastName: "Person" },
+    { id: "t1", emailAddress: "e2e-webhook@cloudless.gr", firstName: "Devin", lastName: "Webhook" },
+    {
+      id: "t2",
+      emailAddress: "baltzakis.themis@gmail.com",
+      firstName: "Devin",
+      lastName: "E2E Webhook Test",
+    },
+  ];
+
+  it("hides E2E/test contacts by default and counts them", async () => {
+    listContactsMock.mockResolvedValue(CONTACTS);
+    const { GET } = await import("@/app/api/admin/crm/contacts/route");
+    const res = await GET(req("/api/admin/crm/contacts?limit=50"));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.contacts.map((c: { id: string }) => c.id)).toEqual(["c1"]);
+    expect(body.total).toBe(1);
+    expect(body.testContactsHidden).toBe(2);
+  });
+
+  it("includeTest=1 returns every contact", async () => {
+    listContactsMock.mockResolvedValue(CONTACTS);
+    const { GET } = await import("@/app/api/admin/crm/contacts/route");
+    const res = await GET(req("/api/admin/crm/contacts?limit=50&includeTest=1"));
+    const body = await res.json();
+    expect(body.contacts).toHaveLength(3);
+    expect(body.testContactsHidden).toBe(0);
+  });
 });
 
 describe("GET /api/admin/crm/contacts/[id] — catch tails", () => {

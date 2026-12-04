@@ -3,7 +3,14 @@ import { requireAdmin } from "@/lib/api-auth";
 import { NextResponse } from "next/server";
 import { isConfiguredAsync } from "@/lib/integrations";
 import { listContacts } from "@/lib/espocrm";
+import { isTestLead } from "@/lib/test-leads";
 import { mapIntegrationError } from "@/lib/api-errors";
+
+interface EspoContactRecord {
+  emailAddress?: string;
+  firstName?: string;
+  lastName?: string;
+}
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
@@ -15,12 +22,25 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(Number(searchParams.get("limit") ?? 20), 100);
+    const includeTest = searchParams.get("includeTest") === "1";
 
-    const contacts = await listContacts(limit);
+    const all = (await listContacts(limit)) as EspoContactRecord[];
+    // E2E/webhook suites write real EspoCRM contacts — hide them like the
+    // Lead Inbox does; ?includeTest=1 opts back in.
+    const contacts = includeTest
+      ? all
+      : all.filter(
+          (c) =>
+            !isTestLead({
+              email: c.emailAddress,
+              name: [c.firstName, c.lastName].filter(Boolean).join(" "),
+            })
+        );
 
     return NextResponse.json({
       contacts,
       total: contacts.length,
+      testContactsHidden: all.length - contacts.length,
       fetchedAt: new Date().toISOString(),
     });
   } catch (err) {

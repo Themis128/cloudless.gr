@@ -106,6 +106,8 @@ const SECTION_TOTAL_SPECS = {
     total_conversions: ["conversions"],
   },
   espocrm_funnel: {
+    total_leads: ["lead_count"],
+    total_leads_with_email: ["leads_with_email"],
     total_contacts: ["contact_count"],
     total_opportunities: ["opportunity_count"],
     total_open_opportunities: ["open_opportunities"],

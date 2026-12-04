@@ -605,6 +605,28 @@ export async function listLeads(limit = 20): Promise<unknown[]> {
   return value;
 }
 
+/**
+ * Every Lead record, newest first. listLeads caps at MAX_LIMIT (100) — the
+ * EspoCRM Lead table already holds 700+ rows, so single-page callers silently
+ * lose older emailable leads. The admin Lead Inbox needs the full set; it
+ * filters out email-less rows itself.
+ */
+export async function listAllLeads(): Promise<unknown[]> {
+  const { value } = await readThrough(
+    "espocrm:listAllLeads",
+    {},
+    async () => {
+      try {
+        return await espoListAll("Lead", { orderBy: "createdAt", order: "desc" });
+      } catch {
+        return [];
+      }
+    },
+    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+  );
+  return value;
+}
+
 export async function listContacts(limit = 10): Promise<unknown[]> {
   const clamped = clampLimit(limit, 10);
   const { value } = await readThrough(
