@@ -526,6 +526,48 @@ export async function getDocument(workspaceId: string, viewId: string): Promise<
   }
 }
 
+/**
+ * Revision-aware in-process document cache. `last_edited_time` is part of the
+ * cache key: an AppFlowy edit creates a fresh key, while unchanged pages are
+ * served from memory instead of re-fetching every CMS document on each ISR
+ * render. This deliberately does not use `unstable_cache` — the public
+ * blog/testimonial lists already use it, and nested unstable_cache entries
+ * bypass the Data Cache. The Pi runtime is a long-lived Node process, so the
+ * same process-local pattern as the workspace/view/token caches above is the
+ * effective layer. Failed fetches are not cached.
+ */
+const DOCUMENT_REVISION_TTL_MS = 24 * 60 * 60 * 1000;
+const cachedDocumentsByRevision = new Map<
+  string,
+  { value: Promise<unknown>; expiresAtMs: number }
+>();
+
+async function getDocumentAtRevision(
+  workspaceId: string,
+  viewId: string,
+  revision: string
+): Promise<unknown> {
+  const key = `${workspaceId}:${viewId}:${revision}`;
+  const now = Date.now();
+  const cached = cachedDocumentsByRevision.get(key);
+  if (cached && cached.expiresAtMs > now) return cached.value;
+
+  const value = getDocument(workspaceId, viewId).catch((error) => {
+    cachedDocumentsByRevision.delete(key);
+    throw error;
+  });
+  if (cachedDocumentsByRevision.size > 500) {
+    for (const [k, entry] of cachedDocumentsByRevision) {
+      if (entry.expiresAtMs <= now) cachedDocumentsByRevision.delete(k);
+    }
+  }
+  cachedDocumentsByRevision.set(key, {
+    value,
+    expiresAtMs: now + DOCUMENT_REVISION_TTL_MS,
+  });
+  return value;
+}
+
 export async function extractDocText(doc: unknown): Promise<string> {
   try {
     const data = doc as { text?: string; content?: unknown[] };
@@ -558,7 +600,9 @@ export async function fetchViewMarkdownMap(
   const entries = await Promise.all(
     views.map(async (view) => {
       try {
-        const doc = await getDocument(workspaceId, view.view_id);
+        const doc = view.last_edited_time
+          ? await getDocumentAtRevision(workspaceId, view.view_id, view.last_edited_time)
+          : await getDocument(workspaceId, view.view_id);
         return [view.view_id, await extractDocText(doc)] as const;
       } catch {
         return [view.view_id, null] as const;
