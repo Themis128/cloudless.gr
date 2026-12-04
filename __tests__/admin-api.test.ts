@@ -266,7 +266,7 @@ const SAMPLE_DIMENSION = {
 
 // EspoCRM
 vi.mock("@/lib/espocrm", () => ({
-  listContacts: vi
+  listAllContacts: vi
     .fn()
     .mockResolvedValue([{ id: "1", email: "lead@example.com", firstName: "Test" }]),
 }));

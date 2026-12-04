@@ -39,6 +39,11 @@ export const LAKE_PARQUET_CATALOG = [
     path: "lake/espocrm-contacts/contacts.parquet",
   },
   {
+    id: "espocrm-leads",
+    label: "EspoCRM leads",
+    path: "lake/espocrm-leads/leads.parquet",
+  },
+  {
     id: "espocrm-opps",
     label: "EspoCRM opportunities",
     path: "lake/espocrm-opportunities/opportunities.parquet",

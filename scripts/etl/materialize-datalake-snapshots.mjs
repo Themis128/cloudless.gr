@@ -626,12 +626,42 @@ function linkedinSummary(rows) {
 	});
 }
 
-function espocrmFunnel(contacts, opportunities) {
-	if (!contacts && !opportunities) return null;
+// Mirrors the admin Lead Inbox test-lead filter
+// (src/app/api/admin/leads/route.ts): E2E/webhook suites write real EspoCRM
+// contacts, and they must not inflate funnel/email gold metrics or the
+// LLM insights generated from them.
+const TEST_EMAIL_DOMAINS = new Set([
+	"example.com",
+	"example.org",
+	"example.net",
+	"example.edu",
+	"localhost",
+	"invalid",
+	"test",
+]);
+const TEST_EMAIL_TLDS = new Set(["test", "invalid", "localhost", "example"]);
+
+function isTestEspoContact(c) {
+	const name = `${c.first_name ?? ""} ${c.last_name ?? ""}`;
+	if (/\be2e\b/i.test(name)) return true;
+	const email = String(c.email ?? "").toLowerCase();
+	const at = email.lastIndexOf("@");
+	if (at < 0) return false;
+	const local = email.slice(0, at);
+	const domain = email.slice(at + 1);
+	if (domain === "cloudless.gr" || TEST_EMAIL_DOMAINS.has(domain)) return true;
+	if (TEST_EMAIL_TLDS.has(domain.split(".").pop() ?? "")) return true;
+	return /^e2e([-.]|$)/.test(local) || /[+.](e2e|test)([-.]|$)/.test(local);
+}
+
+function espocrmFunnel(contacts, opportunities, leads) {
+	if (!contacts && !opportunities && !leads) return null;
 	const bySource = new Map();
 	const rowFor = (lead) => {
 		const cur = bySource.get(lead) || {
 			lead_source: lead,
+			lead_count: 0,
+			leads_with_email: 0,
 			contact_count: 0,
 			opportunity_count: 0,
 			open_opportunities: 0,
@@ -643,8 +673,17 @@ function espocrmFunnel(contacts, opportunities) {
 		bySource.set(lead, cur);
 		return cur;
 	};
+	for (const l of leads || []) {
+		if (String(l.lead_id ?? "") === "__placeholder__") continue;
+		if (isTestEspoContact(l)) continue;
+		const src = String(l.source ?? "(none)");
+		const cur = rowFor(src);
+		cur.lead_count += 1;
+		if (String(l.email ?? "").includes("@")) cur.leads_with_email += 1;
+	}
 	for (const c of contacts || []) {
 		if (String(c.contact_id ?? "") === "__placeholder__") continue;
+		if (isTestEspoContact(c)) continue;
 		const lead = String(c.lead_source ?? c.source ?? "(none)");
 		rowFor(lead).contact_count += 1;
 	}
@@ -675,14 +714,18 @@ function espocrmFunnel(contacts, opportunities) {
 			(a, b) =>
 				b.open_pipeline_value - a.open_pipeline_value ||
 				b.open_opportunities - a.open_opportunities ||
-				b.contact_count - a.contact_count
+				b.contact_count - a.contact_count ||
+				b.lead_count - a.lead_count
 		);
 }
 
-function espocrmEmail(contacts, campaigns) {
-	if (!contacts && !campaigns) return null;
+function espocrmEmail(contacts, campaigns, leads) {
+	if (!contacts && !campaigns && !leads) return null;
+	const leadRows = (leads || []).filter(
+		(l) => String(l.lead_id ?? "") !== "__placeholder__" && !isTestEspoContact(l)
+	);
 	const contactRows = (contacts || []).filter(
-		(c) => String(c.contact_id ?? "") !== "__placeholder__"
+		(c) => String(c.contact_id ?? "") !== "__placeholder__" && !isTestEspoContact(c)
 	);
 	const campaignRows = (campaigns || []).filter(
 		(c) =>
@@ -694,6 +737,8 @@ function espocrmEmail(contacts, campaigns) {
 	const clicked = campaignRows.reduce((a, c) => a + (Number(c.clicked_count) || 0), 0);
 	return [
 		{
+			total_leads: leadRows.length,
+			leads_with_email: leadRows.filter((l) => String(l.email ?? "").includes("@")).length,
 			total_contacts: contactRows.length,
 			total_campaigns: campaignRows.length,
 			emails_sent: sent,
@@ -1417,13 +1462,14 @@ async function main() {
 				: sectionErr("linkedin_ads_audience", "missing ad demographics json")
 	);
 	const contacts = await safeParquet("lake/espocrm-contacts/contacts.parquet");
+	const leads = await safeParquet("lake/espocrm-leads/leads.parquet");
 	const opportunities = await safeParquet("lake/espocrm-opportunities/opportunities.parquet");
 	const campaigns = await safeParquet("lake/espocrm-campaigns/campaigns.parquet");
-	const funnel = espocrmFunnel(contacts, opportunities);
+	const funnel = espocrmFunnel(contacts, opportunities, leads);
 	sections.push(
 		funnel ? sectionOk("espocrm_funnel", funnel) : sectionErr("espocrm_funnel", "missing espocrm parquet")
 	);
-	const email = espocrmEmail(contacts, campaigns);
+	const email = espocrmEmail(contacts, campaigns, leads);
 	sections.push(
 		email ? sectionOk("espocrm_email", email) : sectionErr("espocrm_email", "missing espocrm contacts/campaigns parquet")
 	);
@@ -1621,6 +1667,7 @@ async function main() {
 		"lake/sentry-issues/issues.parquet",
 		"lake/linkedin-ads/insights.parquet",
 		"lake/espocrm-contacts/contacts.parquet",
+		"lake/espocrm-leads/leads.parquet",
 		"lake/n8n-workflows/workflows.parquet",
 		"lake/postiz-posts/posts.parquet",
 		"lake/socialauto-accounts/accounts.json",
@@ -1665,6 +1712,7 @@ async function main() {
 export {
 	espocrmFunnel,
 	espocrmEmail,
+	isTestEspoContact,
 	linkedinAdsDailyTruth,
 	stripeRevenueDaily,
 	buildGscWeeklyGold,

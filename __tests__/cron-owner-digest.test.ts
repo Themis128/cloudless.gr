@@ -31,7 +31,10 @@ vi.mock("@/lib/client-portals", async (importOriginal) => {
   return { ...actual, readPortals: mockReadPortals };
 });
 vi.mock("@/lib/content-calendar", () => ({ getCalendarItems: mockGetCalendarItems }));
-vi.mock("@/lib/espocrm", () => ({ listContacts: mockListContacts }));
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
+  listAllContacts: mockListContacts,
+}));
 vi.mock("@/lib/integrations", () => ({ isConfiguredAsync: mockIsConfiguredAsync }));
 
 import { GET } from "@/app/api/cron/owner-digest/route";
@@ -65,8 +68,9 @@ describe("GET /api/cron/owner-digest", () => {
   it("posts a digest with lead, content, review, payment, and health counts", async () => {
     const recent = new Date(Date.now() - DAY_MS).toISOString();
     mockListContacts.mockResolvedValue([
-      { properties: { createdate: recent } },
-      { properties: { createdate: "2020-01-01T00:00:00Z" } },
+      { emailAddress: "new@acme.com", createdAt: recent },
+      { emailAddress: "old@acme.com", createdAt: "2020-01-01T00:00:00Z" },
+      { emailAddress: "e2e-survey-1@example.com", createdAt: recent },
     ]);
     mockGetCalendarItems.mockResolvedValue([
       { status: "published" },

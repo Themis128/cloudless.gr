@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
-import { isEspoCRMConfigured, searchContacts, listContacts } from "@/lib/espocrm";
+import { isEspoCRMConfigured, searchContacts, listAllContacts } from "@/lib/espocrm";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -34,8 +34,8 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // All contacts (CRM) — uses lib/espocrm listContacts wrapper.
-    const contacts = await listContacts(limit);
+    // All contacts (CRM) — paginated full set, sliced to the requested limit.
+    const contacts = (await listAllContacts()).slice(0, limit);
     return NextResponse.json({
       contacts,
       total: contacts.length,

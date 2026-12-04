@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { contactDisplayName } from "@/lib/crm-contact-360-shared";
@@ -44,26 +44,51 @@ export default function AdminCRMPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [hiddenTestCount, setHiddenTestCount] = useState(0);
+  const [showTest, setShowTest] = useState(false);
 
+  // Poll + toggle can overlap; a sequence guard keeps a slow stale response
+  // from clobbering newer state when they resolve out of order.
+  const fetchSeq = useRef(0);
   const fetchContacts = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     try {
-      const res = await fetchWithAuth("/api/admin/crm/contacts?limit=50");
+      const res = await fetchWithAuth(
+        `/api/admin/crm/contacts?limit=50${showTest ? "&includeTest=1" : ""}`
+      );
       if (!res.ok) {
         if (res.status === 503) throw new Error("EspoCRM not configured");
         throw new Error(`HTTP ${res.status}`);
       }
-      const data = (await res.json()) as { contacts: Contact[] };
+      const data = (await res.json()) as {
+        contacts: Contact[];
+        testContactsHidden?: number;
+      };
+      if (seq !== fetchSeq.current) return;
       setContacts(data.contacts ?? []);
+      setHiddenTestCount(data.testContactsHidden ?? 0);
     } catch (err) {
+      if (seq !== fetchSeq.current) return;
       setError(err instanceof Error ? err.message : "Failed to load contacts");
     } finally {
-      setLoading(false);
+      if (seq === fetchSeq.current) setLoading(false);
     }
-  }, []);
+  }, [showTest]);
 
   // Visibility-gated polling — pauses while the tab is hidden to avoid
   // amplifying Cloudflare Worker / API request volume.
   useVisiblePoll(fetchContacts, 10_000);
+
+  // Refetch when the test-contact toggle flips (fetchContacts identity
+  // changes with showTest); skip the mount call — the poll already fires one.
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    fetchContacts().catch(() => {});
+  }, [fetchContacts]);
 
   const filtered = contacts.filter((c) => {
     const q = search.toLowerCase();
@@ -231,7 +256,7 @@ export default function AdminCRMPage() {
       </div>
 
       {/* Search */}
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-4">
         <input
           type="text"
           placeholder="Search by name, email, or company…"
@@ -239,6 +264,18 @@ export default function AdminCRMPage() {
           onChange={(e) => setSearch(e.target.value)}
           className="bg-void-light focus:border-neon-magenta/50 w-full max-w-md rounded-lg border border-slate-800 px-4 py-3 font-mono text-sm text-white transition-colors placeholder:text-slate-600 focus:outline-none"
         />
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 font-mono text-xs text-slate-400">
+          <input
+            type="checkbox"
+            checked={showTest}
+            onChange={(e) => setShowTest(e.target.checked)}
+            className="accent-neon-magenta"
+          />
+          Show test contacts
+          {!showTest && hiddenTestCount > 0 && (
+            <span className="text-slate-500">({hiddenTestCount} hidden)</span>
+          )}
+        </label>
       </div>
 
       {content}

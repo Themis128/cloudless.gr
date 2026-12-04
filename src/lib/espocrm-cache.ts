@@ -86,7 +86,9 @@ export async function invalidateKey(
 /** Clear list + pipeline aggregates after mutating writes. */
 export async function invalidateEspoListCaches(): Promise<void> {
   await Promise.all([
-    invalidatePrefix("espocrm:listContacts"),
+    invalidatePrefix("espocrm:listAllContacts"),
+    invalidatePrefix("espocrm:listLeads"),
+    invalidatePrefix("espocrm:listAllLeads"),
     invalidatePrefix("espocrm:listCompanies"),
     invalidatePrefix("espocrm:listTickets"),
     invalidatePrefix("espocrm:listDeals"),

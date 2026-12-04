@@ -46,6 +46,18 @@ const contactSchema = new ParquetSchema({
 	modified_at: { type: "UTF8", optional: true },
 });
 
+const leadSchema = new ParquetSchema({
+	lead_id: { type: "UTF8" },
+	email: { type: "UTF8", optional: true },
+	first_name: { type: "UTF8", optional: true },
+	last_name: { type: "UTF8", optional: true },
+	status: { type: "UTF8", optional: true },
+	source: { type: "UTF8", optional: true },
+	account_name: { type: "UTF8", optional: true },
+	created_at: { type: "UTF8", optional: true },
+	modified_at: { type: "UTF8", optional: true },
+});
+
 const accountSchema = new ParquetSchema({
 	account_id: { type: "UTF8" },
 	name: { type: "UTF8", optional: true },
@@ -121,6 +133,10 @@ function backoffMs(attempt) {
 function shouldRetry(status, bodyLen) {
 	if (status >= 500) return true;
 	if (status === 429) return true;
+	// EspoCRM/Apache in front of the API intermittently answers 401 (empty
+	// body) to bursts of valid X-Api-Key requests — observed 2026-12-04 while
+	// probing /Lead pagination. A real bad key still fails after retries.
+	if (status === 401) return true;
 	if (status === 404 && bodyLen === 0) return true;
 	return false;
 }
@@ -217,6 +233,19 @@ function mapContact(c) {
 		modified_at: toStr(c.modifiedAt),
 	};
 }
+function mapLead(l) {
+	return {
+		lead_id: l.id,
+		email: toStr(l.emailAddress),
+		first_name: toStr(l.firstName),
+		last_name: toStr(l.lastName),
+		status: toStr(l.status),
+		source: toStr(l.source),
+		account_name: toStr(l.accountName),
+		created_at: toStr(l.createdAt),
+		modified_at: toStr(l.modifiedAt),
+	};
+}
 function mapAccount(a) {
 	return {
 		account_id: a.id,
@@ -310,6 +339,24 @@ async function main() {
 			schema: contactSchema,
 			file: "contacts.parquet",
 			s3: "lake/espocrm-contacts/contacts.parquet",
+		},
+		{
+			entity: "Lead",
+			select: [
+				"id",
+				"emailAddress",
+				"firstName",
+				"lastName",
+				"status",
+				"source",
+				"accountName",
+				"createdAt",
+				"modifiedAt",
+			],
+			map: mapLead,
+			schema: leadSchema,
+			file: "leads.parquet",
+			s3: "lake/espocrm-leads/leads.parquet",
 		},
 		{
 			entity: "Account",

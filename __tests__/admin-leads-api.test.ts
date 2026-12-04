@@ -5,14 +5,14 @@ const {
   mockRequireAdmin,
   mockIsConfiguredAsync,
   mockListContacts,
-  mockListLeads,
+  mockListAllLeads,
   mockPingEspoCRM,
   mockReadPendingClients,
 } = vi.hoisted(() => ({
   mockRequireAdmin: vi.fn(),
   mockIsConfiguredAsync: vi.fn(),
   mockListContacts: vi.fn(),
-  mockListLeads: vi.fn(),
+  mockListAllLeads: vi.fn(),
   mockPingEspoCRM: vi.fn(),
   mockReadPendingClients: vi.fn(),
 }));
@@ -27,9 +27,10 @@ vi.mock("@/lib/integrations", () => ({
     }
   },
 }));
-vi.mock("@/lib/espocrm", () => ({
-  listContacts: mockListContacts,
-  listLeads: mockListLeads,
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
+  listAllContacts: mockListContacts,
+  listAllLeads: mockListAllLeads,
   pingEspoCRM: mockPingEspoCRM,
 }));
 vi.mock("@/lib/pending-clients", () => ({
@@ -66,7 +67,7 @@ beforeEach(() => {
   mockRequireAdmin.mockResolvedValue({ ok: true });
   mockIsConfiguredAsync.mockResolvedValue(true);
   mockListContacts.mockResolvedValue([ESPOCRM_CONTACT]);
-  mockListLeads.mockResolvedValue([]);
+  mockListAllLeads.mockResolvedValue([]);
   mockPingEspoCRM.mockResolvedValue(true);
   mockReadPendingClients.mockResolvedValue([]);
 });
@@ -134,7 +135,7 @@ describe("GET /api/admin/leads", () => {
 
   it("merges EspoCRM lead records with tier/campaign interest extraction", async () => {
     mockListContacts.mockResolvedValue([]);
-    mockListLeads.mockResolvedValue([
+    mockListAllLeads.mockResolvedValue([
       {
         id: "l1",
         emailAddress: "lead@acme.com",
@@ -199,14 +200,22 @@ describe("GET /api/admin/leads", () => {
   });
 
   it("caps the limit parameter at 100", async () => {
-    await GET(makeRequest("http://localhost/api/admin/leads?limit=5000"));
-    expect(mockListContacts).toHaveBeenCalledWith(100);
+    mockListContacts.mockResolvedValue(
+      Array.from({ length: 150 }, (_, i) => ({
+        id: `c${i}`,
+        emailAddress: `user${i}@acme${i}.com`,
+        firstName: `User${i}`,
+      }))
+    );
+    const res = await GET(makeRequest("http://localhost/api/admin/leads?limit=5000"));
+    const body = await res.json();
+    expect(body.leads).toHaveLength(100);
   });
 
   it("returns 500 on unexpected errors", async () => {
     mockReadPendingClients.mockRejectedValue(new Error("disk on fire"));
     mockListContacts.mockRejectedValue(new Error("api down"));
-    mockListLeads.mockRejectedValue(new Error("api down"));
+    mockListAllLeads.mockRejectedValue(new Error("api down"));
     // Promise.allSettled absorbs both failures → empty result, not a 500.
     const res = await GET(makeRequest());
     expect(res.status).toBe(200);
@@ -328,7 +337,7 @@ describe("GET /api/admin/leads", () => {
         description: "Service: audit",
       },
     ]);
-    mockListLeads.mockResolvedValue([
+    mockListAllLeads.mockResolvedValue([
       {
         id: "l1",
         emailAddress: "jane@acme.com",

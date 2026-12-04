@@ -38,13 +38,21 @@ vi.mock("@/lib/campaigns/meta-ads", () => ({
   isMetaAdsConfigured: m.isMetaAdsConfigured,
   getMetaInsights: m.getMetaInsights,
 }));
-vi.mock("@/lib/espocrm", () => ({ listContacts: m.listContacts }));
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
+  listAllContacts: m.listContacts,
+}));
 vi.mock("@/lib/integrations", () => ({ isConfiguredAsync: m.isConfiguredAsync }));
 vi.mock("@/lib/stripe-analytics-read", () => ({
   getStripeAnalyticsSnapshot: m.getStripeAnalyticsSnapshot,
 }));
 
-import { getGeminiApiKey, isGeminiConfigured, verifyGeminiKey, callGemini } from "@/lib/gemini-admin";
+import {
+  getGeminiApiKey,
+  isGeminiConfigured,
+  verifyGeminiKey,
+  callGemini,
+} from "@/lib/gemini-admin";
 import { buildRoiSummary } from "@/lib/roi";
 
 const mockFetch = vi.fn();
@@ -126,9 +134,9 @@ describe("buildRoiSummary", () => {
     m.isConfiguredAsync.mockResolvedValue(true);
     const recent = new Date().toISOString();
     m.listContacts.mockResolvedValue([
-      { properties: { createdate: recent } },
-      { properties: { createdate: "2020-01-01" } },
-      { properties: {} },
+      { emailAddress: "new@acme.com", createdAt: recent },
+      { emailAddress: "old@acme.com", createdAt: "2020-01-01" },
+      { emailAddress: "no-date@acme.com" },
     ]);
     m.getStripeAnalyticsSnapshot.mockResolvedValue({ totals: { revenueMinor: 99_900 } });
 

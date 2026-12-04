@@ -32,7 +32,11 @@ import {
 const PAGE_SIZE = 100;
 const MAX_LIMIT = 100;
 const MAX_RETRIES = 3;
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+// EspoCRM/Apache intermittently answers 401 (empty body) to bursts of valid
+// X-Api-Key requests — observed 2026-12-04 during /Lead pagination probing.
+// A genuinely bad key still surfaces after retries since we return the
+// final response rather than throwing.
+const RETRYABLE_STATUS = new Set([401, 429, 500, 502, 503, 504]);
 
 /** Strip CR/LF so user-controlled values can't forge extra log lines. */
 const safeLog = (v: unknown): string => String(v).replace(/\n/g, "").replace(/\r/g, "");
@@ -605,23 +609,74 @@ export async function listLeads(limit = 20): Promise<unknown[]> {
   return value;
 }
 
-export async function listContacts(limit = 10): Promise<unknown[]> {
-  const clamped = clampLimit(limit, 10);
-  const { value } = await readThrough(
-    "espocrm:listContacts",
-    { limit: clamped },
-    async () => {
-      try {
-        const res = await espoFetch(`/Contact?maxSize=${clamped}`);
-        if (!res.ok) return [];
-        return (((await res.json()) as { list: unknown[] }).list ?? []) as unknown[];
-      } catch {
-        return [];
-      }
-    },
-    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
-  );
-  return value;
+/**
+ * Parse an EspoCRM datetime to epoch millis. EspoCRM renders DATETIME fields
+ * as "YYYY-MM-DD HH:MM:SS" (UTC, space-separated) while most callers compare
+ * against `toISOString()` output — naive string comparison drops same-day
+ * records because " " sorts before "T". Returns null for unparseable input.
+ */
+export function espoDateToMs(value: string | undefined | null): number | null {
+  if (!value) return null;
+  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Every Lead record, newest first. listLeads caps at MAX_LIMIT (100) — the
+ * EspoCRM Lead table already holds 700+ rows, so single-page callers silently
+ * lose older emailable leads. The admin Lead Inbox needs the full set; it
+ * filters out email-less rows itself.
+ */
+export async function listAllLeads(): Promise<unknown[]> {
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllLeads",
+      {},
+      // Let fetch errors throw out of the fetcher: readThrough then serves the
+      // stale cache instead of caching a bogus empty list for the full TTL.
+      () =>
+        espoListAll("Lead", {
+          orderBy: "createdAt",
+          order: "desc",
+          select:
+            "id,emailAddress,firstName,lastName,accountName,source,status,description,createdAt",
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every Contact record, newest first — single-page callers silently lose
+ * rows once the table outgrows the maxSize cap. Admin surfaces and counts
+ * need the full set.
+ */
+export async function listAllContacts(): Promise<unknown[]> {
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllContacts",
+      {},
+      // Let fetch errors throw out of the fetcher: readThrough then serves the
+      // stale cache instead of caching a bogus empty list for the full TTL.
+      () =>
+        espoListAll("Contact", {
+          orderBy: "createdAt",
+          order: "desc",
+          // NB: Contact has no source/status/leadSource fields in this EspoCRM
+          // (no DB columns, `where leadSource` 400s) — unknown select fields
+          // are silently ignored, so only real Contact fields belong here.
+          select: "id,name,emailAddress,firstName,lastName,accountName,description,createdAt",
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch {
+    return [];
+  }
 }
 
 export async function getContact(id: string): Promise<Record<string, unknown> | null> {
@@ -643,6 +698,32 @@ export async function getContact(id: string): Promise<Record<string, unknown> | 
   return value;
 }
 
+/**
+ * Delete a Contact record (`DELETE /Contact/{id}` — EspoCRM returns `true`).
+ * Returns false for invalid ids, non-ok responses, or transport errors.
+ * Clears the contact + list caches so admin surfaces reflect the removal.
+ */
+export async function deleteContact(id: string): Promise<boolean> {
+  if (!isEspoRecordId(id)) return false;
+  try {
+    const res = await espoFetch(`/Contact/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) {
+      // A retried DELETE can 404 because the first (dropped-response) attempt
+      // already removed the record — either way it is absent now, so clear the
+      // caches before reporting the miss.
+      if (res.status === 404) {
+        await invalidateEspoContactCaches(id).catch(() => {});
+      }
+      console.warn("[EspoCRM] deleteContact failed for", safeLog(id), res.status);
+      return false;
+    }
+    await invalidateEspoContactCaches(id).catch(() => {});
+    return true;
+  } catch (err) {
+    console.error("[EspoCRM] deleteContact error:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
 async function listContactLink(contactId: string, link: string): Promise<unknown[]> {
   if (!isEspoRecordId(contactId)) return [];
   const pk =

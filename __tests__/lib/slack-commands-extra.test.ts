@@ -7,6 +7,7 @@ vi.mock("@/lib/gsc", () => ({
 }));
 vi.mock("@/lib/espocrm", () => ({
   isEspoCRMConfigured: vi.fn().mockResolvedValue(false),
+  listAllContacts: vi.fn().mockResolvedValue([]),
   getPipelineStats: vi.fn().mockResolvedValue({ totalDeals: 0, totalValue: 0, byStage: {} }),
   listDeals: vi.fn().mockResolvedValue([]),
 }));

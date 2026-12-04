@@ -85,7 +85,7 @@ describe("newsletter helpers", () => {
 });
 
 describe("list helpers degrade to []", () => {
-  it.each(["listLeads", "listContacts", "listTickets", "listDeals", "listOwners"])(
+  it.each(["listLeads", "listTickets", "listDeals", "listOwners"])(
     "%s ok / !ok / throw",
     async (name) => {
       const m = (await lib()) as Record<string, (l?: number) => Promise<unknown[]>>;
@@ -99,12 +99,12 @@ describe("list helpers degrade to []", () => {
   );
 
   it("clamps limit to MAX and falls back on NaN", async () => {
-    const { listContacts } = await lib();
+    const { listLeads } = await lib();
     mockFetch.mockResolvedValue(listResp([]));
-    await listContacts(99999);
+    await listLeads(99999);
     expect(url()).toContain("maxSize=100"); // MAX_LIMIT
-    await listContacts(NaN);
-    expect(url()).toContain("maxSize=10");
+    await listLeads(NaN);
+    expect(url()).toContain("maxSize=20");
   });
 
   it("getContact: invalid id → null; !ok → null; ok → record", async () => {

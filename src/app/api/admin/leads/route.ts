@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { isConfiguredAsync } from "@/lib/integrations";
-import { listContacts, listLeads, pingEspoCRM } from "@/lib/espocrm";
+import { listAllContacts, listAllLeads, pingEspoCRM, espoDateToMs } from "@/lib/espocrm";
 import { readPendingClients, PLAN_LABELS } from "@/lib/pending-clients";
+import { isTestLead } from "@/lib/test-leads";
 import { mapIntegrationError } from "@/lib/api-errors";
 
 /**
@@ -65,34 +66,8 @@ function extractServiceInterest(description?: string): string | undefined {
   return service || undefined;
 }
 
-// E2E suites and manual webhook tests write real records into production
-// EspoCRM (e2e-survey-*@example.com, e2e-webhook*@cloudless.gr, "Devin E2E …"
-// names). They can never be real prospects, so the inbox hides them by
-// default; ?includeTest=1 opts back in.
-const RESERVED_EMAIL_DOMAINS = new Set([
-  "example.com",
-  "example.org",
-  "example.net",
-  "example.edu",
-  "localhost",
-  "invalid",
-  "test",
-]);
-const RESERVED_TLDS = new Set(["test", "invalid", "localhost", "example"]);
-
-function isTestEmail(email: string): boolean {
-  const at = email.lastIndexOf("@");
-  if (at < 0) return false;
-  const local = email.slice(0, at).toLowerCase();
-  const domain = email.slice(at + 1).toLowerCase();
-  if (domain === "cloudless.gr" || RESERVED_EMAIL_DOMAINS.has(domain)) return true;
-  if (RESERVED_TLDS.has(domain.split(".").pop() ?? "")) return true;
-  return /^e2e([-.]|$)/.test(local) || /[+.](e2e|test)([-.]|$)/.test(local);
-}
-
-function isTestLead(lead: UnifiedLead): boolean {
-  return isTestEmail(lead.email) || /\be2e\b/i.test(lead.name);
-}
+// Test/E2E records are hidden by default; ?includeTest=1 opts back in.
+// Detection lives in @/lib/test-leads (shared with ROI + Slack digests).
 
 function mergeLead(map: Map<string, UnifiedLead>, lead: UnifiedLead): void {
   const key = lead.email.toLowerCase();
@@ -107,8 +82,12 @@ function mergeLead(map: Map<string, UnifiedLead>, lead: UnifiedLead): void {
   existing.interest = existing.interest ?? lead.interest;
   existing.status = existing.status ?? lead.status;
   existing.portalStatus = existing.portalStatus ?? lead.portalStatus;
-  // Keep the earliest creation date (first touch).
-  if (lead.createdAt && (!existing.createdAt || lead.createdAt < existing.createdAt)) {
+  // Keep the earliest creation date (first touch). Compare as millis —
+  // EspoCRM uses space-separated UTC datetimes while the portal uses ISO,
+  // and naive string comparison breaks across the two formats.
+  const leadMs = espoDateToMs(lead.createdAt);
+  const existingMs = espoDateToMs(existing.createdAt);
+  if (leadMs !== null && (existingMs === null || leadMs < existingMs)) {
     existing.createdAt = lead.createdAt;
   }
 }
@@ -125,8 +104,8 @@ export async function GET(request: NextRequest) {
     const includeTest = searchParams.get("includeTest") === "1";
 
     const [contactsResult, leadsResult, pendingResult, espoPing] = await Promise.allSettled([
-      espocrmConfigured ? listContacts(limit) : Promise.resolve([]),
-      espocrmConfigured ? listLeads(limit) : Promise.resolve([]),
+      espocrmConfigured ? listAllContacts() : Promise.resolve([]),
+      espocrmConfigured ? listAllLeads() : Promise.resolve([]),
       readPendingClients(),
       espocrmConfigured ? pingEspoCRM() : Promise.resolve(false),
     ]);
@@ -142,7 +121,7 @@ export async function GET(request: NextRequest) {
     if (leadsResult.status === "rejected") warnings.push("EspoCRM leads unavailable");
     if (pendingResult.status === "rejected") warnings.push("Portal enrollments unavailable");
     if (espocrmConfigured && espoPing.status === "fulfilled" && !espoPing.value) {
-      // listContacts/listLeads return [] on failure — the probe is the only
+      // listContacts/listAllLeads return [] on failure — the probe is the only
       // way to tell "EspoCRM empty" apart from "EspoCRM down".
       warnings.push("EspoCRM unreachable — contact/lead lists may be empty");
     }
@@ -201,7 +180,9 @@ export async function GET(request: NextRequest) {
 
     const all = [...map.values()];
     const visible = includeTest ? all : all.filter((lead) => !isTestLead(lead));
-    const leads = visible.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    const leads = visible
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .slice(0, limit);
 
     return NextResponse.json({
       leads,

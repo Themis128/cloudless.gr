@@ -75,11 +75,11 @@ describe("espoFetch", () => {
       ESPOCRM_BASE_URL: "https://espo.example/",
       ESPOCRM_API_KEY: "secret",
     });
-    const { listContacts } = await lib();
+    const { listTickets } = await lib();
     mockFetch.mockResolvedValueOnce(listResp([]));
-    await listContacts(3);
+    await listTickets(3);
     const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe("https://espo.example/api/v1/Contact?maxSize=3");
+    expect(url).toBe("https://espo.example/api/v1/Case?maxSize=3");
     expect(init.headers["X-Api-Key"]).toBe("secret");
   });
 
@@ -93,7 +93,6 @@ describe("espoFetch", () => {
 describe("list helpers degrade to [] on non-ok or list-less responses", () => {
   const cases = [
     ["listLeads", (l: Awaited<ReturnType<typeof lib>>) => l.listLeads(5)],
-    ["listContacts", (l: Awaited<ReturnType<typeof lib>>) => l.listContacts(5)],
     ["listTickets", (l: Awaited<ReturnType<typeof lib>>) => l.listTickets(5)],
     ["listCompanies", (l: Awaited<ReturnType<typeof lib>>) => l.listCompanies(5)],
     ["listDeals", (l: Awaited<ReturnType<typeof lib>>) => l.listDeals(5)],
@@ -338,8 +337,9 @@ describe("searchContacts attribute mapping", () => {
 
   it("throws on a non-ok search", async () => {
     const { searchContacts } = await lib();
-    mockFetch.mockResolvedValueOnce(bad(401));
-    await expect(searchContacts("email", "x")).rejects.toThrow("EspoCRM search failed 401");
+    // 403 is non-retryable; 401 is retried (intermittent Apache auth blips).
+    mockFetch.mockResolvedValueOnce(bad(403));
+    await expect(searchContacts("email", "x")).rejects.toThrow("EspoCRM search failed 403");
   });
 });
 
