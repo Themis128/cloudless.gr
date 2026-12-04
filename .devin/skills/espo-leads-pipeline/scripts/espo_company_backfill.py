@@ -28,6 +28,7 @@ the cu130-slim .env fallback.
 
 Exit: 0 ok / 1 partial errors / 2 infra.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,23 +53,43 @@ BASE = (os.environ.get("ESPOCRM_BASE_URL") or "").rstrip("/")
 KEY = os.environ.get("ESPOCRM_API_KEY") or ""
 
 JUNK_RE = re.compile(r"^[\W_0-9]+$")
-PLACEHOLDERS = {"n/a", "na", "none", "unknown", "-", "--", "test", "nn",
-                "freelancer", "self employed", "self-employed",
-                "private", "private company", "personal", "individual",
-                "independent", "stealth startup", "nomad career",
-                "education management", "auxiliar administrativo",
-                "liber-profesionist", "disabled survivor of cptsd",
-                "μεμονωμένη επιχείρηση"}
+PLACEHOLDERS = {
+    "n/a",
+    "na",
+    "none",
+    "unknown",
+    "-",
+    "--",
+    "test",
+    "nn",
+    "freelancer",
+    "self employed",
+    "self-employed",
+    "private",
+    "private company",
+    "personal",
+    "individual",
+    "independent",
+    "stealth startup",
+    "nomad career",
+    "education management",
+    "auxiliar administrativo",
+    "liber-profesionist",
+    "disabled survivor of cptsd",
+    "μεμονωμένη επιχείρηση",
+}
 # Free-text accountName values that are people, not companies
-_PERSON_NAMES = {"farida gupta", "dr. robert holloway, ph.d.",
-                 "sarantis karydas", "mihal grameno",
-                 "rachel darden - lifestyle & health coach",
-                 "perfectaki able",
-                 "krish & partners - digital transformation & "
-                 "productivity specialists uk-sl"}
+_PERSON_NAMES = {
+    "farida gupta",
+    "dr. robert holloway, ph.d.",
+    "sarantis karydas",
+    "mihal grameno",
+    "rachel darden - lifestyle & health coach",
+    "perfectaki able",
+    "krish & partners - digital transformation & " "productivity specialists uk-sl",
+}
 # names that are people, not companies — skip by heuristic below
-_OWNER_NAMES = {"themis baltzakis", "themistoklis baltzakis",
-                "cloudless", "cloudless.gr"}
+_OWNER_NAMES = {"themis baltzakis", "themistoklis baltzakis", "cloudless", "cloudless.gr"}
 
 
 def normalize(name: str) -> str:
@@ -80,24 +101,28 @@ _NONCOMPANY_RE = re.compile(r"freelanc|self.?employ|ανεξάρτητ|ιδιώ�
 
 def is_junk(name: str) -> bool:
     low = name.lower()
-    return (len(name) < 2 or JUNK_RE.match(name) is not None
-            or low in PLACEHOLDERS or low in _OWNER_NAMES
-            or low in _PERSON_NAMES
-            or _NONCOMPANY_RE.search(low) is not None)
+    return (
+        len(name) < 2
+        or JUNK_RE.match(name) is not None
+        or low in PLACEHOLDERS
+        or low in _OWNER_NAMES
+        or low in _PERSON_NAMES
+        or _NONCOMPANY_RE.search(low) is not None
+    )
 
 
-async def espo_get(client: httpx.AsyncClient, path: str,
-                   params: dict | None = None) -> dict:
-    r = await client.get(f"{BASE}/api/v1{path}",
-                         headers={"X-Api-Key": KEY}, params=params or {})
+async def espo_get(client: httpx.AsyncClient, path: str, params: dict | None = None) -> dict:
+    r = await client.get(f"{BASE}/api/v1{path}", headers={"X-Api-Key": KEY}, params=params or {})
     r.raise_for_status()
     return r.json()
 
 
-async def espo_post(client: httpx.AsyncClient, path: str,
-                    payload: dict) -> dict:
-    r = await client.post(f"{BASE}/api/v1{path}", headers={
-        "X-Api-Key": KEY, "Content-Type": "application/json"}, json=payload)
+async def espo_post(client: httpx.AsyncClient, path: str, payload: dict) -> dict:
+    r = await client.post(
+        f"{BASE}/api/v1{path}",
+        headers={"X-Api-Key": KEY, "Content-Type": "application/json"},
+        json=payload,
+    )
     r.raise_for_status()
     return r.json()
 
@@ -105,9 +130,9 @@ async def espo_post(client: httpx.AsyncClient, path: str,
 async def paged_leads(client: httpx.AsyncClient) -> list[dict]:
     out, off = [], 0
     while True:
-        d = await espo_get(client, "/Lead", {
-            "maxSize": 200, "offset": off,
-            "select": "id,accountName,status"})
+        d = await espo_get(
+            client, "/Lead", {"maxSize": 200, "offset": off, "select": "id,accountName,status"}
+        )
         out.extend(d.get("list", []))
         if len(out) >= (d.get("total") or 0) or not d.get("list"):
             return out
@@ -115,9 +140,17 @@ async def paged_leads(client: httpx.AsyncClient) -> list[dict]:
 
 
 async def account_exists(client: httpx.AsyncClient, name: str) -> bool:
-    d = await espo_get(client, "/Account", {
-        "where[0][type]": "equals", "where[0][attribute]": "name",
-        "where[0][value]": name, "maxSize": 1, "select": "id"})
+    d = await espo_get(
+        client,
+        "/Account",
+        {
+            "where[0][type]": "equals",
+            "where[0][attribute]": "name",
+            "where[0][value]": name,
+            "maxSize": 1,
+            "select": "id",
+        },
+    )
     return bool(d.get("list"))
 
 
@@ -134,16 +167,18 @@ async def main() -> int:
     async with httpx.AsyncClient(timeout=30) as client:
         leads = await paged_leads(client)
         names: dict[str, str] = {}
-        for l in leads:
-            raw = normalize(l.get("accountName") or "")
+        for lead in leads:
+            raw = normalize(lead.get("accountName") or "")
             if not raw or is_junk(raw):
                 continue
             names.setdefault(raw.lower(), raw)
         todo = list(names.values())
         if a.limit:
             todo = todo[: a.limit]
-        print(f"{len(leads)} leads -> {len(names)} distinct company names"
-              f" ({len(todo)} to process)")
+        print(
+            f"{len(leads)} leads -> {len(names)} distinct company names"
+            f" ({len(todo)} to process)"
+        )
 
         created = skipped = errors = 0
         for name in todo:
@@ -163,10 +198,11 @@ async def main() -> int:
                 errors += 1
                 print(f"  ERR {name!r}: {str(e)[:120]}", file=sys.stderr)
 
-        d = await espo_get(client, "/Account", {"maxSize": 1,
-                                                "select": "id"})
-        print(f"\ndone: created={created} existing={skipped} "
-              f"errors={errors} | Account total now: {d.get('total')}")
+        d = await espo_get(client, "/Account", {"maxSize": 1, "select": "id"})
+        print(
+            f"\ndone: created={created} existing={skipped} "
+            f"errors={errors} | Account total now: {d.get('total')}"
+        )
         return 1 if errors else 0
 
 
