@@ -60,6 +60,25 @@ vi.mock("@/lib/postiz", async (importOriginal) => {
   };
 });
 
+const sa = vi.hoisted(() => ({
+  isSocialAutoConfigured: vi.fn(),
+  listAccounts: vi.fn(),
+  getChannelAnalytics: vi.fn(),
+  getTopPosts: vi.fn(),
+  getPostMetrics: vi.fn(),
+}));
+vi.mock("@/lib/socialauto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/socialauto")>();
+  return {
+    ...actual,
+    isSocialAutoConfigured: sa.isSocialAutoConfigured,
+    listAccounts: sa.listAccounts,
+    getChannelAnalytics: sa.getChannelAnalytics,
+    getTopPosts: sa.getTopPosts,
+    getPostMetrics: sa.getPostMetrics,
+  };
+});
+
 import { POST as inboundEmail } from "@/app/api/slack/inbound-email/route";
 import { GET as postizSummary } from "@/app/api/admin/postiz/analytics/summary/route";
 import { SlackClient } from "@/lib/slack-notify";
@@ -97,9 +116,7 @@ describe("POST /api/slack/inbound-email", () => {
   it("503s when no ingest secret is configured", async () => {
     hoisted.slackSecret = "";
     hoisted.adminSecret = "";
-    const res = await inboundEmail(
-      emailReq({}, "")
-    );
+    const res = await inboundEmail(emailReq({}, ""));
     expect(res.status).toBe(503);
   });
 
@@ -110,15 +127,9 @@ describe("POST /api/slack/inbound-email", () => {
   });
 
   it("401s on missing/wrong secret (incl. length mismatch)", async () => {
-    expect(
-      (await inboundEmail(emailReq({}, ""))).status
-    ).toBe(401);
-    expect(
-      (await inboundEmail(emailReq({}, "wrong-length-x"))).status
-    ).toBe(401);
-    expect(
-      (await inboundEmail(emailReq({}, "ingest-secret"))).status
-    ).toBe(200);
+    expect((await inboundEmail(emailReq({}, ""))).status).toBe(401);
+    expect((await inboundEmail(emailReq({}, "wrong-length-x"))).status).toBe(401);
+    expect((await inboundEmail(emailReq({}, "ingest-secret"))).status).toBe(200);
   });
 
   it("400s on invalid JSON", async () => {
@@ -177,9 +188,7 @@ describe("POST /api/slack/inbound-email", () => {
     const post = vi.mocked(SlackClient).mock.results[0].value.post;
     const blocks = post.mock.calls[0][0].blocks as Array<Record<string, unknown>>;
     const context = blocks.find((b) => b.type === "context")!;
-    const ctxText = (
-      context.elements as Array<{ text: string }>
-    )[0].text;
+    const ctxText = (context.elements as Array<{ text: string }>)[0].text;
     expect(ctxText).toContain("class=human");
     expect(ctxText).toContain("spam 2");
     expect(ctxText).toContain("direct");
@@ -187,9 +196,7 @@ describe("POST /api/slack/inbound-email", () => {
 
   it("omits the excerpt section and context extras when absent", async () => {
     hoisted.classify = { cls: "alert", channel: "#ops", score: 9, reasons: [] };
-    const j = await (
-      await inboundEmail(emailReq({ from: "mon@x", subject: "cpu" }))
-    ).json();
+    const j = await (await inboundEmail(emailReq({ from: "mon@x", subject: "cpu" }))).json();
     expect(j.cls).toBe("alert");
     const post = vi.mocked(SlackClient).mock.results[0].value.post;
     const blocks = post.mock.calls[0][0].blocks as Array<Record<string, unknown>>;
@@ -197,14 +204,12 @@ describe("POST /api/slack/inbound-email", () => {
       blocks.filter((b) => b.type === "section" && !(b as { fields?: unknown }).fields)
     ).toHaveLength(0);
     const header = blocks.find((b) => b.type === "header")!;
-    expect(
-      (header.text as { text: string }).text
-    ).toContain("Mail alert");
-    const ctxText = ((
+    expect((header.text as { text: string }).text).toContain("Mail alert");
+    const ctxText = (
       blocks.find((b) => b.type === "context")!.elements as Array<{
         text: string;
       }>
-    )[0].text);
+    )[0].text;
     expect(ctxText).not.toContain("spam");
   });
 
@@ -219,10 +224,11 @@ describe("GET /api/admin/postiz/analytics/summary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiAuth.ok = true;
-    postiz.listPostizIntegrations.mockResolvedValue([]);
-    postiz.listPosts.mockResolvedValue([]);
-    postiz.getIntegrationAnalytics.mockResolvedValue([]);
-    postiz.getPostStats.mockResolvedValue([]);
+    sa.isSocialAutoConfigured.mockResolvedValue(true);
+    sa.listAccounts.mockResolvedValue([]);
+    sa.getChannelAnalytics.mockResolvedValue([]);
+    sa.getTopPosts.mockResolvedValue([]);
+    sa.getPostMetrics.mockResolvedValue([]);
   });
 
   it("requires admin", async () => {
@@ -230,111 +236,112 @@ describe("GET /api/admin/postiz/analytics/summary", () => {
     expect((await postizSummary(new NextRequest(SUMMARY))).status).toBe(401);
   });
 
-  it("returns empty when no integrations", async () => {
+  it("returns empty when no accounts", async () => {
     const j = await (await postizSummary(new NextRequest(SUMMARY))).json();
-    expect(j).toEqual({ channels: [], topPosts: [], totals: {} });
+    expect(j).toEqual({ channels: [], topPosts: [], totals: {}, lookbackDays: 30 });
   });
 
-  it("aggregates channel metrics, skipping disabled + failing integrations", async () => {
-    postiz.listPostizIntegrations.mockResolvedValue([
-      { id: "i1", name: "LI", identifier: "linkedin" },
-      { id: "i2", disabled: true },
-      { id: "i3", name: "IG", identifier: "instagram" },
+  it("aggregates channel metrics, skipping inactive + failing accounts", async () => {
+    sa.listAccounts.mockResolvedValue([
+      { id: "a1", platform: "linkedin", username: "li", display_name: "LI", status: "active" },
+      { id: "a2", platform: "x", username: "x", display_name: "X", status: "revoked" },
+      { id: "a3", platform: "ig", username: "ig", display_name: "IG", status: "active" },
     ]);
-    postiz.getIntegrationAnalytics.mockImplementation(async (id: string) => {
-      if (id === "i3") throw new Error("no analytics");
+    sa.getChannelAnalytics.mockImplementation(async (id: string) => {
+      if (id === "a3") throw new Error("no analytics");
       return [
         {
-          label: "followers",
+          label: "Followers",
           percentageChange: 5,
-          data: [{ total: 10 }, { total: 20 }],
+          data: [
+            { total: "10", date: "d" },
+            { total: "20", date: "d" },
+          ],
         },
-        { label: "posts", percentageChange: 0, data: [] },
+        { label: "Posts", percentageChange: 0, data: [] },
       ];
     });
     const j = await (await postizSummary(new NextRequest(SUMMARY))).json();
     expect(j.channels).toHaveLength(1);
-    expect(j.channels[0].metrics).toEqual({ followers: 20, posts: 0 });
-    expect(j.totals).toEqual({ followers: 20, posts: 0 });
+    expect(j.channels[0].metrics).toEqual({ Followers: 20, Posts: 0 });
+    expect(j.totals).toEqual({ Followers: 20, Posts: 0 });
     expect(j.lookbackDays).toBe(30);
+    expect(sa.getChannelAnalytics).toHaveBeenCalledWith("a1", 30);
   });
 
-  it("builds topPosts sorted by engagement, honoring caps", async () => {
-    postiz.listPostizIntegrations.mockResolvedValue([{ id: "i1" }]);
-    postiz.getIntegrationAnalytics.mockResolvedValue([]);
-    postiz.listPosts.mockResolvedValue([
-      {
-        id: "p1",
-        state: "PUBLISHED",
-        content: "a",
-        publishDate: "2026-01-01",
-        integration: { providerIdentifier: "linkedin" },
-      },
-      {
-        id: "p2",
-        state: "ERROR",
-        releaseId: "r",
-        content: "b",
-        publishDate: "2026-01-02",
-        integration: { identifier: "ig" },
-      },
-      { id: "p3", state: "DRAFT" },
+  it("builds topPosts with per-post detail for UUID ids", async () => {
+    sa.listAccounts.mockResolvedValue([
+      { id: "a1", platform: "linkedin", username: "li", display_name: "LI", status: "active" },
     ]);
-    postiz.getPostStats.mockImplementation(async (id: string) =>
-      id === "p1"
-        ? [
-            { label: "likes", data: [{ total: 5 }] },
-            { label: "comments", data: [{ total: 1 }] },
-            { label: "impressions", data: [{ total: 100 }] },
-          ]
-        : [
-            { label: "likes", data: [{ total: 50 }] },
-            { label: "replies", data: [{ total: 0 }] },
-            { label: "views", data: [{ total: 200 }] },
-          ]
-    );
+    sa.getTopPosts.mockResolvedValue([
+      {
+        post_id: "snap-1", // non-UUID → no detail fetch
+        content_text: "snap",
+        platform: "instagram",
+        impressions: 300,
+        engagement: 30,
+        engagement_rate: 10,
+        published_at: "2026-01-01T00:00:00Z",
+        external_url: null,
+      },
+      {
+        post_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        content_text: "real post",
+        platform: "linkedin",
+        impressions: 999,
+        engagement: 60,
+        engagement_rate: 6,
+        published_at: "2026-01-02T00:00:00Z",
+        external_url: null,
+      },
+    ]);
+    sa.getPostMetrics.mockResolvedValue([
+      {
+        post_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        platform: "linkedin",
+        impressions: 400,
+        clicks: 2,
+        likes: 40,
+        comments: 8,
+        shares: 4,
+        engagement_rate: 12.5,
+      },
+    ]);
     const j = await (await postizSummary(new NextRequest(SUMMARY))).json();
     expect(j.topPosts).toHaveLength(2);
-    expect(j.topPosts[0].id).toBe("p2"); // 50 engagement > 6
-    expect(j.topPosts[0].platform).toBe("ig");
-    expect(j.topPosts[0].comments).toBe(0); // replies fallback
-    expect(j.topPosts[0].impressions).toBe(200); // views fallback
-    expect(j.topPosts[1].likes).toBe(5);
+    expect(sa.getPostMetrics).toHaveBeenCalledTimes(1);
+    const uuidPost = j.topPosts.find((p: { id: string }) => p.id.includes("3fa8"));
+    expect(uuidPost.likes).toBe(40);
+    expect(uuidPost.comments).toBe(8);
+    expect(uuidPost.impressions).toBe(400); // detail rows win over aggregate
+    expect(uuidPost.engagementRate).toBe(12.5);
+    const snap = j.topPosts.find((p: { id: string }) => p.id === "snap-1");
+    expect(snap.impressions).toBe(300); // aggregate fallback
+    expect(snap.engagementRate).toBe(10);
   });
 
-  it("clamps the days param at 90 and skips posts whose stats fail", async () => {
-    postiz.listPostizIntegrations.mockResolvedValue([{ id: "i1" }]);
-    postiz.getIntegrationAnalytics.mockResolvedValue([]);
-    postiz.listPosts.mockResolvedValue([
-      { id: "p1", state: "PUBLISHED" },
-      { id: "p2", state: "PUBLISHED", integration: {} },
+  it("clamps the days param at 90", async () => {
+    sa.getTopPosts.mockResolvedValue([]);
+    await postizSummary(new NextRequest(`${SUMMARY}?days=200`));
+    expect(sa.getTopPosts).toHaveBeenCalledWith(90, 10);
+    expect(sa.getChannelAnalytics).not.toHaveBeenCalled();
+  });
+
+  it("returns topPosts [] when getTopPosts fails", async () => {
+    sa.listAccounts.mockResolvedValue([
+      { id: "a1", platform: "linkedin", username: "li", display_name: "LI", status: "active" },
     ]);
-    postiz.getPostStats.mockImplementation(async (id: string) => {
-      if (id === "p1") throw new Error("no stats");
-      return [];
-    });
-    const j = await (
-      await postizSummary(new NextRequest(`${SUMMARY}?days=200`))
-    ).json();
-    expect(j.lookbackDays).toBe(90);
-    expect(j.topPosts).toHaveLength(1);
-    expect(j.topPosts[0].platform).toBe("");
-  });
-
-  it("returns topPosts [] when listPosts itself fails", async () => {
-    postiz.listPostizIntegrations.mockResolvedValue([{ id: "i1" }]);
-    postiz.getIntegrationAnalytics.mockResolvedValue([]);
-    postiz.listPosts.mockRejectedValue(new Error("api down"));
+    sa.getTopPosts.mockRejectedValue(new Error("api down"));
     const j = await (await postizSummary(new NextRequest(SUMMARY))).json();
     expect(j.topPosts).toEqual([]);
+    expect(j.channels).toHaveLength(1);
   });
 
-  it("503s on PostizNotConfiguredError", async () => {
-    const { PostizNotConfiguredError } = await import("@/lib/postiz");
-    postiz.listPostizIntegrations.mockRejectedValue(
-      new PostizNotConfiguredError("not configured")
-    );
+  it("503s when SocialAuto is not configured", async () => {
+    sa.isSocialAutoConfigured.mockResolvedValue(false);
     const res = await postizSummary(new NextRequest(SUMMARY));
     expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("socialauto_not_configured");
+    expect(sa.listAccounts).not.toHaveBeenCalled();
   });
 });

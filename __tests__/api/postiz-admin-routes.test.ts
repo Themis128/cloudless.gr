@@ -488,6 +488,79 @@ describe("residual error-mapping tails", () => {
     expect(j.topPosts[0].engagementRate).toBe(8.75);
   });
 
+  it("analytics/summary: skips failed accounts, snapshot posts, empty detail", async () => {
+    sa.isSocialAutoConfigured.mockResolvedValue(true);
+    sa.listAccounts.mockResolvedValue([
+      { id: "ok", platform: "linkedin", username: null, display_name: null, status: "active" },
+      { id: "bad", platform: "x", username: "x", display_name: "X", status: "active" },
+    ]);
+    sa.getChannelAnalytics.mockImplementation(async (id: string) => {
+      if (id === "bad") throw new Error("no analytics");
+      return []; // empty metrics — still pushes the channel row
+    });
+    sa.getTopPosts.mockResolvedValue([
+      {
+        post_id: "snapshot-only", // non-UUID → no detail call
+        content_text: null,
+        platform: "instagram",
+        impressions: 700,
+        engagement: 21,
+        engagement_rate: 3.0,
+        published_at: null,
+        external_url: null,
+      },
+      {
+        post_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6", // UUID but 404 → []
+        content_text: "uuid post",
+        platform: "linkedin",
+        impressions: 500,
+        engagement: 42,
+        engagement_rate: 8.4,
+        published_at: "2026-12-01T10:00:00Z",
+        external_url: null,
+      },
+    ]);
+    sa.getPostMetrics.mockRejectedValue(new Error("404"));
+
+    const res = await summaryGet(req(`${P}/analytics/summary?days=abc`));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+
+    // bad account skipped; ok account falls back to platform name, empty metrics
+    expect(j.channels).toHaveLength(1);
+    expect(j.channels[0].name).toBe("linkedin account");
+    expect(j.channels[0].metrics).toEqual({});
+    expect(j.lookbackDays).toBe(30); // NaN days → default
+
+    expect(sa.getPostMetrics).toHaveBeenCalledTimes(1); // only the UUID post
+    expect(j.topPosts).toHaveLength(2);
+    // snapshot post: aggregate fallbacks (no detail rows)
+    expect(j.topPosts[0].impressions).toBe(700);
+    expect(j.topPosts[0].engagementRate).toBe(3.0);
+    expect(j.topPosts[0].content).toBe("");
+    // UUID post whose metrics 404'd: same aggregate fallbacks
+    expect(j.topPosts[1].impressions).toBe(500);
+    expect(j.topPosts[1].engagementRate).toBe(8.4);
+  });
+
+  it("analytics/summary: top-posts failure still returns channels", async () => {
+    sa.isSocialAutoConfigured.mockResolvedValue(true);
+    sa.listAccounts.mockResolvedValue([
+      { id: "a1", platform: "linkedin", username: "c", display_name: "C", status: "active" },
+    ]);
+    sa.getChannelAnalytics.mockResolvedValue([
+      { label: "Followers", data: [], percentageChange: 0 },
+    ]);
+    sa.getTopPosts.mockRejectedValue(new Error("upstream down"));
+
+    const res = await summaryGet(req(`${P}/analytics/summary`));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.channels).toHaveLength(1);
+    expect(j.channels[0].metrics.Followers).toBe(0); // empty data → ?? 0
+    expect(j.topPosts).toEqual([]);
+  });
+
   it("analytics/summary: 503 when SocialAuto not configured", async () => {
     sa.isSocialAutoConfigured.mockResolvedValue(false);
     const res = await summaryGet(req(`${P}/analytics/summary`));
