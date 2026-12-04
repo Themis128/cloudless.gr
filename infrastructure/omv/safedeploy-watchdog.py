@@ -102,9 +102,14 @@ WATCH_TARGETS = [
     # WSL localhostForwarding -> docker-proxy -> container, so it only fails
     # when the container or WSL itself is dead (vsock/NAT degradation shows
     # up here first). Public probe is alert-only (tunnel/DNS outages must
-    # not trigger restarts); the LAN probe owns remediation — docker restart
+    # not trigger restarts); the LAN probe owns remediation — compose up
     # covers the common case, and if WSL itself is down the cmd fails and
     # escalates to urgent (no auto-bounce: a WSL restart kills the stack).
+    # Remediation targets the socialauto-standalone compose — the canonical
+    # owner of the production stack since 2026-11-28. A bare `up -d` on the
+    # root cu130-slim file recreates ~30 duplicate-project containers and
+    # races standalone-owned names into hash-renamed orphan workers (the
+    # 2026-11-27 collision incident).
     (
         "wsl-social-api",
         "http://192.168.1.23:9390/metrics",
@@ -112,7 +117,7 @@ WATCH_TARGETS = [
         (
             "cmd",
             "timeout 120 ssh -o BatchMode=yes -o ConnectTimeout=5 "
-            "tbaltzakis@192.168.1.23 'wsl -d Ubuntu-24.04 docker compose -f /home/tbaltzakis/cu130-slim/docker-compose.yml up -d'",
+            "tbaltzakis@192.168.1.23 'wsl -d Ubuntu-24.04 docker compose -f /home/tbaltzakis/cu130-slim/deploy/socialauto-standalone/docker-compose.yml up -d'",
         ),
     ),
     (
