@@ -285,6 +285,41 @@ describe("getCloudflareCostSummary", () => {
     });
   });
 
+  it("ignores anchors from subscriptions that already ended", async () => {
+    process.env.CLOUDFLARE_BILLING_API_TOKEN = "tok";
+    process.env.CLOUDFLARE_ACCOUNT_ID = "acct1";
+    stubFetch((url) => {
+      if (url.includes("/billable-usage/info"))
+        return okJson({
+          covered: true,
+          subscriptions: [
+            // ended subscription with a later anchor — must not win
+            {
+              billing_cycle_anchor_timestamp: "2026-12-05T00:00:00Z",
+              end_timestamp: "2026-11-01T00:00:00Z",
+            },
+            {
+              billing_cycle_anchor_timestamp: "2026-11-15T00:00:00Z",
+              end_timestamp: null,
+            },
+            // unparseable end_timestamp → treated as still active, but its
+            // older anchor loses the sort anyway
+            {
+              billing_cycle_anchor_timestamp: "2026-10-20T00:00:00Z",
+              end_timestamp: "not-a-date",
+            },
+          ],
+        });
+      if (url.includes("/subscriptions")) return okJson([]);
+      if (url.includes("/billing/history")) return okJson([]);
+      if (url.includes("/billable-usage")) return okJson([]);
+      return errJson(404, url);
+    });
+    const out = await getCloudflareCostSummary();
+    // active anchor is the 15th → period Nov 15 → Dec 14 (not Dec 5 anchor)
+    expect(out.currentPeriod).toMatchObject({ start: "2026-11-15", end: "2026-12-14" });
+  });
+
   it("uses BillingPeriodStart when ChargePeriodStart is absent", async () => {
     process.env.CLOUDFLARE_BILLING_API_TOKEN = "tok";
     process.env.CLOUDFLARE_ACCOUNT_ID = "acct1";

@@ -194,11 +194,20 @@ function mapCharges(items: CfBillingItem[]): CfCharge[] {
     }));
 }
 
-/** Most recent billing_cycle_anchor_timestamp across info subscriptions. */
-function latestAnchorTs(info: CfUsageInfo): string | undefined {
+/** Most recent billing_cycle_anchor_timestamp across active info subscriptions. */
+function latestAnchorTs(info: CfUsageInfo, today: Date): string | undefined {
+  const now = today.getTime();
   return (info.subscriptions ?? [])
-    .map((s) => s.billing_cycle_anchor_timestamp)
-    .filter((t): t is string => Boolean(t))
+    .filter((s) => {
+      if (!s.billing_cycle_anchor_timestamp) return false;
+      // Skip subscriptions that already ended — they can't anchor a live period.
+      if (s.end_timestamp) {
+        const end = new Date(s.end_timestamp).getTime();
+        if (!Number.isNaN(end) && end < now) return false;
+      }
+      return true;
+    })
+    .map((s) => s.billing_cycle_anchor_timestamp as string)
     .sort((a, b) => a.localeCompare(b))
     .at(-1);
 }
@@ -331,7 +340,7 @@ export async function getCloudflareCostSummary(): Promise<CloudflareCostSummary>
   }
 
   const today = new Date();
-  const period = billingPeriod(latestAnchorTs(info), today);
+  const period = billingPeriod(latestAnchorTs(info, today), today);
 
   // Usage query must include the anchor day — look back far enough to cover
   // the current cycle even when the anchor hasn't occurred yet this month.

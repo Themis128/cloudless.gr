@@ -276,10 +276,14 @@ function CfSection({ cf }: Readonly<{ cf?: CfCost }>) {
   }
 
   const cfMax = Math.max(...cf.topServices.map((s) => s.total), 0.01);
+  // Intl.NumberFormat throws RangeError on malformed currency codes —
+  // billing APIs can return "", "EURO", or mixed case; fall back to USD.
+  const safeCurrency = (c?: string | null) =>
+    c && /^[A-Za-z]{3}$/.test(c) ? c.toUpperCase() : "USD";
   const fmtCf = (n: number, currency = "USD") =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency,
+      currency: safeCurrency(currency),
       maximumFractionDigits: 2,
     }).format(n);
 
