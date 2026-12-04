@@ -108,6 +108,85 @@ describe("appflowy-blog", () => {
     expect(posts[1].html).toBe("");
   });
 
+  it("uses CMS metadata for slugs, dates, taxonomy, read time, flags, SEO, and draft state", async () => {
+    configured([
+      view("[Blog] Published View Title", "published", "2026-08-13T23:32:06Z"),
+      view("[Blog] Draft View Title", "draft", "2026-08-13T23:32:00Z"),
+    ]);
+    const publishedMarkdown = [
+      "**Title**: Metadata Title",
+      "**Slug**: custom-slug",
+      "**Excerpt**: Explicit excerpt",
+      "**Date**: 2026-03-28",
+      "**Author**: Editorial Team",
+      "**Category**: Serverless",
+      "**Tags**: alpha, beta",
+      "**Published**: ✅",
+      "**Featured**: ✅",
+      "**Cover Image**: https://images.example/cover.png",
+      "**Read Time**: 6 min read",
+      "**SEO Title**: SEO override",
+      "**SEO Description**: SEO description",
+      "**Status**: Published",
+      "",
+      "---",
+      "",
+      "Intro paragraph.",
+      "",
+      "## Body heading",
+    ].join("\n");
+    const draftMarkdown = [
+      "**Title**: Draft Metadata Title",
+      "**Slug**: draft-slug",
+      "**Date**: ",
+      "**Category**: Cloud",
+      "**Published**: ☐",
+      "**ReadTime**: 11 min read",
+      "**Status**: Draft",
+      "",
+      "Draft body.",
+    ].join("\n");
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        ["published", publishedMarkdown],
+        ["draft", draftMarkdown],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+
+    const posts = await blog.getPosts();
+    const published = posts.find((post) => post.id === "published");
+    expect(published).toMatchObject({
+      slug: "custom-slug",
+      title: "Metadata Title",
+      excerpt: "Explicit excerpt",
+      date: "2026-03-28",
+      author: "Editorial Team",
+      category: "Serverless",
+      tags: ["alpha", "beta"],
+      published: true,
+      featured: true,
+      coverImage: "https://images.example/cover.png",
+      readTime: "6 min read",
+      seoTitle: "SEO override",
+      seoDescription: "SEO description",
+    });
+    expect(published?.html).toContain("Intro paragraph.");
+    expect(published?.html).not.toContain("**Date**");
+    expect(published?.html).not.toContain("SEO override");
+
+    const draft = posts.find((post) => post.id === "draft");
+    expect(draft).toMatchObject({
+      slug: "draft-slug",
+      title: "Draft Metadata Title",
+      date: "2026-08-13T23:32:00Z",
+      category: "Cloud",
+      published: false,
+      featured: false,
+      readTime: "11 min read",
+    });
+  });
+
   it("treats ALL document fetches failing as an outage — degrades to []", async () => {
     configured([view("[Blog] First Post!", "v1"), view("[Blog] Second Post", "v2")]);
     // Views list fine but every document fetch fails: partial AppFlowy outage.

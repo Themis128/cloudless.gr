@@ -57,11 +57,13 @@ function stripPrefix(name: string): string {
   return name
     .replace(/^\[Blog\]\s*/i, "")
     .replace(/^\[Review\]\s*/i, "")
+    .replace(/^\[Draft\]\s*/i, "")
+    .replace(/^\[Archived\]\s*/i, "")
     .trim();
 }
 
 function isBlogPage(name: string): boolean {
-  return /^\[Blog\]\s/i.test(name) || /^\[Review\]\s/i.test(name);
+  return /^\[(Blog|Review|Draft|Archived)\]\s/i.test(name);
 }
 
 function isPublished(name: string): boolean {
@@ -77,36 +79,179 @@ async function getPrimaryWorkspaceId(): Promise<string | null> {
   }
 }
 
-function mapViewToPost(view: {
-  view_id: string;
-  name: string;
-  last_edited_time: string;
-}): Omit<AppFlowyPost, "html"> {
-  const raw = stripPrefix(view.name);
-  return {
-    id: view.view_id,
-    slug: slugify(raw),
-    title: raw,
-    excerpt: "",
-    date: view.last_edited_time,
-    author: "Cloudless Team",
-    category: "Cloud",
-    tags: [],
-    published: isPublished(view.name),
-    featured: false,
-    readTime: "5 min read",
-  };
+const BLOG_METADATA_KEYS = new Set([
+  "title",
+  "name",
+  "slug",
+  "excerpt",
+  "date",
+  "author",
+  "category",
+  "tags",
+  "published",
+  "publishedat",
+  "featured",
+  "coverimage",
+  "readtime",
+  "seotitle",
+  "seodescription",
+  "status",
+  "generatedby",
+]);
+
+function normalizeMetadataKey(key: string): string {
+  return key.toLowerCase().replace(/[\s_-]+/g, "");
 }
 
-/** Parse the CMS `**Tags**: a, b` metadata line out of extracted markdown. */
-function parseMarkdownTags(markdown: string | null | undefined): string[] {
-  if (!markdown) return [];
-  const m = /\*\*Tags\*\*:\s*([^\n]+)/.exec(markdown);
-  if (!m?.[1]) return [];
-  return m[1]
+function metadataKeyFromLine(line: string): string | null {
+  const match = /^(?:\*\*)?([A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(
+    line.trim()
+  );
+  if (!match?.[1]) return null;
+  const key = normalizeMetadataKey(match[1]);
+  return BLOG_METADATA_KEYS.has(key) ? key : null;
+}
+
+/** Parse CMS metadata lines in either `**Key**: value` or `Key: value` form. */
+function parseMarkdownFields(markdown: string | null | undefined): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!markdown) return fields;
+  for (const line of markdown.split(/\r?\n/)) {
+    const key = metadataKeyFromLine(line);
+    if (!key) continue;
+    const match = /^(?:\*\*)?(?:[A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(
+      line.trim()
+    );
+    const value = (match?.[1] ?? "").trim();
+    if (!(key in fields) || value) fields[key] = value;
+  }
+  return fields;
+}
+
+function parseTagList(value: string | undefined): string[] {
+  if (!value) return [];
+  return value
     .split(",")
-    .map((t) => t.trim())
+    .map((tag) => tag.trim())
     .filter(Boolean);
+}
+
+function parseCheckbox(value: string | undefined): boolean | undefined {
+  if (!value?.trim()) return undefined;
+  if (/[✅☑✔]|\b(true|yes|published|checked|1)\b/i.test(value)) return true;
+  if (/[☐□✗✘]|\b(false|no|draft|unchecked|0)\b/i.test(value)) return false;
+  return undefined;
+}
+
+function validDateValue(value: string | undefined): string {
+  if (!value?.trim()) return "";
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? value.trim() : "";
+}
+
+function firstValidDate(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const valid = validDateValue(value);
+    if (valid) return valid;
+  }
+  return "";
+}
+
+function stripCmsMetadata(markdown: string | null | undefined): string {
+  if (!markdown) return "";
+  const kept: string[] = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (metadataKeyFromLine(trimmed)) continue;
+    if (/^_(?:Notion page ID|Created|Source):/i.test(trimmed)) continue;
+    kept.push(line);
+  }
+  return kept
+    .join("\n")
+    .replace(/^(?:\s*---\s*)+/, "")
+    .trim();
+}
+
+function plainTextFromMarkdown(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+\.\s+/gm, "")
+    .replace(/[*_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function deriveExcerpt(contentMarkdown: string, maxLength = 180): string {
+  const plain = plainTextFromMarkdown(contentMarkdown);
+  if (!plain) return "";
+  if (plain.length <= maxLength) return plain;
+  const cut = plain.slice(0, maxLength + 1);
+  const boundary = cut.lastIndexOf(" ");
+  return `${cut.slice(0, boundary > 80 ? boundary : maxLength).trimEnd()}…`;
+}
+
+function estimateReadTime(contentMarkdown: string): string {
+  const words = plainTextFromMarkdown(contentMarkdown).split(" ").filter(Boolean).length;
+  const minutes = Math.max(1, Math.round(words / 200));
+  return `${minutes} min read`;
+}
+
+function resolvePublishedState(
+  viewName: string,
+  fields: Record<string, string>
+): boolean {
+  const status = (fields.status ?? "").trim().toLowerCase();
+  if (status) {
+    if (/draft|review|archived|unpublished/.test(status)) return false;
+    if (/published|live/.test(status)) return true;
+  }
+  const checkbox = parseCheckbox(fields.published);
+  if (checkbox !== undefined) return checkbox;
+  if (validDateValue(fields.publishedat)) return true;
+  return isPublished(viewName);
+}
+
+function mapViewToPost(
+  view: {
+    view_id: string;
+    name: string;
+    last_edited_time: string;
+  },
+  markdown: string | null | undefined
+): Omit<AppFlowyPost, "html"> & { contentMarkdown: string } {
+  const fields = parseMarkdownFields(markdown);
+  const fallbackTitle = stripPrefix(view.name);
+  const title = fields.title || fields.name || fallbackTitle;
+  const slug = slugify(fields.slug || title) || slugify(fallbackTitle) || view.view_id;
+  const contentMarkdown = stripCmsMetadata(markdown);
+  const explicitReadTime = (fields.readtime ?? "").trim();
+  const date =
+    firstValidDate(fields.date, fields.publishedat, view.last_edited_time) ||
+    view.last_edited_time;
+
+  return {
+    id: view.view_id,
+    slug,
+    title,
+    excerpt: fields.excerpt || deriveExcerpt(contentMarkdown),
+    date,
+    author: fields.author || "Cloudless Team",
+    category: fields.category || "Cloud",
+    tags: parseTagList(fields.tags),
+    published: resolvePublishedState(view.name, fields),
+    featured: parseCheckbox(fields.featured) ?? false,
+    coverImage: fields.coverimage || undefined,
+    readTime: explicitReadTime || estimateReadTime(contentMarkdown),
+    seoTitle: fields.seotitle || undefined,
+    seoDescription: fields.seodescription || undefined,
+    contentMarkdown,
+  };
 }
 
 async function getPostsUncached(): Promise<AppFlowyPost[]> {
@@ -124,7 +269,7 @@ async function getPostsUncached(): Promise<AppFlowyPost[]> {
   const views = await listAllViewsDeep(workspaceId);
   const blogViews = views.filter((v) => isBlogPage(v.name));
 
-  const docs = await fetchViewMarkdownMap(workspaceId, blogViews);
+  const docs = await fetchViewMarkdownMap(workspaceId, blogViews, { preferCollabJson: true });
   if (blogViews.length > 0 && blogViews.every((v) => docs.get(v.view_id) == null)) {
     // Every document fetch failed while the view listing succeeded — a
     // partial AppFlowy outage. fetchViewMarkdownMap swallows per-doc errors
@@ -137,10 +282,10 @@ async function getPostsUncached(): Promise<AppFlowyPost[]> {
   const posts: AppFlowyPost[] = await Promise.all(
     blogViews.map(async (view) => {
       const markdown = docs.get(view.view_id);
+      const { contentMarkdown, ...post } = mapViewToPost(view, markdown);
       return {
-        ...mapViewToPost(view),
-        tags: parseMarkdownTags(markdown),
-        html: markdown == null ? "" : await markdownToHtml(markdown),
+        ...post,
+        html: markdown == null ? "" : await markdownToHtml(contentMarkdown),
       };
     })
   );

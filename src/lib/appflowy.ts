@@ -358,11 +358,18 @@ export async function listAllViewsDeep(workspaceId: string): Promise<AppFlowyVie
 
 /** Keys adapters parse from CMS page bodies (longest-first to avoid Price⊂StripePriceId). */
 const CMS_FIELD_KEYS = [
+  "SEO Description",
   "StripePriceId",
+  "PublishedAt",
+  "Cover Image",
   "Description",
   "CoverImage",
+  "GeneratedBy",
+  "SEO Title",
+  "Read Time",
   "Challenge",
   "Solution",
+  "ReadTime",
   "Results",
   "Category",
   "Features",
@@ -372,10 +379,13 @@ const CMS_FIELD_KEYS = [
   "Service",
   "Featured",
   "Published",
+  "Excerpt",
   "Locale",
   "Answer",
+  "Author",
   "Client",
   "Rating",
+  "Status",
   "Quote",
   "Price",
   "Order",
@@ -499,7 +509,190 @@ function extractStringsFromCollab(encoded: unknown): string {
     .join("\n");
 }
 
-export async function getDocument(workspaceId: string, viewId: string): Promise<unknown> {
+type AppFlowyCollabJsonBlock = {
+  id?: string;
+  ty?: string;
+  data?: unknown;
+  external_id?: string | null;
+  external_type?: string | null;
+  parent?: string | null;
+  children?: string | null;
+};
+
+type AppFlowyCollabJsonDocument = {
+  page_id?: string;
+  blocks?: Record<string, AppFlowyCollabJsonBlock>;
+  meta?: {
+    children_map?: Record<string, unknown>;
+    text_map?: Record<string, unknown>;
+  };
+};
+
+export interface GetDocumentOptions {
+  /** Prefer the structured collab JSON endpoint (AppFlowy Cloud >=0.19). */
+  preferCollabJson?: boolean;
+}
+
+const CMS_FIELD_KEY_SET = new Set<string>(CMS_FIELD_KEYS);
+
+function childIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.length > 0);
+}
+
+function textMapValueToPlainText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "insert" in part) {
+          return String((part as { insert: unknown }).insert ?? "");
+        }
+        return "";
+      })
+      .join("");
+  }
+  if (value && typeof value === "object") {
+    if ("insert" in value) return String((value as { insert: unknown }).insert ?? "");
+    if ("delta" in value) return textMapValueToPlainText((value as { delta: unknown }).delta);
+  }
+  return "";
+}
+
+function parseBlockData(data: unknown): Record<string, unknown> {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return data as Record<string, unknown>;
+  }
+  if (typeof data !== "string" || !data.trim()) return {};
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function withCmsFieldBold(line: string): string {
+  const match = /^([A-Za-z][A-Za-z0-9 ]{0,60}):\s*(.*)$/.exec(line);
+  const key = match?.[1]?.trim();
+  if (!key || !CMS_FIELD_KEY_SET.has(key)) return line;
+  return `**${key}**: ${match?.[2] ?? ""}`.trimEnd();
+}
+
+function formatCollabBlockLine(
+  block: AppFlowyCollabJsonBlock,
+  text: string,
+  depth: number
+): string {
+  const type = (block.ty ?? "").toLowerCase();
+  const data = parseBlockData(block.data);
+  const indent = depth > 0 ? "  ".repeat(depth) : "";
+  const trimmed = text.trim();
+
+  if (type === "divider") return "---";
+  if (!trimmed) return "";
+  if (type === "heading") {
+    const rawLevel = Number(data.level);
+    const level = Number.isFinite(rawLevel) ? Math.min(6, Math.max(1, Math.round(rawLevel))) : 2;
+    return `${"#".repeat(level)} ${trimmed}`;
+  }
+  if (type === "quote" || type === "quote_block") return `${indent}> ${trimmed}`;
+  if (type.includes("bullet")) return `${indent}- ${withCmsFieldBold(trimmed)}`;
+  if (type.includes("numbered")) return `${indent}1. ${withCmsFieldBold(trimmed)}`;
+  if (type.includes("todo")) {
+    const checked = data.checked === true || data.done === true ? "x" : " ";
+    return `${indent}- [${checked}] ${trimmed}`;
+  }
+  if (type === "code" || type === "code_block") return `\`\`\`\n${text.trim()}\n\`\`\``;
+  return `${indent}${withCmsFieldBold(trimmed)}`;
+}
+
+/**
+ * Render the AppFlowy collab JSON tree into the same markdown-ish text shape
+ * the CMS adapters already consume. The JSON endpoint exposes ordered blocks
+ * and plain text, unlike the byte-level heuristic fallback below.
+ */
+function renderCollabJsonDocument(document: unknown): string {
+  if (!document || typeof document !== "object") return "";
+  const doc = document as AppFlowyCollabJsonDocument;
+  const blocks = doc.blocks && typeof doc.blocks === "object" ? doc.blocks : {};
+  const childrenMap = doc.meta?.children_map ?? {};
+  const textMap = doc.meta?.text_map ?? {};
+  const pageId = typeof doc.page_id === "string" ? doc.page_id : "";
+  const root =
+    (pageId ? blocks[pageId] : undefined) ??
+    Object.values(blocks).find((block) => block.ty === "page");
+  if (!root) return "";
+
+  const rootId = root.id ?? pageId;
+  const rootChildren = root.children ? childIds(childrenMap[root.children]) : [];
+  const orderedRootChildren =
+    rootChildren.length > 0
+      ? rootChildren
+      : Object.values(blocks)
+          .filter((block) => block.parent === rootId && typeof block.id === "string")
+          .map((block) => block.id as string);
+
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const walk = (blockId: string, depth: number) => {
+    if (seen.has(blockId)) return;
+    seen.add(blockId);
+    const block = blocks[blockId];
+    if (!block) return;
+    const externalId = typeof block.external_id === "string" ? block.external_id : "";
+    const text = externalId ? textMapValueToPlainText(textMap[externalId]) : "";
+    const line = formatCollabBlockLine(block, text, depth);
+    if (line) lines.push(line);
+    const nested = block.children ? childIds(childrenMap[block.children]) : [];
+    for (const childId of nested) walk(childId, depth + 1);
+  };
+
+  for (const blockId of orderedRootChildren) walk(blockId, 0);
+  return lines.join("\n\n");
+}
+
+function collabJsonDocumentFromPayload(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") return null;
+  const data = (payload as { data?: unknown }).data;
+  if (!data || typeof data !== "object") return null;
+  const collab = (data as { collab?: unknown }).collab;
+  if (collab && typeof collab === "object" && "document" in collab) {
+    return (collab as { document?: unknown }).document ?? null;
+  }
+  if ("document" in data) return (data as { document?: unknown }).document ?? null;
+  return null;
+}
+
+async function getDocumentFromCollabJson(workspaceId: string, viewId: string): Promise<unknown> {
+  const response = await callThrowing<unknown>(
+    `/workspace/v1/${encodeURIComponent(workspaceId)}/collab/${encodeURIComponent(viewId)}/json?collab_type=0`,
+    { timeoutMs: 15_000 }
+  );
+  const document = collabJsonDocumentFromPayload(response);
+  if (!document) throw new Error("appflowy collab json response missing document");
+  const text = renderCollabJsonDocument(document);
+  return { text, content: text ? [text] : [], raw: response };
+}
+
+export async function getDocument(
+  workspaceId: string,
+  viewId: string,
+  options: GetDocumentOptions = {}
+): Promise<unknown> {
+  if (options.preferCollabJson) {
+    try {
+      return await getDocumentFromCollabJson(workspaceId, viewId);
+    } catch (e) {
+      if (e instanceof AppFlowyNotConfiguredError) throw e;
+      // Older/self-hosted AppFlowy builds may not expose the JSON endpoint;
+      // fall back to the page-view byte heuristic below.
+    }
+  }
+
   try {
     const r = await callThrowing<{
       data?: {
@@ -545,14 +738,16 @@ const cachedDocumentsByRevision = new Map<
 async function getDocumentAtRevision(
   workspaceId: string,
   viewId: string,
-  revision: string
+  revision: string,
+  options: GetDocumentOptions = {}
 ): Promise<unknown> {
-  const key = `${workspaceId}:${viewId}:${revision}`;
+  const extractionMode = options.preferCollabJson ? "collab-json" : "page-view";
+  const key = `${workspaceId}:${viewId}:${revision}:${extractionMode}`;
   const now = Date.now();
   const cached = cachedDocumentsByRevision.get(key);
   if (cached && cached.expiresAtMs > now) return cached.value;
 
-  const value = getDocument(workspaceId, viewId)
+  const value = getDocument(workspaceId, viewId, options)
     .then(async (doc) => {
       if (!(await extractDocText(doc)).trim()) cachedDocumentsByRevision.delete(key);
       return doc;
@@ -600,14 +795,15 @@ export async function extractDocText(doc: unknown): Promise<string> {
  */
 export async function fetchViewMarkdownMap(
   workspaceId: string,
-  views: AppFlowyView[]
+  views: AppFlowyView[],
+  options: GetDocumentOptions = {}
 ): Promise<Map<string, string | null>> {
   const entries = await Promise.all(
     views.map(async (view) => {
       try {
         const doc = view.last_edited_time
-          ? await getDocumentAtRevision(workspaceId, view.view_id, view.last_edited_time)
-          : await getDocument(workspaceId, view.view_id);
+          ? await getDocumentAtRevision(workspaceId, view.view_id, view.last_edited_time, options)
+          : await getDocument(workspaceId, view.view_id, options);
         return [view.view_id, await extractDocText(doc)] as const;
       } catch {
         return [view.view_id, null] as const;

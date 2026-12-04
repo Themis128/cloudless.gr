@@ -228,6 +228,74 @@ describe("workspaces / users / views", () => {
 });
 
 describe("documents + collab extraction", () => {
+  it("getDocument preferCollabJson reads ordered structured blocks and CMS metadata", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: { id: "root", ty: "page", children: "rootChildren", parent: "" },
+              dateBlock: {
+                id: "dateBlock",
+                ty: "paragraph",
+                children: "dateChildren",
+                external_id: "dateText",
+                parent: "root",
+                data: "{}",
+              },
+              bodyBlock: {
+                id: "bodyBlock",
+                ty: "paragraph",
+                children: "bodyChildren",
+                external_id: "bodyText",
+                parent: "root",
+                data: "{}",
+              },
+            },
+            meta: {
+              children_map: {
+                rootChildren: ["dateBlock", "bodyBlock"],
+                dateChildren: [],
+                bodyChildren: [],
+              },
+              text_map: {
+                dateText: "Date: 2026-03-28",
+                bodyText: "Body text with a complete apostrophe sentence.",
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as { text: string };
+    expect(String(mockFetch.mock.calls[1]![0])).toContain(
+      "/api/workspace/v1/w/collab/v/json?collab_type=0"
+    );
+    expect(doc.text).toContain("**Date**: 2026-03-28");
+    expect(doc.text).toContain("Body text with a complete apostrophe sentence.");
+    expect(doc.text.indexOf("**Date**")).toBeLessThan(doc.text.indexOf("Body text"));
+  });
+
+  it("getDocument preferCollabJson falls back to page-view extraction on older AppFlowy builds", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("\x00binary**Name**: Legacy Guide'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(jsonRes("missing", 404))
+      .mockResolvedValueOnce(
+        jsonRes({ data: { data: { encoded_collab: Array.from(collab) } } })
+      );
+
+    const doc = (await m.getDocument("w", "legacy", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("**Name**: Legacy Guide");
+  });
+
   it("getDocument extracts CMS fields from encoded_collab bytes", async () => {
     const m = await load(USER_CFG);
     // CRDT dump shape: **Key**: value' — the value runs until a ' terminator.
