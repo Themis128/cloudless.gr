@@ -13,6 +13,7 @@ import {
   sectionPack,
   buildPrompt,
   parseInsightJson,
+  sanitizeInsightForDomain,
   DOMAINS,
   // @ts-expect-error - untyped .mjs module
 } from "../scripts/etl/materialize-datalake-insights.mjs";
@@ -189,6 +190,25 @@ describe("buildPrompt", () => {
     const prompt = buildPrompt("seo", [], []);
     expect(prompt).toMatch(/ORGANIC Google Search Console/i);
     expect(prompt).toMatch(/never mention ad spend/i);
+  });
+});
+
+describe("sanitizeInsightForDomain", () => {
+  it("strips paid-ad bullets and replaces a contaminated summary for seo", () => {
+    const out = sanitizeInsightForDomain("seo", "Increase the ad set budget to win position.", [
+      "Optimize titles/meta for high-impression queries.",
+      "Update the ad creative to improve ad relevance.",
+      "Add more keywords to the ad set to reduce costs.",
+    ]);
+    expect(out.summary).not.toMatch(/ad set|budget/i);
+    expect(out.bullets).toEqual(["Optimize titles/meta for high-impression queries."]);
+  });
+
+  it("leaves other domains untouched", () => {
+    const bullets = ["Raise the ad set budget on winners."];
+    const out = sanitizeInsightForDomain("ads", "Paid spend summary.", bullets);
+    expect(out.summary).toBe("Paid spend summary.");
+    expect(out.bullets).toEqual(bullets);
   });
 });
 

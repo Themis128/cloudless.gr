@@ -60,6 +60,25 @@ const DOMAIN_HINTS = {
 	ads: "This domain is paid LinkedIn advertising — ad-set/creative/budget advice is appropriate here.",
 };
 
+// Paid-ad terminology that must never leak into organic-domain advice.
+// Prompt hints are soft; this is the hard filter.
+const PAID_AD_ADVICE_RE =
+	/\b(ad[ -]?sets?|ad[ -]?creative|ad[ -]?spend|paid[ -]?(ads?|search|campaigns?)|cost per click|cpc|roas|bids?|bidding|campaign budgets?|budgets?|google ads|meta ads|linkedin ads)\b/i;
+
+/**
+ * Deterministic post-generation guard for organic domains: drop bullets that
+ * drift into paid-ad territory and replace a contaminated summary outright.
+ */
+function sanitizeInsightForDomain(domain, summary, bullets) {
+	if (domain !== "seo") return { summary, bullets };
+	return {
+		summary: PAID_AD_ADVICE_RE.test(summary)
+			? "Organic search performance from lake gold — see the cited metrics for the numbers."
+			: summary,
+		bullets: (bullets ?? []).filter((b) => !PAID_AD_ADVICE_RE.test(b)),
+	};
+}
+
 async function loadGold() {
   try {
     const buf = await r2Get(GOLD_KEY);
@@ -374,6 +393,13 @@ async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
       const result = await caller(prompt);
       if (!result) continue;
       const parsed = parseInsightJson(result.text);
+      const cleaned = sanitizeInsightForDomain(
+        domain,
+        String(parsed.summary ?? "").slice(0, 2000) || "No summary produced.",
+        Array.isArray(parsed.bullets)
+          ? parsed.bullets.map((b) => String(b).slice(0, 500)).slice(0, 10)
+          : []
+      );
       return {
         domain,
         generated_at: new Date().toISOString(),
@@ -383,10 +409,8 @@ async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
           gold_generated_at: goldGeneratedAt ?? null,
           sections: packs.map((p) => p.section),
         },
-        summary: String(parsed.summary ?? "").slice(0, 2000) || "No summary produced.",
-        bullets: Array.isArray(parsed.bullets)
-          ? parsed.bullets.map((b) => String(b).slice(0, 500)).slice(0, 10)
-          : [],
+        summary: cleaned.summary,
+        bullets: cleaned.bullets,
         metrics_cited: metrics.slice(0, 30),
         confidence: ["high", "medium", "low"].includes(parsed.confidence)
           ? parsed.confidence
@@ -442,7 +466,7 @@ async function main() {
 }
 
 // Export for tests — importing this module must not run main().
-export { sectionPack, extractMetrics, buildPrompt, parseInsightJson, DOMAINS };
+export { sectionPack, extractMetrics, buildPrompt, parseInsightJson, sanitizeInsightForDomain, DOMAINS };
 
 const isDirectRun =
   typeof process.argv[1] === "string" &&
