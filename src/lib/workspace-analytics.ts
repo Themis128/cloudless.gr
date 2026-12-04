@@ -220,9 +220,11 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = portalsByWs.get(p.workspaceId) ?? [];
       list.push(p);
       portalsByWs.set(p.workspaceId, list);
-    } else {
+    } else if (!p.workspaceId) {
       portalsOrgWide.push(p);
     }
+    // Rows bound to filtered-out (test) or stale workspaces are dropped —
+    // they are not org-wide data.
   }
   // Partition calendar.
   const calendarByWs = new Map<string, CalendarItem[]>();
@@ -232,9 +234,10 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = calendarByWs.get(c.workspaceId) ?? [];
       list.push(c);
       calendarByWs.set(c.workspaceId, list);
-    } else {
+    } else if (!c.workspaceId) {
       calendarOrgWide.push(c);
     }
+    // Same rule: filtered-out/stale-workspace items are dropped, not org-wide.
   }
 
   for (const ws of workspaces) {
