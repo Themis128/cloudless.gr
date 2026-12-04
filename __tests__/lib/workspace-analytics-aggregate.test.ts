@@ -157,3 +157,45 @@ describe("aggregateAllWorkspaceAnalytics", () => {
     expect(orgWide.portals.total).toBe(0);
   });
 });
+
+describe("test-workspace filtering", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockReadPortals.mockResolvedValue([]);
+    mockGetCalendarItems.mockResolvedValue([]);
+  });
+
+  it("excludes e2e-spec workspaces from aggregateAllWorkspaceAnalytics", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-real", name: "Acme", slug: "acme" },
+      { id: "ws-junk", name: "E2E", slug: "e2e-spec-1785972750939" },
+    ]);
+    mockReadPortals.mockResolvedValue([
+      portal({ workspaceId: "ws-real" }),
+      portal({ workspaceId: "ws-junk" }),
+      portal({ workspaceId: undefined }),
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces.map((w) => w.workspaceId)).toEqual(["ws-real"]);
+    // Rows bound to the filtered e2e workspace drop; untagged stays orgWide.
+    expect(out.orgWide.portals.total).toBe(1);
+  });
+
+  it("keeps non-e2e slugs and treats null slugs as real", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-a", name: "A", slug: "acme" },
+      { id: "ws-b", name: "B", slug: null as unknown as string },
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces).toHaveLength(2);
+  });
+
+  it("keeps legit workspaces whose slug merely starts with e2e-", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-real", name: "Acme", slug: "acme" },
+      { id: "ws-e2e-co", name: "E2E Consulting", slug: "e2e-consulting" },
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces.map((w) => w.workspaceId)).toEqual(["ws-real", "ws-e2e-co"]);
+  });
+});
