@@ -27,7 +27,7 @@ probe() {
   local code
   code=$(curl -s -o /dev/null -w "%{http_code}" \
     -H "Authorization: Bearer $TOKEN" \
-    "https://api.cloudflare.com/client/v4$path")
+    "https://api.cloudflare.com/client/v4$path") || code=000
   printf '%-28s HTTP %s\n' "$name" "$code"
 }
 
