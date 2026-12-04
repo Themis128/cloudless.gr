@@ -80,7 +80,7 @@ const rowFriction = (r) =>
 function buildEmail({ friction, decisions, insight, dateStr }) {
   const d = decisions ?? {};
   const f = friction ?? {};
-  const decs = (d.decisions ?? []).slice().sort((a, b) => (a.severity === "high" ? -1 : 1) - (b.severity === "high" ? -1 : 1));
+  const decs = (d.decisions ?? []).toSorted((a, b) => (a.severity === "high" ? -1 : 1) - (b.severity === "high" ? -1 : 1));
   const highCount = decs.filter((x) => x.severity === "high").length;
 
   const kpis = [
