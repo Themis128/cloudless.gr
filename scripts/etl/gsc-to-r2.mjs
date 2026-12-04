@@ -25,7 +25,7 @@ import {
 	resolveGoogleServiceAccountFromEnv,
 } from "./_google-sa-key.mjs";
 
-const SITE = process.env.GSC_SITE_URL || "https://cloudless.gr/";
+const SITE = process.env.GSC_SITE_URL || "sc-domain:cloudless.gr";
 const WINDOW_DAYS = clampInt(process.env.GSC_WINDOW_DAYS, 28, 7, 90);
 const HISTORY_DAYS = clampInt(process.env.GSC_HISTORY_DAYS, 196, WINDOW_DAYS, 400);
 const FINALIZED_LAG_DAYS = 3;
