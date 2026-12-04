@@ -33,12 +33,18 @@ else
 fi
 [ -n "$TOKEN" ] || { echo "empty token" >&2; exit 2; }
 
-# Guard: token must actually pass the billing endpoints before we store it.
+# Guard: token must pass ALL four billing endpoints before we store it —
+# a partially scoped token would install fine but leave the cost page in
+# mixed error states (validating only billable-usage/info is not enough).
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if ! CLOUDFLARE_BILLING_API_TOKEN="$TOKEN" bash "$HERE/check-billing-token.sh" \
-     | awk '/billable-usage\/info/{ok=($NF=="200")} END{exit !ok}'; then
-  echo "token fails billable-usage/info — not installing." >&2
-  echo "mint one with Account → Billing:Read (see SKILL.md)." >&2
+REPORT="$(CLOUDFLARE_BILLING_API_TOKEN="$TOKEN" bash "$HERE/check-billing-token.sh")"
+echo "$REPORT"
+BILLING_OK=$(printf '%s\n' "$REPORT" \
+  | grep -E '^(billable-usage|subscriptions|billing/history)' \
+  | grep -c 'HTTP 200$')
+if [ "$BILLING_OK" != "4" ]; then
+  echo "token passes $BILLING_OK/4 billing endpoints — not installing." >&2
+  echo "mint one with Account → Billing:Read on the account (see SKILL.md)." >&2
   exit 1
 fi
 
