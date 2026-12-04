@@ -361,6 +361,31 @@ describe("misc exports", () => {
   });
 });
 
+describe("pingEspoCRM", () => {
+  it("returns true on a healthy /App/user response", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ id: "u1" }));
+    const { pingEspoCRM } = await lib();
+    expect(await pingEspoCRM()).toBe(true);
+    expect(mockFetch.mock.calls[0][0]).toBe("https://espo.example/api/v1/App/user");
+  });
+
+  it("returns false on non-OK and on fetch failure", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({}, 401));
+    const { pingEspoCRM } = await lib();
+    expect(await pingEspoCRM()).toBe(false);
+
+    mockFetch.mockRejectedValue(new Error("dns"));
+    expect(await pingEspoCRM()).toBe(false);
+  });
+
+  it("returns false when EspoCRM is not configured", async () => {
+    mockGetIntegrations.mockResolvedValue({});
+    const { pingEspoCRM } = await lib();
+    expect(await pingEspoCRM()).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("mapLeadSource + listCompanies tail", () => {
   it("maps newsletter_unsubscribed to Espo leadSource Email", async () => {
     mockFetch
@@ -416,10 +441,7 @@ describe("upsertContact skipExisting (untrusted sources)", () => {
     const { upsertContact } = await lib();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await upsertContact({ email: "a@b.co" }, { skipExisting: true })).toBeNull();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("skipExisting"),
-      expect.anything()
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("skipExisting"), expect.anything());
     warn.mockRestore();
     // the only write attempt was the POST that earned the 409 — no PUT followed
     const methods = mockFetch.mock.calls.map(

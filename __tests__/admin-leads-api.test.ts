@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockRequireAdmin, mockIsConfiguredAsync, mockListContacts, mockListLeads, mockReadPendingClients } =
-  vi.hoisted(() => ({
-    mockRequireAdmin: vi.fn(),
-    mockIsConfiguredAsync: vi.fn(),
-    mockListContacts: vi.fn(),
-    mockListLeads: vi.fn(),
-    mockReadPendingClients: vi.fn(),
-  }));
+const {
+  mockRequireAdmin,
+  mockIsConfiguredAsync,
+  mockListContacts,
+  mockListLeads,
+  mockPingEspoCRM,
+  mockReadPendingClients,
+} = vi.hoisted(() => ({
+  mockRequireAdmin: vi.fn(),
+  mockIsConfiguredAsync: vi.fn(),
+  mockListContacts: vi.fn(),
+  mockListLeads: vi.fn(),
+  mockPingEspoCRM: vi.fn(),
+  mockReadPendingClients: vi.fn(),
+}));
 
 vi.mock("@/lib/api-auth", () => ({ requireAdmin: mockRequireAdmin }));
 vi.mock("@/lib/integrations", () => ({
@@ -20,7 +27,11 @@ vi.mock("@/lib/integrations", () => ({
     }
   },
 }));
-vi.mock("@/lib/espocrm", () => ({ listContacts: mockListContacts, listLeads: mockListLeads }));
+vi.mock("@/lib/espocrm", () => ({
+  listContacts: mockListContacts,
+  listLeads: mockListLeads,
+  pingEspoCRM: mockPingEspoCRM,
+}));
 vi.mock("@/lib/pending-clients", () => ({
   readPendingClients: mockReadPendingClients,
   PLAN_LABELS: { bundle: "Full-Stack Growth Engine (Bundle)" },
@@ -56,6 +67,7 @@ beforeEach(() => {
   mockIsConfiguredAsync.mockResolvedValue(true);
   mockListContacts.mockResolvedValue([ESPOCRM_CONTACT]);
   mockListLeads.mockResolvedValue([]);
+  mockPingEspoCRM.mockResolvedValue(true);
   mockReadPendingClients.mockResolvedValue([]);
 });
 
@@ -194,10 +206,142 @@ describe("GET /api/admin/leads", () => {
   it("returns 500 on unexpected errors", async () => {
     mockReadPendingClients.mockRejectedValue(new Error("disk on fire"));
     mockListContacts.mockRejectedValue(new Error("api down"));
+    mockListLeads.mockRejectedValue(new Error("api down"));
     // Promise.allSettled absorbs both failures → empty result, not a 500.
     const res = await GET(makeRequest());
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.total).toBe(0);
+    expect(data.warnings).toEqual(
+      expect.arrayContaining([
+        "EspoCRM contacts unavailable",
+        "EspoCRM leads unavailable",
+        "Portal enrollments unavailable",
+      ])
+    );
+    expect(data.sources.portal).toBe(false);
+  });
+
+  it("warns when EspoCRM is configured but unreachable", async () => {
+    mockPingEspoCRM.mockResolvedValue(false);
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.warnings).toContain("EspoCRM unreachable — contact/lead lists may be empty");
+  });
+
+  it("warns when the EspoCRM health probe itself rejects", async () => {
+    mockPingEspoCRM.mockRejectedValue(new Error("dns boom"));
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.warnings).toContain("EspoCRM health check failed");
+  });
+
+  it("does not ping EspoCRM when unconfigured", async () => {
+    mockIsConfiguredAsync.mockResolvedValue(false);
+    mockReadPendingClients.mockResolvedValue([PENDING_CLIENT]);
+    await GET(makeRequest());
+    expect(mockPingEspoCRM).not.toHaveBeenCalled();
+  });
+
+  it("extracts Service interest from contact descriptions", async () => {
+    mockListContacts.mockResolvedValue([
+      {
+        ...ESPOCRM_CONTACT,
+        description: "Please help\n\nService: cloud-migration",
+      },
+    ]);
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.leads[0].interest).toBe("cloud-migration");
+  });
+
+  it("hides test/E2E leads by default and counts them", async () => {
+    mockListContacts.mockResolvedValue([
+      ESPOCRM_CONTACT,
+      {
+        id: "t1",
+        emailAddress: "e2e-survey-1@example.com",
+        firstName: "E2E",
+        lastName: "Survey",
+        createdAt: "2026-06-02T10:00:00Z",
+      },
+      {
+        id: "t2",
+        emailAddress: "e2e-webhook@cloudless.gr",
+        firstName: "Devin",
+        lastName: "Webhook",
+        createdAt: "2026-06-03T10:00:00Z",
+      },
+      {
+        id: "t3",
+        emailAddress: "qa@service.test",
+        createdAt: "2026-06-04T10:00:00Z",
+      },
+    ]);
+    mockReadPendingClients.mockResolvedValue([{ ...PENDING_CLIENT, email: "staff@cloudless.gr" }]);
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.total).toBe(1);
+    expect(data.leads[0].email).toBe("Jane@Acme.com");
+    expect(data.testLeadsHidden).toBe(4);
+  });
+
+  it("returns test leads when includeTest=1", async () => {
+    mockListContacts.mockResolvedValue([
+      ESPOCRM_CONTACT,
+      {
+        id: "t1",
+        emailAddress: "e2e-survey-1@example.com",
+        firstName: "E2E",
+        lastName: "Survey",
+        createdAt: "2026-06-02T10:00:00Z",
+      },
+    ]);
+    const res = await GET(makeRequest("http://localhost/api/admin/leads?includeTest=1"));
+    const data = await res.json();
+    expect(data.total).toBe(2);
+    expect(data.testLeadsHidden).toBe(0);
+  });
+
+  it("hides leads whose name marks them as E2E even on real domains", async () => {
+    mockListContacts.mockResolvedValue([
+      ESPOCRM_CONTACT,
+      {
+        id: "t4",
+        emailAddress: "someone@gmail.com",
+        firstName: "Devin E2E",
+        lastName: "Webhook Test",
+        createdAt: "2026-06-05T10:00:00Z",
+      },
+    ]);
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.total).toBe(1);
+    expect(data.testLeadsHidden).toBe(1);
+  });
+
+  it("keeps the richer lead-entity status/interest when merged with a contact", async () => {
+    mockListContacts.mockResolvedValue([
+      {
+        ...ESPOCRM_CONTACT,
+        leadSource: "Web Site",
+        description: "Service: audit",
+      },
+    ]);
+    mockListLeads.mockResolvedValue([
+      {
+        id: "l1",
+        emailAddress: "jane@acme.com",
+        status: "In Process",
+        description: "Tier: Growth",
+        createdAt: "2026-06-06T10:00:00Z",
+      },
+    ]);
+    const res = await GET(makeRequest());
+    const data = await res.json();
+    expect(data.total).toBe(1);
+    expect(data.leads[0].status).toBe("In Process");
+    expect(data.leads[0].interest).toBe("Growth");
+    expect(data.leads[0].sources.sort()).toEqual(["espocrm", "espocrm-lead"]);
   });
 });
