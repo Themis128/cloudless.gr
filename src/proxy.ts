@@ -296,14 +296,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 404 });
   }
 
-  // Skip HTTPS redirect for health checks (internal NodePort calls)
-  if (pathname === "/api/health" || pathname.endsWith("/api/health")) {
-    if (pathname.startsWith("/api/")) {
-      return handleApiRoute(request, pathname, nonce);
-    }
-    return handlePageRoute(request, pathname, nonce);
-  }
-
   // Auth-gated app shells (login/dashboard/admin) return thin client
   // content to crawlers — flag them noindex so Google doesn't treat
   // them as Soft 404s and penalize the index.
@@ -352,6 +344,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (isThinShell || isDirectOrigin) r.headers.set("X-Robots-Tag", "noindex, nofollow");
     return r;
   };
+
+  // Skip HTTPS redirect for health checks (internal NodePort calls)
+  if (pathname === "/api/health" || pathname.endsWith("/api/health")) {
+    if (pathname.startsWith("/api/")) {
+      return noindexRes(handleApiRoute(request, pathname, nonce));
+    }
+    return noindexRes(handlePageRoute(request, pathname, nonce));
+  }
+
 
   const forwardedProto = request.headers.get("x-forwarded-proto");
   const isHttps = forwardedProto === "https" || request.nextUrl.protocol === "https:";

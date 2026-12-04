@@ -16,7 +16,7 @@ const INSIGHTS_PREFIX = "lake/snapshots/insights";
 const CONTENT_TYPE_JSON = "application/json";
 
 const DOMAINS = [
-  { domain: "seo", sections: ["top_keywords", "freshness"] },
+  { domain: "seo", sections: ["top_keywords", "gsc_query_pages", "gsc_countries", "gsc_devices", "freshness"] },
   { domain: "revenue", sections: ["stripe_revenue", "stripe_revenue_daily", "acquisition_funnel", "attribution"] },
   { domain: "crm_funnel", sections: ["espocrm_funnel", "espocrm_email", "social_leads"] },
   { domain: "ads", sections: ["linkedin_ads", "linkedin_ads_daily", "linkedin_ads_audience", "ads_funnel"] },
@@ -54,6 +54,11 @@ const DOMAINS = [
 ];
 
 const WORKERS_MODEL = process.env.WORKERS_AI_CHAT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast";
+
+const DOMAIN_HINTS = {
+	seo: "This domain is ORGANIC Google Search Console data (search queries, clicks, impressions, CTR, average position) — it is NOT paid advertising. Recommend SEO/content actions only (title and meta optimization, content targeting, CTR improvement, position gains); never mention ad spend, ad sets, bids, budgets, or ad creative.",
+	ads: "This domain is paid LinkedIn advertising — ad-set/creative/budget advice is appropriate here.",
+};
 
 async function loadGold() {
   try {
@@ -297,7 +302,7 @@ function parseInsightJson(text) {
 
 function buildPrompt(domain, packs, metrics) {
   return `Domain: ${domain}
-Produce JSON with keys:
+${DOMAIN_HINTS[domain] ? `Domain context: ${DOMAIN_HINTS[domain]}\n` : ""}Produce JSON with keys:
   "summary" (string, 1-3 sentences),
   "bullets" (array of 3-7 actionable insight strings),
   "confidence" ("high"|"medium"|"low")

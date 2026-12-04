@@ -167,6 +167,13 @@ describe("DOMAINS", () => {
     const crm = DOMAINS.find((d: { domain: string }) => d.domain === "crm_funnel");
     expect(crm.sections).toContain("social_leads");
   });
+
+  it("seo feeds query/country/device context, not just top_keywords", () => {
+    const seo = DOMAINS.find((d: { domain: string }) => d.domain === "seo");
+    for (const s of ["top_keywords", "gsc_query_pages", "gsc_countries", "gsc_devices"]) {
+      expect(seo.sections).toContain(s);
+    }
+  });
 });
 
 describe("buildPrompt", () => {
@@ -176,6 +183,12 @@ describe("buildPrompt", () => {
     expect(prompt).toMatch(/status "active"/i);
     expect(prompt).toMatch(/total_\*/i);
     expect(prompt).toMatch(/never treat the first row as/i);
+  });
+
+  it("frames the seo domain as organic GSC so it cannot produce paid-ad advice", () => {
+    const prompt = buildPrompt("seo", [], []);
+    expect(prompt).toMatch(/ORGANIC Google Search Console/i);
+    expect(prompt).toMatch(/never mention ad spend/i);
   });
 });
 
