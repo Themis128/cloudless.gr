@@ -1,11 +1,10 @@
-import { unstable_cache } from "next/cache";
 import {
   posts as staticPosts,
   getPostBySlug as getStaticPostBySlug,
   type BlogPost,
 } from "@/lib/blog";
 import {
-  getPostsOrThrow as getAppFlowyPosts,
+  getPosts as getAppFlowyPosts,
   getPostBySlug as getAppFlowyPostBySlug,
   type AppFlowyPost,
 } from "@/lib/appflowy-blog";
@@ -17,18 +16,17 @@ const DEFAULT_CATEGORY = "Cloud" as BlogPost["category"];
 /** Bound CMS lookups so unbound/unreachable AppFlowy cannot hang SSR. */
 const CMS_LOOKUP_MS = 8_000;
 
-async function withCmsTimeout<T>(promise: Promise<T>): Promise<T> {
+// Per-request bound so an unreachable CMS cannot hang SSR. This layer is
+// NOT cached — each source carries its own independent unstable_cache — so
+// resolving a fallback here degrades only the current request and can never
+// pin a degraded listing.
+async function withCmsTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,
-      new Promise<T>((resolve, reject) => {
-        // The timeout REJECTS rather than resolving the fallback: inside the
-        // cached listing merge a resolved fallback would cache a degraded
-        // listing for the whole revalidate window, while a rejection is never
-        // cached by unstable_cache. Callers that want per-request degradation
-        // catch the error instead.
-        timer = setTimeout(() => reject(new Error("cms lookup timed out")), CMS_LOOKUP_MS);
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), CMS_LOOKUP_MS);
       }),
     ]);
   } finally {
@@ -69,33 +67,38 @@ function mapAppFlowyPost(post: AppFlowyPost): BlogPost {
   };
 }
 
-async function getBlogPostsWithSourceUncached(): Promise<{
+// Merge all sources per request — a single R2/AppFlowy article must not
+// shadow the static posts, and slug collisions resolve appflowy > r2 >
+// static, matching getBlogPostBySlug's precedence. This layer is deliberately
+// NOT cached: each source (AppFlowy workspace sweep, R2 bucket list + object
+// GETs) carries its own independent unstable_cache with throw-on-failure
+// semantics. Merging per-request means one failing or slow source degrades
+// only that source's contribution for that request — the healthy source's
+// posts are still served, nothing degraded is ever pinned, and recovery is
+// instant once the source is back.
+export async function getBlogPostsWithSource(): Promise<{
   posts: BlogPost[];
   source: CmsSource;
 }> {
-  // Merge all sources — a single R2/AppFlowy article must not shadow the
-  // static posts. Slug collisions resolve appflowy > r2 > static, matching
-  // getBlogPostBySlug's precedence.
   const merged = new Map<string, BlogPost>();
-  let appFlowyCount = 0;
-  let r2Count = 0;
 
-  if (await isAppFlowyConfigured()) {
-    // No catch-and-continue here: a transient AppFlowy failure or timeout
-    // must propagate so unstable_cache stores nothing — caching the merge
-    // without the AppFlowy posts would pin a degraded listing for the whole
-    // revalidate window. The exported wrapper degrades per-request instead.
-    const appFlowyPosts = await withCmsTimeout(getAppFlowyPosts());
-    const published = appFlowyPosts.filter((post) => post.published);
-    appFlowyCount = published.length;
-    for (const post of published) {
-      const mapped = mapAppFlowyListingPost(post);
-      merged.set(mapped.slug, mapped);
-    }
+  const fetchAppFlowy = async (): Promise<AppFlowyPost[]> => {
+    if (!(await isAppFlowyConfigured())) return [];
+    return withCmsTimeout(getAppFlowyPosts(), []).catch(() => [] as AppFlowyPost[]);
+  };
+  const fetchR2 = (): Promise<BlogPost[]> =>
+    withCmsTimeout(getR2BlogPosts(), []).catch(() => [] as BlogPost[]);
+
+  const [appFlowyPosts, r2Posts] = await Promise.all([fetchAppFlowy(), fetchR2()]);
+
+  const published = appFlowyPosts.filter((post) => post.published);
+  const appFlowyCount = published.length;
+  for (const post of published) {
+    const mapped = mapAppFlowyListingPost(post);
+    merged.set(mapped.slug, mapped);
   }
 
-  const r2Posts = await withCmsTimeout(getR2BlogPosts());
-  r2Count = r2Posts.length;
+  const r2Count = r2Posts.length;
   for (const post of r2Posts) {
     if (!merged.has(post.slug)) merged.set(post.slug, post);
   }
@@ -112,39 +115,6 @@ async function getBlogPostsWithSourceUncached(): Promise<{
   return { posts, source };
 }
 
-// Cached at the Data Cache layer: the merge above lists the R2 bucket and
-// GETs every newsletter article JSON on each call — on the homepage that
-// runs inside every ISR regen and was a major contributor to multi-second
-// /{locale} TTFB. 300s matches the testimonials cache; the content webhook
-// revalidateTag("blog-posts") for immediate invalidation on publish.
-const getBlogPostsWithSourceCached = unstable_cache(
-  getBlogPostsWithSourceUncached,
-  ["blog-posts-merged"],
-  {
-    revalidate: 300,
-    tags: ["blog-posts"],
-  }
-);
-
-export async function getBlogPostsWithSource(): Promise<{
-  posts: BlogPost[];
-  source: CmsSource;
-}> {
-  try {
-    return await getBlogPostsWithSourceCached();
-  } catch {
-    // Transient CMS failure: serve the static posts for THIS request only.
-    // Nothing degraded is ever written to the Data Cache — the next request
-    // retries the live merge, so recovery is instant once the CMS is back.
-    return {
-      posts: [...staticPosts].sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-      ),
-      source: "static",
-    };
-  }
-}
-
 export async function getBlogPosts(): Promise<BlogPost[]> {
   const { posts } = await getBlogPostsWithSource();
   return posts;
@@ -155,7 +125,7 @@ export async function getBlogPostBySlug(slug: string): Promise<BlogPost | undefi
 
   if (await isAppFlowyConfigured()) {
     try {
-      const appFlowyPost = await withCmsTimeout(getAppFlowyPostBySlug(slug));
+      const appFlowyPost = await withCmsTimeout(getAppFlowyPostBySlug(slug), null);
       if (appFlowyPost?.published) {
         return mapAppFlowyPost(appFlowyPost);
       }

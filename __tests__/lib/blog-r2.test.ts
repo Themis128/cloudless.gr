@@ -11,6 +11,15 @@ vi.mock("@/lib/r2-client", () => ({
   getDataLakeBucketFromEnv: mockGetDataLakeBucketFromEnv,
 }));
 
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as blog-source tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 import { getR2BlogPosts, getR2BlogPostBySlug } from "@/lib/blog-r2";
 
 function makeR2Item(data: object) {
