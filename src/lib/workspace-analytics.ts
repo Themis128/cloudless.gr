@@ -164,12 +164,12 @@ export function reduceCalendar(out: WorkspaceAnalytics, items: CalendarItem[]): 
 export async function aggregateWorkspaceAnalytics(
   workspaceId: string
 ): Promise<WorkspaceAnalytics> {
-  const [workspaces, portals, calendarAll] = await Promise.all([
+  const [workspacesAll, portals, calendarAll] = await Promise.all([
     readWorkspaces(),
     readPortals(),
     getCalendarItems(),
   ]);
-  const workspace = workspaces.find((w) => w.id === workspaceId) ?? null;
+  const workspace = workspacesAll.find((w) => w.id === workspaceId) ?? null;
   const out = emptyAnalytics(workspaceId);
   if (workspace) {
     out.workspace = { id: workspace.id, name: workspace.name, slug: workspace.slug };
@@ -187,15 +187,29 @@ export async function aggregateWorkspaceAnalytics(
 
 /** Aggregate analytics for ALL workspaces in one pass + an "orgWide" bucket
  *  for portals/calendar rows that don't carry a workspaceId. */
+/** E2E/Playwright suites provision throwaway workspaces named `e2e-<name>-<ts>`
+ *  (slugified, truncated at 40 chars, epoch-ms suffix). They are junk data in
+ *  the workspace config store — hide them from admin analytics rather than
+ *  letting them drown real tenants. Requiring a trailing digit run avoids
+ *  hiding a legit workspace whose name merely starts with "E2E"
+ *  (e.g. slug `e2e-consulting`). */
+export function isTestWorkspaceSlug(slug: string | null | undefined): boolean {
+  return typeof slug === "string" && /^e2e-[a-z0-9-]*\d{6,}$/.test(slug);
+}
+
 export async function aggregateAllWorkspaceAnalytics(): Promise<{
   workspaces: WorkspaceAnalytics[];
   orgWide: WorkspaceAnalytics;
 }> {
-  const [workspaces, portals, calendarAll] = await Promise.all([
+  const [workspacesAll, portals, calendarAll] = await Promise.all([
     readWorkspaces(),
     readPortals(),
     getCalendarItems(),
   ]);
+  const workspaces = workspacesAll.filter((ws) => !isTestWorkspaceSlug(ws.slug));
+  const filteredOutIds = new Set(
+    workspacesAll.filter((ws) => isTestWorkspaceSlug(ws.slug)).map((ws) => ws.id)
+  );
   const byId = new Map<string, WorkspaceAnalytics>();
   for (const ws of workspaces) {
     const a = emptyAnalytics(ws.id);
@@ -212,9 +226,11 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = portalsByWs.get(p.workspaceId) ?? [];
       list.push(p);
       portalsByWs.set(p.workspaceId, list);
-    } else {
+    } else if (!p.workspaceId || !filteredOutIds.has(p.workspaceId)) {
       portalsOrgWide.push(p);
     }
+    // Rows bound to filtered-out test workspaces are dropped — they are
+    // not org-wide data. Untagged + unknown-workspace rows stay orgWide.
   }
   // Partition calendar.
   const calendarByWs = new Map<string, CalendarItem[]>();
@@ -224,9 +240,11 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = calendarByWs.get(c.workspaceId) ?? [];
       list.push(c);
       calendarByWs.set(c.workspaceId, list);
-    } else {
+    } else if (!c.workspaceId || !filteredOutIds.has(c.workspaceId)) {
       calendarOrgWide.push(c);
     }
+    // Same rule: filtered-out test-workspace items are dropped; untagged
+    // and unknown-workspace items stay orgWide.
   }
 
   for (const ws of workspaces) {
