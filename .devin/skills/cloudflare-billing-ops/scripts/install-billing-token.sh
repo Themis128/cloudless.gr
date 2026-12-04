@@ -41,7 +41,7 @@ REPORT="$(CLOUDFLARE_BILLING_API_TOKEN="$TOKEN" bash "$HERE/check-billing-token.
 echo "$REPORT"
 BILLING_OK=$(printf '%s\n' "$REPORT" \
   | grep -E '^(billable-usage|subscriptions|billing/history)' \
-  | grep -c 'HTTP 200$')
+  | grep -c 'HTTP 200$' || true)
 if [ "$BILLING_OK" != "4" ]; then
   echo "token passes $BILLING_OK/4 billing endpoints — not installing." >&2
   echo "mint one with Account → Billing:Read on the account (see SKILL.md)." >&2
