@@ -133,6 +133,10 @@ function backoffMs(attempt) {
 function shouldRetry(status, bodyLen) {
 	if (status >= 500) return true;
 	if (status === 429) return true;
+	// EspoCRM/Apache in front of the API intermittently answers 401 (empty
+	// body) to bursts of valid X-Api-Key requests — observed 2026-12-04 while
+	// probing /Lead pagination. A real bad key still fails after retries.
+	if (status === 401) return true;
 	if (status === 404 && bodyLen === 0) return true;
 	return false;
 }
