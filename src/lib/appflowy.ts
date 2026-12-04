@@ -455,13 +455,14 @@ function extractStringsFromCollab(encoded: unknown): string {
       // (the field's own delimiter) — a rejected long value falls through
       // to the quoted pattern instead of skipping to an internal or
       // next-field colon.
-      // The field's own `:` delimiter sits within a few CRDT framing bytes
-      // of the key — the scalar path already assumes ≤40. A distant or
-      // absent first colon means this occurrence is prose (e.g. the word
-      // "Title" in a sentence), not a `**Key**: value` field; skip it
-      // instead of capturing whatever `:'` pair happens to follow.
+      // Between a real `**Key**` and its `:` sit only binary CRDT framing
+      // bytes. Readable prose in the gap means this key occurrence is part
+      // of a sentence (e.g. the word "Title" followed by more words), not
+      // a field — skip it however far away the next colon happens to be.
       const colonIdx = window.indexOf(":");
-      if (colonIdx < 0 || colonIdx > 40) continue;
+      if (colonIdx < 0) continue;
+      const gapPrintable = window.slice(0, colonIdx).replace(/[^\x20-\x7e]/g, "").length;
+      if (gapPrintable > 8) continue;
       const fieldWindow = window.slice(colonIdx);
       let valueMatch: RegExpExecArray | null = null;
       if (SCALAR_CMS_KEYS.has(key)) {

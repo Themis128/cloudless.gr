@@ -586,8 +586,8 @@ describe("documents + collab extraction", () => {
 
   it("getDocument does not fabricate CMS fields from prose keys with distant colons", async () => {
     const m = await load(USER_CFG);
-    // "Title" appears in prose and the next ':' sits ~60 bytes away — too
-    // far to be a `**Key**: value` delimiter, so no field may be emitted.
+    // "Title" appears in prose followed by a readable gap before the next
+    // ':' — the extractor must not fabricate a `**Title**` field from it.
     const collab = Buffer.from(`xx Title ${"a".repeat(60)}: not a field'yy`, "latin1");
     mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
       jsonRes({
