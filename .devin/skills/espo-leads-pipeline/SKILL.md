@@ -40,6 +40,22 @@ insights are built from the R2 parquet exports, NOT the API.
 - Service/interest metadata lives inside Contact `description` as
   `Service: <slug>` / `Tier:` / `Campaign:` lines — parse, don't add columns.
 
+## Contact.leadSource (custom field, added 2026-12-04)
+
+Contact has **no** `source`/`status`/`leadSource` in stock EspoCRM — unknown
+select fields are silently ignored and unknown where-attributes return **400**.
+A custom `leadSource` varchar(100) now exists (custom
+`entityDefs/Contact.json` on the pod PVC + `php rebuild.php`), carrying
+newsletter/source state: `Email` = subscriber, `Other` = unsubscribed.
+The whole newsletter pipeline (`/api/subscribe`, `/api/unsubscribe`,
+`listNewsletterSubscribers`, cron newsletter-auto recipients, Slack
+subscriber counts) depends on it — if the field ever disappears (pod
+rebuild without the PVC, EspoCRM upgrade wiping custom/), all of these
+silently return empty again. Verify with:
+`GET /api/v1/Contact?where[0][attribute]=leadSource` → expect 200.
+Lead (the entity) is different: it has native `source`/`status`, and
+`leadSource` in Lead API responses is an alias of `source`.
+
 ## Cache invalidation
 
 List reads go through `readThrough` (`src/lib/espocrm-cache.ts`, D1
