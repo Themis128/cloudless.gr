@@ -174,12 +174,9 @@ function stripCmsMetadata(markdown: string | null | undefined): string {
   if (!markdown) return "";
   const lines = markdown.split(/\r?\n/);
   // Drop only the leading metadata block — body lines (incl. fenced code)
-  // that happen to look like `Key: value` must survive verbatim.
-  return lines
-    .slice(cmsBodyStart(lines))
-    .join("\n")
-    .replace(/^(?:\s*---\s*)+/, "")
-    .trim();
+  // that happen to look like `Key: value` must survive verbatim. cmsBodyStart
+  // already consumed leading blanks/`---` rules, so no fence-strip is needed.
+  return lines.slice(cmsBodyStart(lines)).join("\n").trim();
 }
 
 function plainTextFromMarkdown(markdown: string): string {
