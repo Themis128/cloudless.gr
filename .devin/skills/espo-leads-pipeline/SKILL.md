@@ -1,0 +1,94 @@
+---
+name: espo-leads-pipeline
+description: Operate and extend the EspoCRM leads pipeline — Lead Inbox merge, Contact/Lead pagination, test-lead filtering, Slack/ROI/digest consumers, and the espocrm-* datalake ETL into gold funnel/email metrics. Use when touching src/lib/espocrm.ts, src/lib/test-leads.ts, /api/admin/leads, /api/admin/crm/contacts, /api/admin/email/contacts, cron owner-digest, roi.ts, slack-commands-extra, or scripts/etl/*espocrm*.
+---
+
+# EspoCRM leads pipeline
+
+EspoCRM is the CRM (replaced HubSpot). Three entities matter for "leads":
+
+- **Lead** — top-of-funnel records (700+ rows)
+- **Contact** — enriched contacts linked to Accounts
+- **Opportunity** — deals with `stage`/`amount`
+
+Admin **Lead Inbox** (`/api/admin/leads`) merges Lead + Contact + portal
+pending-clients into one list. Gold `espocrm_funnel` / `espocrm_email`
+insights are built from the R2 parquet exports, NOT the API.
+
+## Hard rules
+
+- **Never use `listContacts()`/`listLeads()` for full-set work.** They cap at
+  `maxSize=100` and `listContacts` has no ordering — callers silently see an
+  arbitrary subset. Use `listAllContacts()` / `listAllLeads()` (paginate via
+  `espoListAll`, `createdAt desc`, D1-cached under `espocrm:listAll*`).
+  `listContacts(limit)` survives only for tiny bounded reads.
+- **Test-lead filtering is centralized** in `src/lib/test-leads.ts`
+  (`isTestLead` / `isTestLeadEmail`). It hides E2E/webhook-suite records:
+  `*.example.*`/reserved domains, `*.test`/`*.invalid`/`*.localhost` TLDs,
+  `e2e-*`/`*.e2e.*` localparts, `@cloudless.gr`, "E2E" in the name. Every
+  admin/Slack/cron surface must apply it; `?includeTest=1` is the opt-out and
+  responses expose a `*Hidden` count. The ETL `.mjs` scripts cannot import
+  `src/lib` — `isTestEspoContact` in `materialize-datalake-snapshots.mjs` is
+  a deliberate inline mirror; keep them in sync.
+- **EspoCRM returns flat records** (`emailAddress`, `firstName`, `lastName`,
+  `createdAt`) — NOT the HubSpot `{properties: {...}}` bag. Reading
+  `.properties`/`createdate` is always a bug.
+- **EspoCRM/Apache intermittently returns empty 401s** to bursts of valid
+  `X-Api-Key` requests. `espoFetch` treats 401 as retryable (a real bad key
+  still fails after `MAX_RETRIES`); `scripts/etl/espocrm-to-r2.mjs`
+  `shouldRetry` does the same. Don't "fix" 401 handling back to fail-fast.
+- Service/interest metadata lives inside Contact `description` as
+  `Service: <slug>` / `Tier:` / `Campaign:` lines — parse, don't add columns.
+
+## Cache invalidation
+
+List reads go through `readThrough` (`src/lib/espocrm-cache.ts`, D1
+`espocrm_cache`). New list helpers MUST:
+
+1. use a distinct cache key (`espocrm:<fnName>`),
+2. be added to `invalidateEspoListCaches()` prefixes after writes.
+
+## Datalake path
+
+`scripts/etl/espocrm-to-r2.mjs` exports per-entity parquets:
+`lake/espocrm-contacts/contacts.parquet`,
+`lake/espocrm-leads/leads.parquet` (lead_id, email, names, status, source,
+account_name, created_at, modified_at),
+`lake/espocrm-opportunities/opportunities.parquet`,
+`lake/espocrm-campaigns/campaigns.parquet`.
+
+- Every new parquet needs a schema-contract entry in
+  `scripts/etl/_r2-config.mjs` (`"lake/<path>": [required columns]`).
+- `materialize-datalake-snapshots.mjs` `espocrmFunnel(contacts,
+  opportunities, leads)` emits per-source `lead_count` /
+  `leads_with_email` / `contact_count` / pipeline columns;
+  `espocrmEmail(contacts, campaigns, leads)` emits `total_leads`,
+  `total_contacts`, campaign send/open/click totals. Both filter
+  `__placeholder__` rows and test contacts.
+- `materialize-datalake-insights.mjs` `SECTION_TOTAL_SPECS.espocrm_*` must
+  list any new total fields or insights won't cite them.
+- ETL `.mjs` files are **tab-indented** and outside `format:check`'s
+  `src/**` glob — match tabs, don't run prettier on them.
+
+## Consumers checklist (when changing lead semantics)
+
+| Surface | File | Notes |
+|---|---|---|
+| Lead Inbox API | `src/app/api/admin/leads/route.ts` | merges entities, `warnings[]`, `includeTest` |
+| Lead Inbox UI | `src/app/[locale]/admin/leads/page.tsx` | test-leads toggle, warnings block |
+| CRM contacts | `src/app/api/admin/crm/contacts/route.ts` + `admin/crm/page.tsx` | `testContactsHidden`, show-test toggle |
+| Email contacts | `src/app/api/admin/email/contacts/route.ts` | `?tab=all` uses `listAllContacts` |
+| ROI | `src/lib/roi.ts` `countNewLeads` | filters test + counts `createdAt >= since` |
+| Owner digest | `src/app/api/cron/owner-digest/route.ts` | 7-day new-lead count |
+| Slack | `src/lib/slack-commands-extra.ts` `buildLeadsBlocks` / `buildSubscribersBlocks` | newest-first via `listAllContacts` |
+| Funnel audit | `src/lib/funnel-audit.ts` via `getFunnelStageData` | already paginates |
+
+## Tests
+
+- Route tests mock `@/lib/espocrm` — when swapping list helpers, update the
+  mock factory AND every `vi.mocked(...)` reference in the same file.
+- `__tests__/lib/gemini-roi-tail.test.ts` and `__tests__/roi.test.ts` use the
+  flat EspoCRM shape; keep fixtures in that shape.
+- Coverage ratchet is global (lines ≥99.5%) — new lib functions need tests
+  in `__tests__/espocrm-client.test.ts` style (mock fetch, `lib()` dynamic
+  import, `listResp`/`jsonResponse` helpers).
