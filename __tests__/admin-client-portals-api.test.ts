@@ -119,6 +119,14 @@ const MOCK_PORTAL: ClientPortal = {
   ],
 };
 
+const EXPIRED_PORTAL: ClientPortal = {
+  ...MOCK_PORTAL,
+  token: "eeeeeeee-ffff-0000-1111-222222222222",
+  label: "Defunct Corp",
+  clientEmail: "old@example.com",
+  expiresAt: "2020-01-01T00:00:00Z",
+};
+
 // ---------------------------------------------------------------------------
 // Tests — GET
 // ---------------------------------------------------------------------------
@@ -153,6 +161,15 @@ describe("GET /api/admin/client-portals", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.portals).toEqual([]);
+  });
+
+  it("annotates each portal with its expired flag", async () => {
+    await writeJsonConfig(PORTALS_CONFIG_KEY, [MOCK_PORTAL, EXPIRED_PORTAL]);
+    const { GET } = await import("@/app/api/admin/client-portals/route");
+    const res = await GET(adminReq(CLIENT_PORTALS_URL));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.portals.map((p: { expired: boolean }) => p.expired)).toEqual([false, true]);
   });
 });
 
@@ -503,5 +520,49 @@ describe("DELETE /api/admin/client-portals", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.ok).toBe(true);
+  });
+
+  it("pruneExpired removes only dead portals and reports the count", async () => {
+    await writeJsonConfig(PORTALS_CONFIG_KEY, [MOCK_PORTAL, EXPIRED_PORTAL]);
+    const { DELETE } = await import("@/app/api/admin/client-portals/route");
+    const res = await DELETE(
+      adminReq(CLIENT_PORTALS_URL, {
+        method: "DELETE",
+        body: JSON.stringify({ pruneExpired: true }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data).toEqual({ ok: true, removed: 1 });
+
+    const { readJsonConfig } = await import("@/lib/app-config-json");
+    const remaining = await readJsonConfig<ClientPortal[]>(PORTALS_CONFIG_KEY, []);
+    expect(remaining.map((p) => p.token)).toEqual([MOCK_PORTAL.token]);
+  });
+
+  it("pruneExpired with nothing to remove reports zero", async () => {
+    const { DELETE } = await import("@/app/api/admin/client-portals/route");
+    const res = await DELETE(
+      adminReq(CLIENT_PORTALS_URL, {
+        method: "DELETE",
+        body: JSON.stringify({ pruneExpired: true }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.removed).toBe(0);
+  });
+
+  it("pruneExpired returns 502 when the config write fails", async () => {
+    const appConfig = await import("@/lib/app-config-json");
+    vi.spyOn(appConfig, "writeJsonConfig").mockRejectedValueOnce(new Error("store down"));
+    const { DELETE } = await import("@/app/api/admin/client-portals/route");
+    const res = await DELETE(
+      adminReq(CLIENT_PORTALS_URL, {
+        method: "DELETE",
+        body: JSON.stringify({ pruneExpired: true }),
+      })
+    );
+    expect(res.status).toBe(502);
   });
 });

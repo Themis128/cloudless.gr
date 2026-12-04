@@ -165,6 +165,29 @@ export function computePortalExpiry(ttlDays: number = DEFAULT_PORTAL_TOKEN_TTL_D
   return new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
 }
 
+/** Mirrors findPortalByToken's refusal rule: an expiresAt in the past makes
+ *  the token dead even though the row still exists. Portals with no expiry
+ *  (legacy rows) or an unparseable one are treated as live. */
+export function isPortalExpired(portal: ClientPortal, nowMs = Date.now()): boolean {
+  if (!portal.expiresAt) return false;
+  const expiresMs = Date.parse(portal.expiresAt);
+  return Number.isFinite(expiresMs) && nowMs > expiresMs;
+}
+
+/** Split portals into live vs expired rows. Admin surfaces sort expired
+ *  last and offer a one-click prune; the store itself never auto-deletes. */
+export function partitionPortalsByExpiry(
+  portals: ClientPortal[],
+  nowMs = Date.now()
+): { active: ClientPortal[]; expired: ClientPortal[] } {
+  const active: ClientPortal[] = [];
+  const expired: ClientPortal[] = [];
+  for (const p of portals) {
+    (isPortalExpired(p, nowMs) ? expired : active).push(p);
+  }
+  return { active, expired };
+}
+
 export function newDeliverable(input: {
   title: string;
   url?: string;
