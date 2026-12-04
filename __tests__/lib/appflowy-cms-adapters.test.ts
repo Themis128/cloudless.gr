@@ -191,7 +191,7 @@ describe("appflowy-blog", () => {
     configured([
       view("[Draft] Stale Meta", "v1"),
       view("[Blog] Coder", "v2"),
-      view("[Blog] Longread", "v3"),
+      view("[Blog] Longread", "v3", "not-a-date"),
     ]);
     m.fetchViewMarkdownMap.mockResolvedValue(
       new Map([
@@ -214,15 +214,20 @@ describe("appflowy-blog", () => {
         ],
         [
           "v3",
-          ["**Title**: Longread", "**Date**: not-a-real-date", "", "word ".repeat(80).trim()].join(
-            "\n"
-          ),
+          [
+            "**Title**: Longread",
+            "**Date**: not-a-real-date",
+            "**Published**: maybe",
+            "",
+            "word ".repeat(80).trim(),
+          ].join("\n"),
         ],
       ])
     );
     m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
 
     const posts = await blog.getPosts();
+    expect(await blog.getPostsOrThrow()).toHaveLength(posts.length);
     expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
     expect(posts.find((p) => p.id === "v1")?.html).not.toContain("Notion page ID");
     const coder = posts.find((p) => p.id === "v2");
