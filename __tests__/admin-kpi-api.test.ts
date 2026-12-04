@@ -59,10 +59,20 @@ vi.mock("@/lib/api-auth", async (importOriginal) => {
   };
 });
 
-const { mockGetKpiFromLake, mockGetGoldSection, mockGetInsight } = vi.hoisted(() => ({
+const {
+  mockGetKpiFromLake,
+  mockGetInsight,
+  mockGetSiteEventsRollup,
+  mockIsAppFlowyConfigured,
+  mockListProjects,
+  mockListTasks,
+} = vi.hoisted(() => ({
   mockGetKpiFromLake: vi.fn(),
-  mockGetGoldSection: vi.fn(),
   mockGetInsight: vi.fn(),
+  mockGetSiteEventsRollup: vi.fn(),
+  mockIsAppFlowyConfigured: vi.fn(),
+  mockListProjects: vi.fn(),
+  mockListTasks: vi.fn(),
 }));
 
 vi.mock("jose", async () => {
@@ -81,8 +91,20 @@ vi.mock("jose", async () => {
 
 vi.mock("@/lib/datalake-serve", () => ({
   getKpiFromLake: (...a: unknown[]) => mockGetKpiFromLake(...a),
-  getGoldSection: (...a: unknown[]) => mockGetGoldSection(...a),
   getInsight: (...a: unknown[]) => mockGetInsight(...a),
+}));
+
+vi.mock("@/lib/analytics-events-d1", () => ({
+  getSiteEventsRollup: (...a: unknown[]) => mockGetSiteEventsRollup(...a),
+}));
+
+vi.mock("@/lib/appflowy", () => ({
+  isAppFlowyConfigured: (...a: unknown[]) => mockIsAppFlowyConfigured(...a),
+}));
+
+vi.mock("@/lib/appflowy-projects", () => ({
+  listProjects: (...a: unknown[]) => mockListProjects(...a),
+  listTasks: (...a: unknown[]) => mockListTasks(...a),
 }));
 
 function makeToken(groupsOrAdmin: string[] | boolean = false): string {
@@ -123,15 +145,25 @@ const SAMPLE_KPI = {
   errors: [],
 };
 
-const SAMPLE_APPFLOWY = {
-  section: "appflowy_activity",
-  rowCount: 4,
-  rows: [
-    { id: "p1", status: "In Progress" },
-    { id: "p2", status: "Completed" },
-    { id: "p3", status: "Planning" },
-    { id: "p4", status: "On Hold" },
-  ],
+const SAMPLE_PROJECTS = [
+  { id: "p1", name: "Alpha", status: "In Progress" },
+  { id: "p2", name: "Beta", status: "Completed" },
+  { id: "p3", name: "Gamma", status: "Planning" },
+  { id: "p4", name: "Delta", status: "On Hold" },
+];
+
+const SAMPLE_TASKS = [
+  { id: "t1", status: "In Progress", dueDate: "2999-01-01" },
+  { id: "t2", status: "To Do", dueDate: "2000-01-01" },
+  { id: "t3", status: "Done", dueDate: "2000-01-01" },
+  { id: "t4", status: "Blocked", dueDate: "" },
+];
+
+const SAMPLE_SITE_EVENTS = {
+  bound: true,
+  eventCount: 42,
+  byType: { page_view: 30, blog_view: 5, signup: 2, contact_submit: 1 },
+  topPages: [{ page: "/en", count: 20 }],
 };
 
 const SAMPLE_INSIGHT = {
@@ -145,8 +177,11 @@ describe("GET /api/admin/kpi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetKpiFromLake.mockResolvedValue(SAMPLE_KPI);
-    mockGetGoldSection.mockResolvedValue(SAMPLE_APPFLOWY);
     mockGetInsight.mockResolvedValue(SAMPLE_INSIGHT);
+    mockGetSiteEventsRollup.mockResolvedValue(SAMPLE_SITE_EVENTS);
+    mockIsAppFlowyConfigured.mockResolvedValue(true);
+    mockListProjects.mockResolvedValue(SAMPLE_PROJECTS);
+    mockListTasks.mockResolvedValue(SAMPLE_TASKS);
   });
 
   it("returns 401 without a token", async () => {
@@ -161,13 +196,13 @@ describe("GET /api/admin/kpi", () => {
     expect(res.status).toBe(403);
   });
 
-  it("returns 200 with datalake-gold source and lake sections", async () => {
+  it("returns 200 with lake + live sources", async () => {
     const { GET } = await import("@/app/api/admin/kpi/route");
     const res = await GET(adminReq(BASE));
     expect(res.status).toBe(200);
 
     const data = await res.json();
-    expect(data.source).toBe("datalake-gold");
+    expect(data.source).toBe("datalake-gold+live");
     expect(data).toHaveProperty("analytics");
     expect(data).toHaveProperty("gsc");
     expect(data).toHaveProperty("revenue");
@@ -177,7 +212,7 @@ describe("GET /api/admin/kpi", () => {
     expect(data).toHaveProperty("insight");
     expect(typeof data.fetchedAt).toBe("string");
     expect(mockGetKpiFromLake).toHaveBeenCalledWith(28);
-    expect(mockGetGoldSection).toHaveBeenCalledWith("appflowy_activity");
+    expect(mockGetSiteEventsRollup).toHaveBeenCalledWith(7);
     expect(mockGetInsight).toHaveBeenCalledWith("executive");
   });
 
@@ -198,14 +233,73 @@ describe("GET /api/admin/kpi", () => {
     expect(data.funnel.rows).toEqual(SAMPLE_KPI.funnelRows);
   });
 
-  it("maps appflowy_activity gold into projects counts", async () => {
+  it("serves live D1 site events in analytics", async () => {
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.analytics.totalEvents).toBe(42);
+    expect(data.analytics.byType.page_view).toBe(30);
+    expect(data.analytics.topPages).toEqual([{ page: "/en", count: 20 }]);
+    expect(data.analytics.windowDays).toBe(7);
+  });
+
+  it("returns analytics note when D1 is unbound", async () => {
+    mockGetSiteEventsRollup.mockResolvedValue({
+      bound: false,
+      eventCount: 0,
+      byType: {},
+      topPages: [],
+    });
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.analytics.note).toContain("analytics_events");
+    expect(data.analytics.byType).toBeUndefined();
+  });
+
+  it("maps live AppFlowy projects into status counts", async () => {
     const { GET } = await import("@/app/api/admin/kpi/route");
     const res = await GET(adminReq(BASE));
     const data = await res.json();
 
     expect(data.projects.total).toBe(4);
-    expect(data.projects.activeCount).toBe(4);
-    expect(data.projects.rows).toHaveLength(4);
+    expect(data.projects.byStatus["In Progress"]).toBe(1);
+    expect(data.projects.byStatus.Completed).toBe(1);
+    expect(data.projects.byStatus["On Hold"]).toBe(1);
+    // Planning + In Progress = 2 active
+    expect(data.projects.activeCount).toBe(2);
+    expect(data.projects.configured).toBe(true);
+  });
+
+  it("computes task summary and overdue count from live tasks", async () => {
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.tasks.summary["In Progress"]).toBe(1);
+    expect(data.tasks.summary["To Do"]).toBe(1);
+    expect(data.tasks.summary.Done).toBe(1);
+    expect(data.tasks.summary.Blocked).toBe(1);
+    // Only t2 is overdue (past dueDate, not Done); t3 is Done so excluded.
+    expect(data.tasks.overdueCount).toBe(1);
+    expect(data.tasks.configured).toBe(true);
+  });
+
+  it("skips AppFlowy calls and zeroes projects/tasks when not configured", async () => {
+    mockIsAppFlowyConfigured.mockResolvedValue(false);
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(mockListProjects).not.toHaveBeenCalled();
+    expect(mockListTasks).not.toHaveBeenCalled();
+    expect(data.projects.total).toBe(0);
+    expect(data.projects.configured).toBe(false);
+    expect(data.tasks.summary).toEqual({});
+    expect(data.tasks.configured).toBe(false);
+    expect(data.errors).toContain("appflowy: not configured");
   });
 
   it("returns executive insight when present", async () => {
@@ -226,25 +320,5 @@ describe("GET /api/admin/kpi", () => {
     const res = await GET(adminReq(BASE));
     const data = await res.json();
     expect(data.insight).toBeNull();
-  });
-
-  it("returns empty projects when appflowy gold section is missing", async () => {
-    mockGetGoldSection.mockResolvedValue(null);
-    const { GET } = await import("@/app/api/admin/kpi/route");
-    const res = await GET(adminReq(BASE));
-    const data = await res.json();
-
-    expect(data.projects.total).toBe(0);
-    expect(data.projects.activeCount).toBe(0);
-    expect(data.projects.rows).toEqual([]);
-  });
-
-  it("keeps tasks as zeroed placeholder from lake route", async () => {
-    const { GET } = await import("@/app/api/admin/kpi/route");
-    const res = await GET(adminReq(BASE));
-    const data = await res.json();
-
-    expect(data.tasks.overdueCount).toBe(0);
-    expect(data.tasks.summary).toEqual({});
   });
 });
