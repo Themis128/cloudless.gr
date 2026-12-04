@@ -225,12 +225,17 @@ describe("queryLakeParquet", () => {
     ['SELECT "a;b" FROM lake;', 'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500'],
     // doubled-quote escape inside an identifier, then trailing semis stripped
     ['SELECT "a""b" FROM lake;;', 'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500'],
-    // isolated \r line ending terminates a -- comment (classic-Mac style)
-    ["SELECT 1; -- note\rstuff", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
-    // \r after leading comment does not hide the SELECT from the cap
-    ["-- head\rSELECT x FROM lake", "SELECT * FROM (SELECT x FROM lake\n) AS _lake_q LIMIT 500"],
-    // CRLF still behaves exactly as before
-    ["-- head\r\nSELECT x FROM lake;", "SELECT * FROM (SELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    // isolated \r terminates a -- comment, so trailing junk is real noise:
+    // the semicolon is correctly NOT stripped (conservative)
+    ["SELECT 1; -- note\rstuff", "SELECT * FROM (SELECT 1; -- note\rstuff\n) AS _lake_q LIMIT 500"],
+    // \r after a leading comment does not hide SELECT from the row cap —
+    // the original SQL (comment included) is preserved inside the wrap
+    ["-- head\rSELECT x FROM lake", "SELECT * FROM (-- head\rSELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    // CRLF behaves the same
+    ["-- head\r\nSELECT x FROM lake;", "SELECT * FROM (-- head\r\nSELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    // without the \r fix, `-- head\x00-` style tails would misparse; bare \r
+    // at end of comment-only input still yields noise-only tail
+    ["SELECT 1; -- tail\r", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
   ])("wraps correctly: %s", async (input, expected) => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
