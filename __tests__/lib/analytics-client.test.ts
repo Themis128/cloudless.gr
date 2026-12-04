@@ -207,6 +207,11 @@ describe("queryLakeParquet", () => {
     ["VALUES (1), (2)", "SELECT * FROM (VALUES (1), (2)\n) AS _lake_q LIMIT 500"],
     // parenthesized query form
     ["(SELECT 1)", "SELECT * FROM ((SELECT 1)\n) AS _lake_q LIMIT 500"],
+    // UNPIVOT is a row-returning DuckDB statement and must be capped too
+    [
+      "UNPIVOT lake ON val FOR nm IN (a, b)",
+      "SELECT * FROM (UNPIVOT lake ON val FOR nm IN (a, b)\n) AS _lake_q LIMIT 500",
+    ],
     // multi-line trailing comment noise after semicolon — scanner continues
     // past a newline-terminated line comment inside the tail
     ["SELECT 1; -- a\n-- b", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
@@ -230,9 +235,15 @@ describe("queryLakeParquet", () => {
     ["SELECT 1; -- note\rstuff", "SELECT * FROM (SELECT 1; -- note\rstuff\n) AS _lake_q LIMIT 500"],
     // \r after a leading comment does not hide SELECT from the row cap —
     // the original SQL (comment included) is preserved inside the wrap
-    ["-- head\rSELECT x FROM lake", "SELECT * FROM (-- head\rSELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    [
+      "-- head\rSELECT x FROM lake",
+      "SELECT * FROM (-- head\rSELECT x FROM lake\n) AS _lake_q LIMIT 500",
+    ],
     // CRLF behaves the same
-    ["-- head\r\nSELECT x FROM lake;", "SELECT * FROM (-- head\r\nSELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    [
+      "-- head\r\nSELECT x FROM lake;",
+      "SELECT * FROM (-- head\r\nSELECT x FROM lake\n) AS _lake_q LIMIT 500",
+    ],
     // without the \r fix, `-- head\x00-` style tails would misparse; bare \r
     // at end of comment-only input still yields noise-only tail
     ["SELECT 1; -- tail\r", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
