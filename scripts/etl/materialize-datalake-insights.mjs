@@ -17,9 +17,9 @@ const CONTENT_TYPE_JSON = "application/json";
 
 const DOMAINS = [
   { domain: "seo", sections: ["top_keywords", "freshness"] },
-  { domain: "revenue", sections: ["stripe_revenue", "acquisition_funnel", "attribution"] },
-  { domain: "crm_funnel", sections: ["espocrm_funnel", "social_leads"] },
-  { domain: "ads", sections: ["linkedin_ads", "linkedin_ads_audience", "ads_funnel"] },
+  { domain: "revenue", sections: ["stripe_revenue", "stripe_revenue_daily", "acquisition_funnel", "attribution"] },
+  { domain: "crm_funnel", sections: ["espocrm_funnel", "espocrm_email", "social_leads"] },
+  { domain: "ads", sections: ["linkedin_ads", "linkedin_ads_daily", "linkedin_ads_audience", "ads_funnel"] },
   {
     domain: "social",
     sections: [
@@ -37,10 +37,13 @@ const DOMAINS = [
     domain: "executive",
     sections: [
       "stripe_revenue",
+      "stripe_revenue_daily",
       "top_keywords",
       "espocrm_funnel",
+      "espocrm_email",
       "social_leads",
       "linkedin_ads",
+      "linkedin_ads_daily",
       "ads_funnel",
       "top_errors",
       "acquisition_funnel",
@@ -63,8 +66,67 @@ async function loadGold() {
   }
 }
 
+const SECTION_TOTAL_SPECS = {
+  linkedin_ads: {
+    total_spend_eur: ["spend_eur", "spend", "cost"],
+    total_impressions: ["impressions"],
+    total_clicks: ["clicks"],
+    total_leads: ["leads"],
+    total_conversions: ["conversions"],
+  },
+  linkedin_ads_daily: {
+    total_spend_eur: ["spend_eur", "spend", "cost"],
+    total_impressions: ["impressions"],
+    total_clicks: ["clicks"],
+    total_leads: ["leads"],
+    total_conversions: ["conversions"],
+  },
+  espocrm_funnel: {
+    total_contacts: ["contact_count"],
+    total_opportunities: ["opportunity_count"],
+    total_open_opportunities: ["open_opportunities"],
+    total_open_pipeline_value_eur: ["open_pipeline_value"],
+    total_closed_won_deals: ["closed_won_deals"],
+    total_closed_won_revenue_eur: ["closed_won_revenue"],
+  },
+  stripe_revenue_daily: {
+    total_paid_orders: ["paid_orders"],
+    total_revenue_eur: ["revenue_eur"],
+  },
+};
+
+const sumMetric = (rows, aliases) =>
+  rows.reduce((acc, row) => {
+    for (const key of aliases) {
+      const n = Number(row?.[key]);
+      if (Number.isFinite(n)) return acc + n;
+    }
+    return acc;
+  }, 0);
+
+function sectionTotals(section, rows) {
+  const spec = SECTION_TOTAL_SPECS[section];
+  if (!spec || !Array.isArray(rows) || rows.length === 0) return undefined;
+  const totals = Object.fromEntries(
+    Object.entries(spec).map(([outKey, aliases]) => [outKey, roundMetric(sumMetric(rows, aliases))])
+  );
+  if (section === "linkedin_ads_daily" || section === "stripe_revenue_daily") {
+    const cutoffMs = Date.now() - 30 * 86_400_000;
+    const rows30d = rows.filter((row) => {
+      const day = String(row?.day ?? "").slice(0, 10);
+      const t = Date.parse(`${day}T00:00:00Z`);
+      return Number.isFinite(t) && t >= cutoffMs;
+    });
+    for (const [outKey, aliases] of Object.entries(spec)) {
+      totals[outKey.replace(/^total_/, "total_30d_")] = roundMetric(sumMetric(rows30d, aliases));
+    }
+  }
+  return totals;
+}
+
 function sectionPack(gold, sectionNames) {
   const byName = new Map((gold?.sections ?? []).map((s) => [s.section, s]));
+  /** @type {Array<Record<string, any>>} */
   const packs = [];
   for (const name of sectionNames) {
     const section = byName.get(name);
@@ -79,6 +141,7 @@ function sectionPack(gold, sectionNames) {
     packs.push({
       section: name,
       rowCount: section.rowCount ?? section.rows?.length ?? 0,
+      totals: sectionTotals(name, section.rows ?? []),
       // Bound row width as well as count — wide sections (social_engagement
       // rows carry ~25 fields) would otherwise blow the prompt budget and
       // truncate the sections after them. First-12-keys convention: section
@@ -108,11 +171,21 @@ const GSC_CTR_SECTIONS = new Set([
 const roundMetric = (v) => Math.round(v * 10000) / 10000;
 
 function extractMetrics(packs) {
+  /** @type {Array<{ key: string; value: unknown }>} */
   const metrics = [];
+
   for (const pack of packs) {
     if (pack.error) {
       metrics.push({ key: `${pack.section}.error`, value: pack.error });
       continue;
+    }
+    // Emit explicit section-level totals before row samples. Rows are often
+    // campaigns/ad sets/segments, so the first row must never be mistaken
+    // for an account-level total.
+    if (pack.totals && typeof pack.totals === "object") {
+      for (const [outKey, value] of Object.entries(pack.totals)) {
+        metrics.push({ key: `${pack.section}.${outKey}`, value });
+      }
     }
     // NOTE: pack.rowCount is deliberately NOT emitted here. It is structural
     // metadata ("how many rows this section has"), not a business metric —
@@ -136,7 +209,7 @@ function extractMetrics(packs) {
       }
     }
   }
-  return metrics.slice(0, 40);
+  return metrics.slice(0, 80);
 }
 
 function workersAiUrl(accountId, model) {
@@ -241,6 +314,11 @@ Rules:
   "_pct" or named "ctrPct" are already percentages — do not multiply those.
 - If a section has rowCount 0, say its data is empty — do not claim the
   business figure is zero unless a KPI row says so.
+- Keys containing "total_" are explicit section-level totals across all rows;
+  prefer them for overall performance. Keys containing "total_30d_" are rolling
+  30-day totals computed from day-level rows and align with the admin ROI card.
+  Rows can be individual campaigns, ad sets, keywords, or lead-source segments —
+  never treat the first row as an account-level total when a total_* key exists.
 
 Metrics:
 ${JSON.stringify(metrics, null, 2)}
@@ -283,6 +361,7 @@ function deterministicFallback(domain, packs, metrics, goldGeneratedAt, error) {
 
 async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
   const prompt = buildPrompt(domain, packs, metrics);
+  /** @type {string | null} */
   let lastError = null;
 
   for (const caller of [callWorkersAi, callGemini]) {
@@ -310,8 +389,9 @@ async function generateInsight(domain, packs, metrics, goldGeneratedAt) {
         freshness: goldGeneratedAt ?? null,
       };
     } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      console.warn(`[insights] ${domain} ${caller.name} failed: ${lastError.slice(0, 160)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      lastError = message;
+      console.warn(`[insights] ${domain} ${caller.name} failed: ${message.slice(0, 160)}`);
     }
   }
 
@@ -323,6 +403,7 @@ async function main() {
   const gold = await loadGold();
   const goldGeneratedAt = gold?.generated_at ?? null;
 
+  /** @type {Array<{ domain: string; generated_at: string; has_error: boolean; summary_preview: string }>} */
   const indexDomains = [];
 
   for (const { domain, sections } of DOMAINS) {
@@ -336,7 +417,7 @@ async function main() {
     indexDomains.push({
       domain,
       generated_at: insight.generated_at,
-      has_error: Boolean(insight.error),
+      has_error: Boolean("error" in insight && insight.error),
       summary_preview: String(insight.summary ?? "").slice(0, 160),
     });
     // Pace Gemini free tier (15 RPM) — only needed when Workers AI fails and

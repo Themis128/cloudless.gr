@@ -18,21 +18,26 @@ interface Props {
     | "ops_errors"
     | "executive"
     | "orchestration";
+  refreshKey?: number;
 }
 
-export function InsightPanel({ domain }: Props) {
+export function InsightPanel({ domain, refreshKey = 0 }: Props) {
   const [insight, setInsight] = useState<DatalakeInsight | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchWithAuth(`/api/admin/insights/${domain}`)
+    const controller = new AbortController();
+    fetchWithAuth(`/api/admin/insights/${domain}`, { signal: controller.signal })
       .then((r) => (r.ok ? (r.json() as Promise<DatalakeInsight>) : null))
       .then((data) => {
-        if (data && data.summary && !data.error) setInsight(data);
+        if (!controller.signal.aborted && data && data.summary && !data.error) setInsight(data);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [domain]);
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [domain, refreshKey]);
 
   const [now] = useState<number>(() => Date.now());
 

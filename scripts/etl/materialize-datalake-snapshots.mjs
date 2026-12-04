@@ -368,39 +368,82 @@ function linkedinSummary(rows) {
 }
 
 function espocrmFunnel(contacts, opportunities) {
-	if (!contacts) return null;
-	const opps = opportunities || [];
+	if (!contacts && !opportunities) return null;
 	const bySource = new Map();
-	for (const c of contacts) {
+	const rowFor = (lead) => {
+		const cur = bySource.get(lead) || {
+			lead_source: lead,
+			contact_count: 0,
+			opportunity_count: 0,
+			open_opportunities: 0,
+			open_pipeline_value: 0,
+			closed_won_deals: 0,
+			closed_won_revenue: 0,
+			closed_lost_deals: 0,
+		};
+		bySource.set(lead, cur);
+		return cur;
+	};
+	for (const c of contacts || []) {
 		if (String(c.contact_id ?? "") === "__placeholder__") continue;
 		const lead = String(c.lead_source ?? c.source ?? "(none)");
-		const cur = bySource.get(lead) || {
-			lifecycle_stage: "contact",
-			lead_source: lead,
-			contact_count: 0,
-			closed_won_deals: 0,
-			closed_won_revenue: 0,
-		};
-		cur.contact_count += 1;
-		bySource.set(lead, cur);
+		rowFor(lead).contact_count += 1;
 	}
-	for (const o of opps) {
+	for (const o of opportunities || []) {
 		if (String(o.opportunity_id ?? "") === "__placeholder__") continue;
 		const stage = String(o.stage ?? o.status ?? "");
-		if (!/closed\s*won/i.test(stage) && stage !== "Closed Won") continue;
 		const lead = String(o.lead_source ?? "(none)");
-		const cur = bySource.get(lead) || {
-			lifecycle_stage: "contact",
-			lead_source: lead,
-			contact_count: 0,
-			closed_won_deals: 0,
-			closed_won_revenue: 0,
-		};
-		cur.closed_won_deals += 1;
-		cur.closed_won_revenue += Number(o.amount) || 0;
-		bySource.set(lead, cur);
+		const cur = rowFor(lead);
+		const amount = Number(o.amount) || 0;
+		cur.opportunity_count += 1;
+		if (/closed\s*won/i.test(stage)) {
+			cur.closed_won_deals += 1;
+			cur.closed_won_revenue += amount;
+		} else if (/closed\s*lost/i.test(stage)) {
+			cur.closed_lost_deals += 1;
+		} else {
+			cur.open_opportunities += 1;
+			cur.open_pipeline_value += amount;
+		}
 	}
-	return [...bySource.values()].sort((a, b) => b.contact_count - a.contact_count).slice(0, 20);
+	return [...bySource.values()]
+		.map((r) => ({
+			...r,
+			open_pipeline_value: Number(r.open_pipeline_value.toFixed(2)),
+			closed_won_revenue: Number(r.closed_won_revenue.toFixed(2)),
+		}))
+		.sort(
+			(a, b) =>
+				b.open_pipeline_value - a.open_pipeline_value ||
+				b.open_opportunities - a.open_opportunities ||
+				b.contact_count - a.contact_count
+		);
+}
+
+function espocrmEmail(contacts, campaigns) {
+	if (!contacts && !campaigns) return null;
+	const contactRows = (contacts || []).filter(
+		(c) => String(c.contact_id ?? "") !== "__placeholder__"
+	);
+	const campaignRows = (campaigns || []).filter(
+		(c) =>
+			String(c.campaign_id ?? "") !== "__placeholder__" &&
+			/email|newsletter/i.test(String(c.type ?? ""))
+	);
+	const sent = campaignRows.reduce((a, c) => a + (Number(c.sent_count) || 0), 0);
+	const opened = campaignRows.reduce((a, c) => a + (Number(c.opened_count) || 0), 0);
+	const clicked = campaignRows.reduce((a, c) => a + (Number(c.clicked_count) || 0), 0);
+	return [
+		{
+			total_contacts: contactRows.length,
+			total_campaigns: campaignRows.length,
+			emails_sent: sent,
+			emails_opened: opened,
+			emails_clicked: clicked,
+			avg_open_rate_pct: sent ? Number(((opened / sent) * 100).toFixed(2)) : null,
+			avg_click_rate_pct: sent ? Number(((clicked / sent) * 100).toFixed(2)) : null,
+		},
+	];
 }
 
 async function putJson(key, payload) {
@@ -435,6 +478,29 @@ function stripeRevenue(rows) {
 			amount_eur: Math.round(r.amount_eur * 100) / 100,
 		})),
 	];
+}
+
+function stripeRevenueDaily(rows) {
+	const isTest = (r) =>
+		/^cs_test_|^in_test_|^sub_test_/i.test(String(r.stripe_id ?? r.transaction_id ?? "")) ||
+		/@example\.(com|invalid)$/i.test(String(r.email ?? ""));
+	const byDay = new Map();
+	for (const r of rows) {
+		if (String(r.status) !== "paid" || isTest(r)) continue;
+		const day = String(r.paid_at ?? r.created_at ?? "").slice(0, 10);
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+		const cur = byDay.get(day) || { day, paid_orders: 0, revenue_cents: 0 };
+		cur.paid_orders += 1;
+		cur.revenue_cents += Number(r.amount_cents) || 0;
+		byDay.set(day, cur);
+	}
+	return [...byDay.values()]
+		.map((r) => ({
+			day: r.day,
+			paid_orders: r.paid_orders,
+			revenue_eur: Number((r.revenue_cents / 100).toFixed(2)),
+		}))
+		.sort((a, b) => b.day.localeCompare(a.day));
 }
 
 function n8nOps(workflows, executions) {
@@ -610,6 +676,34 @@ function linkedinAdsTruth(daily, snapshots) {
 		}
 	}
 	return rows.sort((a, b) => b.spend_eur - a.spend_eur);
+}
+
+function linkedinAdsDailyTruth(daily, apiRows) {
+	const dailyCampaignRows = (daily || []).filter((r) => r.report_type === "campaign_performance");
+	const source = dailyCampaignRows.length ? dailyCampaignRows : apiRows || [];
+	const rows = [];
+	for (const r of source) {
+		const day = String(r.day ?? "").slice(0, 10);
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+		const spend = Number(r.spend_eur ?? r.spend ?? r.cost) || 0;
+		const impressions = Number(r.impressions) || 0;
+		const clicks = Number(r.clicks) || 0;
+		rows.push({
+			day,
+			ad_set_id: r.ad_set_id ?? r.campaign_id ?? null,
+			ad_set_name: r.ad_set_name ?? r.campaign_name ?? null,
+			campaign_name: r.campaign_name ?? r.ad_set_name ?? null,
+			spend_eur: Number(spend.toFixed(2)),
+			spend: Number(spend.toFixed(2)),
+			impressions,
+			clicks,
+			engagements: Number(r.engagements) || 0,
+			leads: Number(r.leads ?? r.conversions) || 0,
+			conversions: Number(r.conversions) || 0,
+			ctr: impressions ? clicks / impressions : 0,
+		});
+	}
+	return rows.sort((a, b) => b.day.localeCompare(a.day) || b.spend_eur - a.spend_eur);
 }
 
 // lake/linkedin-ads/demographics.parquet (Marketing API r_ads_reporting
@@ -1054,6 +1148,16 @@ async function main() {
 				? sectionOk("linkedin_ads", linkedinSummary(linkedin))
 				: sectionErr("linkedin_ads", "missing linkedin ad data")
 	);
+	const linkedinDaily = saAdDaily?.length
+		? linkedinAdsDailyTruth(saAdDaily, null)
+		: linkedin
+			? linkedinAdsDailyTruth(null, linkedin)
+			: null;
+	sections.push(
+		linkedinDaily
+			? sectionOk("linkedin_ads_daily", linkedinDaily)
+			: sectionErr("linkedin_ads_daily", "missing linkedin daily ad data")
+	);
 	const apiDemoRows = saAdDemo ? null : apiDemoToSegments(apiAdDemo);
 	sections.push(
 		saAdDemo
@@ -1064,14 +1168,22 @@ async function main() {
 	);
 	const contacts = await safeParquet("lake/espocrm-contacts/contacts.parquet");
 	const opportunities = await safeParquet("lake/espocrm-opportunities/opportunities.parquet");
+	const campaigns = await safeParquet("lake/espocrm-campaigns/campaigns.parquet");
 	const funnel = espocrmFunnel(contacts, opportunities);
 	sections.push(
 		funnel ? sectionOk("espocrm_funnel", funnel) : sectionErr("espocrm_funnel", "missing espocrm parquet")
+	);
+	const email = espocrmEmail(contacts, campaigns);
+	sections.push(
+		email ? sectionOk("espocrm_email", email) : sectionErr("espocrm_email", "missing espocrm contacts/campaigns parquet")
 	);
 
 	const tx = await safeParquet("lake/transactions/transactions.parquet");
 	sections.push(
 		tx ? sectionOk("stripe_revenue", stripeRevenue(tx)) : sectionErr("stripe_revenue", "missing stripe parquet")
+	);
+	sections.push(
+		tx ? sectionOk("stripe_revenue_daily", stripeRevenueDaily(tx)) : sectionErr("stripe_revenue_daily", "missing stripe parquet")
 	);
 
 	// D1 hot-overlay sections — materialized so batch insights and the
@@ -1295,7 +1407,15 @@ async function main() {
 	console.log(`✅ Wrote snapshot with ${sections.length} sections`);
 }
 
-main().catch((e) => {
-	console.error(e);
-	process.exit(1);
-});
+export { espocrmFunnel, espocrmEmail, linkedinAdsDailyTruth, stripeRevenueDaily };
+
+const isDirectRun =
+	typeof process.argv[1] === "string" &&
+	import.meta.url === new URL(`file://${process.argv[1]}`).href;
+
+if (isDirectRun) {
+	main().catch((e) => {
+		console.error(e);
+		process.exit(1);
+	});
+}

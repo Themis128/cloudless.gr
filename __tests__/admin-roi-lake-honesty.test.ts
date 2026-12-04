@@ -61,7 +61,12 @@ describe("getRoiFromLake honesty", () => {
       expect(ch?.status).toBe("not_in_gold");
       expect(ch?.inGold).toBe(false);
     }
-    expect(roi.goldSections).toEqual(["linkedin_ads", "stripe_revenue"]);
+    expect(roi.goldSections).toEqual([
+      "linkedin_ads_daily",
+      "linkedin_ads",
+      "stripe_revenue_daily",
+      "stripe_revenue",
+    ]);
     expect(String(roi.notes)).toContain("not_in_gold");
   });
 

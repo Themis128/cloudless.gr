@@ -36,7 +36,13 @@ const gold = {
           impressions: 2564,
           clicks: 97,
         },
-        { ad_set_name: "Boost Post Engagement", status: "paused", spend_eur: 19.38 },
+        {
+          ad_set_name: "Boost Post Engagement",
+          status: "paused",
+          spend_eur: 19.38,
+          impressions: 3850,
+          clicks: 118,
+        },
       ],
     },
     { section: "espocrm_funnel", rowCount: 0, rows: [] },
@@ -69,6 +75,67 @@ describe("extractMetrics", () => {
     // The KPI row's real values still surface
     expect(metrics).toContainEqual({ key: "stripe_revenue.value", value: 0 });
     expect(metrics).toContainEqual({ key: "stripe_revenue.amount_eur", value: 0 });
+  });
+
+  it("emits explicit section totals so one ad-set row is not mistaken for account totals", () => {
+    const packs = sectionPack(gold, ["linkedin_ads"]);
+    const metrics = extractMetrics(packs);
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_spend_eur", value: 70.12 });
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_impressions", value: 6414 });
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_clicks", value: 215 });
+  });
+
+  it("computes totals from all gold rows, not only the truncated prompt sample", () => {
+    const manyRowsGold = {
+      sections: [
+        {
+          section: "linkedin_ads",
+          rowCount: 20,
+          rows: Array.from({ length: 20 }, (_, i) => ({
+            ad_set_name: `set-${i}`,
+            spend_eur: 1,
+            impressions: 10,
+            clicks: 1,
+          })),
+        },
+      ],
+    };
+    const packs = sectionPack(manyRowsGold, ["linkedin_ads"]);
+    expect(packs[0].rows).toHaveLength(15);
+    const metrics = extractMetrics(packs);
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_spend_eur", value: 20 });
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_impressions", value: 200 });
+    expect(metrics).toContainEqual({ key: "linkedin_ads.total_clicks", value: 20 });
+  });
+
+  it("emits rolling 30-day totals for day-level ads and revenue sections", () => {
+    const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    const dailyGold = {
+      sections: [
+        {
+          section: "linkedin_ads_daily",
+          rowCount: 2,
+          rows: [
+            { day: day(1), spend_eur: 10, impressions: 100, clicks: 5, leads: 1, conversions: 1 },
+            { day: day(60), spend_eur: 90, impressions: 900, clicks: 45, leads: 9, conversions: 9 },
+          ],
+        },
+        {
+          section: "stripe_revenue_daily",
+          rowCount: 2,
+          rows: [
+            { day: day(1), revenue_eur: 20, paid_orders: 2 },
+            { day: day(60), revenue_eur: 80, paid_orders: 8 },
+          ],
+        },
+      ],
+    };
+    const metrics = extractMetrics(sectionPack(dailyGold, ["linkedin_ads_daily", "stripe_revenue_daily"]));
+    expect(metrics).toContainEqual({ key: "linkedin_ads_daily.total_spend_eur", value: 100 });
+    expect(metrics).toContainEqual({ key: "linkedin_ads_daily.total_30d_spend_eur", value: 10 });
+    expect(metrics).toContainEqual({ key: "stripe_revenue_daily.total_revenue_eur", value: 100 });
+    expect(metrics).toContainEqual({ key: "stripe_revenue_daily.total_30d_revenue_eur", value: 20 });
+    expect(metrics).toContainEqual({ key: "stripe_revenue_daily.total_30d_paid_orders", value: 2 });
   });
 
   it("emits error entries for missing/errored sections", () => {
@@ -107,6 +174,8 @@ describe("buildPrompt", () => {
     const prompt = buildPrompt("revenue", [], []);
     expect(prompt).toMatch(/NUMBER OF ROWS/i);
     expect(prompt).toMatch(/status "active"/i);
+    expect(prompt).toMatch(/total_\*/i);
+    expect(prompt).toMatch(/never treat the first row as/i);
   });
 });
 

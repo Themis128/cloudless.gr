@@ -308,7 +308,9 @@ export async function getUnifiedFromLake(days = 28): Promise<Record<string, unkn
   const byName = new Map(dash.sections.map((s) => [s.section, s]));
   const seo = await getSeoFromLake(days);
   const stripe = byName.get(SECTION_STRIPE_REVENUE);
+  const stripeDaily = byName.get("stripe_revenue_daily");
   const espocrm = byName.get("espocrm_funnel");
+  const espocrmEmail = byName.get("espocrm_email");
   const attribution = byName.get("attribution");
 
   const stripeRows = stripe?.rows ?? [];
@@ -328,7 +330,7 @@ export async function getUnifiedFromLake(days = 28): Promise<Record<string, unkn
     seo: seo.error ? null : seo.snapshot,
     keywords: seo.keywords.slice(0, 10),
     pipeline: espocrm?.error ? null : pipelineFromEspocrmGold(espocrm?.rows ?? []),
-    email: null,
+    email: espocrmEmail?.error ? null : emailFromEspocrmGold(espocrmEmail?.rows ?? []),
     stripe: stripe?.error
       ? null
       : {
@@ -337,7 +339,16 @@ export async function getUnifiedFromLake(days = 28): Promise<Record<string, unkn
           activeSubscriptions: null,
           mrr: null,
           rows: stripeRows.slice(0, 30),
-          dailyTrend: [],
+          dailyTrend: (stripeDaily?.rows ?? [])
+            .slice(0, 60)
+            .map((r) => ({
+              day: String(r.day ?? ""),
+              revenueMinor: Math.round((Number(r.revenue_eur) || 0) * 100),
+              events: Number(r.paid_orders) || 0,
+              processed: Number(r.paid_orders) || 0,
+              failed: 0,
+            }))
+            .reverse(),
         },
     attribution: attribution?.error ? null : (attribution?.rows ?? []),
     sectionsMissing: dash.sections.filter((s) => s.error).map((s) => s.section),
@@ -353,54 +364,100 @@ export function pipelineFromEspocrmGold(rows: Record<string, unknown>[]): {
   const byStage: Record<string, { count: number; value: number }> = {};
   let totalDeals = 0;
   let totalValue = 0;
-  let totalContacts = 0;
   for (const r of rows) {
-    const stage = String(r.lead_source ?? r.lifecycle_stage ?? "(none)");
-    const deals = Number(r.closed_won_deals) || 0;
-    const contacts = Number(r.contact_count) || 0;
-    const value = Number(r.closed_won_revenue) || 0;
-    byStage[stage] = { count: deals > 0 ? deals : contacts, value };
+    const stage = String(r.lead_source ?? "(none)");
+    const deals = Number(r.open_opportunities) || 0;
+    const value = Number(r.open_pipeline_value) || 0;
+    if (deals > 0) byStage[stage] = { count: deals, value };
     totalDeals += deals;
     totalValue += value;
-    totalContacts += contacts;
   }
   return {
-    totalDeals: totalDeals > 0 ? totalDeals : totalContacts,
+    totalDeals,
     totalValue,
     byStage,
   };
 }
 
+/** Map gold espocrm_email into the Unified email card shape. */
+export function emailFromEspocrmGold(rows: Record<string, unknown>[]): {
+  totalContacts: number;
+  totalCampaigns: number;
+  avgOpenRate?: number;
+  avgClickRate?: number;
+} | null {
+  const row = rows[0];
+  if (!row) return null;
+  const optionalNumber = (value: unknown) => {
+    if (value === null || value === undefined || value === "") return undefined;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  return {
+    totalContacts: Number(row.total_contacts) || 0,
+    totalCampaigns: Number(row.total_campaigns) || 0,
+    avgOpenRate: optionalNumber(row.avg_open_rate_pct),
+    avgClickRate: optionalNumber(row.avg_click_rate_pct),
+  };
+}
+
 /**
- * Lake-backed ROI — LinkedIn ads + stripe_revenue gold only.
+ * Lake-backed ROI — day-level LinkedIn ads + Stripe revenue gold only.
  * Other ad channels stay `configured: false` with `status: "not_in_gold"`
  * until a real silver ETL lands. Never calls live `roi.ts` adapters.
  */
 export async function getRoiFromLake(days = 30): Promise<Record<string, unknown>> {
   const windowDays = Math.min(Math.max(Math.floor(days) || 30, 1), 365);
-  const linkedin = await getGoldSection("linkedin_ads");
-  const stripe = await getGoldSection(SECTION_STRIPE_REVENUE);
+  const [linkedinDaily, linkedin, stripeDaily, stripe] = await Promise.all([
+    getGoldSection("linkedin_ads_daily"),
+    getGoldSection("linkedin_ads"),
+    getGoldSection("stripe_revenue_daily"),
+    getGoldSection(SECTION_STRIPE_REVENUE),
+  ]);
   const cutoffMs = Date.now() - windowDays * 86_400_000;
-  const linkedinRows = (linkedin?.rows ?? []).filter((r) => {
-    const day = String(r.day ?? r.date ?? "").slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return true;
+  const dayInWindow = (value: unknown) => {
+    const day = String(value ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
     const t = Date.parse(`${day}T00:00:00Z`);
     return Number.isFinite(t) && t >= cutoffMs;
-  });
+  };
+  const aggregateWhollyInWindow = (r: Record<string, unknown>) => {
+    // Lifetime campaign aggregates cannot be allocated across partial windows.
+    // They may only contribute when their full reported range starts inside
+    // the requested window; otherwise including them would mislabel history.
+    const first = String(r.first_day ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(first)) return false;
+    const t = Date.parse(`${first}T00:00:00Z`);
+    return Number.isFinite(t) && t >= cutoffMs;
+  };
+
+  const linkedinSource = linkedinDaily && !linkedinDaily.error ? linkedinDaily : linkedin;
+  const linkedinSourceRows = linkedinSource?.rows ?? [];
+  const linkedinRows = linkedinSourceRows.filter(
+    (r) => dayInWindow(r.day ?? r.date) || aggregateWhollyInWindow(r)
+  );
   const spendCents = linkedinRows.reduce(
-    (a, r) => a + Math.round((Number(r.spend ?? r.cost) || 0) * 100),
+    (a, r) => a + Math.round((Number(r.spend_eur ?? r.spend ?? r.cost) || 0) * 100),
     0
   );
   const impressions = linkedinRows.reduce((a, r) => a + (Number(r.impressions) || 0), 0);
   const clicks = linkedinRows.reduce((a, r) => a + (Number(r.clicks) || 0), 0);
-  const stripeRows = stripe?.rows ?? [];
-  const paidOrders = stripeRows.find((r) => String(r.metric) === "paid_orders");
-  const revenueMajor = paidOrders
-    ? Number(paidOrders.amount_eur ?? paidOrders.revenue ?? paidOrders.amount) || 0
-    : stripeRows.reduce((a, r) => a + (Number(r.amount_eur ?? r.revenue ?? r.amount) || 0), 0);
-  const revenueCents = Math.round(revenueMajor * 100);
 
-  const linkedinConfigured = !linkedin?.error && linkedinRows.length > 0;
+  const stripeWindowRows =
+    stripeDaily && !stripeDaily.error
+      ? (stripeDaily.rows ?? []).filter((r) => dayInWindow(r.day))
+      : null;
+  const revenueCents = stripeWindowRows
+    ? stripeWindowRows.reduce((a, r) => a + Math.round((Number(r.revenue_eur) || 0) * 100), 0)
+    : null;
+
+  const linkedinInGold = Boolean(linkedinSource && !linkedinSource.error);
+  const linkedinConfigured = linkedinInGold;
+  const linkedinStatus = !linkedinInGold
+    ? ("empty_gold" as const)
+    : linkedinRows.length > 0
+      ? ("gold" as const)
+      : ("empty_window" as const);
   const notInGold = (channel: string) => ({
     channel,
     configured: false,
@@ -417,18 +474,18 @@ export async function getRoiFromLake(days = 30): Promise<Record<string, unknown>
     {
       channel: "linkedin",
       configured: linkedinConfigured,
-      inGold: true as const,
-      status: linkedinConfigured ? ("gold" as const) : ("empty_gold" as const),
-      reason: linkedin?.error
-        ? `linkedin_ads: ${linkedin.error}`
-        : linkedinConfigured
-          ? `Served from gold linkedin_ads (last ${windowDays}d)`
-          : "Gold section present but empty for window",
+      inGold: linkedinInGold,
+      status: linkedinStatus,
+      reason: linkedinSource?.error
+        ? `${linkedinSource.section}: ${linkedinSource.error}`
+        : linkedinRows.length > 0
+          ? `Served from gold ${linkedinSource?.section} (last ${windowDays}d)`
+          : `Gold ${linkedinSource?.section ?? "linkedin_ads_daily"} has no rows in the last ${windowDays}d`,
       spendCents,
       impressions,
       clicks,
       platformLeads: linkedinRows.reduce((a, r) => a + (Number(r.leads ?? r.conversions) || 0), 0),
-      error: linkedin?.error,
+      error: linkedinSource?.error,
     },
     notInGold("google"),
     notInGold("tiktok"),
@@ -445,7 +502,12 @@ export async function getRoiFromLake(days = 30): Promise<Record<string, unknown>
     windowDays,
     generatedAt: new Date().toISOString(),
     source: DATALAKE_GOLD_SOURCE,
-    goldSections: ["linkedin_ads", SECTION_STRIPE_REVENUE],
+    goldSections: [
+      "linkedin_ads_daily",
+      "linkedin_ads",
+      "stripe_revenue_daily",
+      SECTION_STRIPE_REVENUE,
+    ],
     channels,
     totals: {
       spendCents: totalsSpend,
@@ -453,18 +515,23 @@ export async function getRoiFromLake(days = 30): Promise<Record<string, unknown>
       clicks: totalsClicks,
       platformLeads,
       newLeads: null,
-      revenueCents: stripe?.error ? null : revenueCents,
+      revenueCents,
       costPerLeadCents: null,
       roas:
-        totalsSpend > 0 && !stripe?.error
+        totalsSpend > 0 && revenueCents !== null
           ? Math.round((revenueCents / totalsSpend) * 100) / 100
           : null,
     },
     notes: [
       "ROI is lake-backed (LinkedIn + Stripe gold). Google/TikTok/X/Meta show as not_in_gold until their ETL exists.",
+      "Ad spend and revenue use the same rolling window; undated lifetime aggregates are never included as current-window rows.",
       "Live campaign adapters in roi.ts are not used on admin analytics routes.",
       "newLeads is not in gold ROI (EspoCRM funnel is a separate gold section).",
-      linkedin?.error ? `linkedin_ads: ${linkedin.error}` : null,
+      revenueCents === null && !stripe?.error
+        ? "stripe_revenue_daily is missing from this gold snapshot, so windowed revenue/ROAS is unavailable rather than mislabeled."
+        : null,
+      linkedinSource?.error ? `${linkedinSource.section}: ${linkedinSource.error}` : null,
+      stripeDaily?.error ? `stripe_revenue_daily: ${stripeDaily.error}` : null,
       stripe?.error ? `stripe_revenue: ${stripe.error}` : null,
     ].filter(Boolean),
   };

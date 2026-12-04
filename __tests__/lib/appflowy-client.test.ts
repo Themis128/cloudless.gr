@@ -235,13 +235,11 @@ describe("documents + collab extraction", () => {
       "\x00binary**Name**: Cloud Guide'junk**Summary**: A short sum'pad",
       "latin1"
     );
-    mockFetch
-      .mockResolvedValueOnce(tokenOk())
-      .mockResolvedValueOnce(
-        jsonRes({
-          data: { view: { view_id: "v", name: "V" }, data: { encoded_collab: Array.from(collab) } },
-        })
-      );
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
+      jsonRes({
+        data: { view: { view_id: "v", name: "V" }, data: { encoded_collab: Array.from(collab) } },
+      })
+    );
     const doc = (await m.getDocument("w", "v")) as { text: string };
     expect(doc.text).toContain("**Name**: Cloud Guide");
     expect(doc.text).toContain("**Summary**: A short sum");
@@ -249,20 +247,18 @@ describe("documents + collab extraction", () => {
 
   it("getDocument falls back to printable-string extraction and the admin endpoint", async () => {
     const m = await load(USER_CFG);
-    mockFetch
-      .mockResolvedValueOnce(tokenOk())
-      .mockResolvedValueOnce(
-        jsonRes({
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
+      jsonRes({
+        data: {
           data: {
-            data: {
-              encoded_collab: Buffer.from(
-                "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
-                "latin1"
-              ).toString("base64"),
-            },
+            encoded_collab: Buffer.from(
+              "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
+              "latin1"
+            ).toString("base64"),
           },
-        })
-      );
+        },
+      })
+    );
     const doc = (await m.getDocument("w", "v2")) as { text: string };
     expect(doc.text).toContain("This is a long readable sentence worth keeping");
 
@@ -273,6 +269,113 @@ describe("documents + collab extraction", () => {
       .mockResolvedValueOnce(jsonRes("err", 500))
       .mockResolvedValueOnce(jsonRes({ data: { admin: true } }));
     expect(await m2.getDocument("w", "v3")).toEqual({ admin: true });
+  });
+
+  it("fetchViewMarkdownMap caches unchanged document revisions and refetches edited ones", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from(
+      "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
+      "latin1"
+    ).toString("base64");
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/gotrue/token")) return tokenOk();
+      return jsonRes({ data: { data: { encoded_collab: collab } } });
+    });
+    const view = {
+      view_id: "doc-1",
+      name: "[Testimonial] Example",
+      type: "document" as const,
+      last_edited_time: "rev-1",
+    };
+
+    await m.fetchViewMarkdownMap("w", [view]);
+    const initialCalls = mockFetch.mock.calls.length;
+    expect(initialCalls).toBe(2); // GoTrue token + first page-view fetch
+
+    await m.fetchViewMarkdownMap("w", [view]);
+    expect(mockFetch.mock.calls.length).toBe(initialCalls);
+
+    await m.fetchViewMarkdownMap("w", [{ ...view, last_edited_time: "rev-2" }]);
+    expect(mockFetch.mock.calls.length).toBe(initialCalls + 1);
+
+    const undated = { ...view, view_id: "doc-undated", last_edited_time: "" };
+    await m.fetchViewMarkdownMap("w", [undated]);
+    const undatedCalls = mockFetch.mock.calls.length;
+    await m.fetchViewMarkdownMap("w", [undated]);
+    expect(mockFetch.mock.calls.length).toBe(undatedCalls + 1);
+  });
+
+  it("does not cache empty document revisions", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/gotrue/token")) return tokenOk();
+      return jsonRes({ data: { data: { encoded_collab: [] } } });
+    });
+    const view = {
+      view_id: "doc-empty",
+      name: "[Testimonial] Empty",
+      type: "document" as const,
+      last_edited_time: "rev-empty",
+    };
+
+    await m.fetchViewMarkdownMap("w", [view]);
+    const initialCalls = mockFetch.mock.calls.length;
+    await m.fetchViewMarkdownMap("w", [view]);
+    expect(mockFetch.mock.calls.length).toBe(initialCalls + 1);
+  });
+
+  it("does not cache failed document revision fetches", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/gotrue/token")) return tokenOk();
+      return jsonRes("upstream down", 500);
+    });
+    const view = {
+      view_id: "doc-failing",
+      name: "[Testimonial] Failing",
+      type: "document" as const,
+      last_edited_time: "rev-failing",
+    };
+
+    expect((await m.fetchViewMarkdownMap("w", [view])).get("doc-failing")).toBeNull();
+    const initialCalls = mockFetch.mock.calls.length;
+    expect(initialCalls).toBe(3); // token + page-view + admin fallback
+
+    expect((await m.fetchViewMarkdownMap("w", [view])).get("doc-failing")).toBeNull();
+    expect(mockFetch.mock.calls.length).toBe(initialCalls + 2);
+  });
+
+  it("evicts expired revision entries once the document cache exceeds 500 entries", async () => {
+    const m = await load(JWT_CFG);
+    const collab = Buffer.from(
+      "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
+      "latin1"
+    ).toString("base64");
+    mockFetch.mockImplementation(async () =>
+      jsonRes({ data: { data: { encoded_collab: collab } } })
+    );
+    const view = (id: string) => ({
+      view_id: id,
+      name: `[Testimonial] ${id}`,
+      type: "document" as const,
+      last_edited_time: "rev-1",
+    });
+    const startMs = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(startMs);
+    try {
+      const original = Array.from({ length: 501 }, (_, i) => view(`doc-${i}`));
+      await m.fetchViewMarkdownMap("w", original);
+      expect(mockFetch.mock.calls.length).toBe(501);
+
+      nowSpy.mockReturnValue(startMs + 24 * 60 * 60 * 1000 + 1);
+      await m.fetchViewMarkdownMap("w", [view("doc-trigger")]);
+      expect(mockFetch.mock.calls.length).toBe(502);
+
+      await m.fetchViewMarkdownMap("w", [original[0]!]);
+      expect(mockFetch.mock.calls.length).toBe(503);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("extractDocText handles text, content arrays, and garbage", async () => {
