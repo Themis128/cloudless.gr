@@ -82,18 +82,21 @@ function capQueryRows(sql: string): string {
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
 }
 
-/** Index just past the `*/ ` matching the `; /*` at `i` — depth-aware because
+/** Index just past the `*/` matching the `/*` at `i` — depth-aware because
  * DuckDB/PostgreSQL allow nested block comments. -1 when unclosed. */
 function blockCommentEnd(s: string, i: number): number {
   let depth = 0;
-  for (let j = i; j < s.length; j++) {
+  let j = i;
+  while (j < s.length) {
     if (s.startsWith("/*", j)) {
       depth++;
-      j++;
+      j += 2;
     } else if (s.startsWith("*/", j)) {
       depth--;
+      j += 2;
+      if (depth === 0) return j;
+    } else {
       j++;
-      if (depth === 0) return j + 1;
     }
   }
   return -1;
@@ -153,7 +156,8 @@ function stripTrailingSemicolons(sql: string): string {
     let inString = false;
     let inIdent = false;
     let lastSemi = -1;
-    for (let i = 0; i < out.length; i++) {
+    let i = 0;
+    while (i < out.length) {
       const ch = out[i];
       if (inString) {
         if (ch === "'") {
@@ -180,6 +184,7 @@ function stripTrailingSemicolons(sql: string): string {
       } else if (ch === ";") {
         lastSemi = i;
       }
+      i++;
     }
     if (lastSemi === -1 || !noiseOnlyTail(out.slice(lastSemi + 1))) return out;
     while (lastSemi > 0 && out[lastSemi - 1] === ";") lastSemi--;
