@@ -53,6 +53,10 @@ BASE = (os.environ.get("ESPOCRM_BASE_URL") or "").rstrip("/")
 KEY = os.environ.get("ESPOCRM_API_KEY") or ""
 
 JUNK_RE = re.compile(r"^[\W_0-9]+$")
+
+# hoisted literals used in several request-param dicts
+P_MAXSIZE = "maxSize"
+P_SELECT = "select"
 PLACEHOLDERS = {
     "n/a",
     "na",
@@ -96,7 +100,11 @@ def normalize(name: str) -> str:
     return re.sub(r"\s+", " ", (name or "").strip())
 
 
-_NONCOMPANY_RE = re.compile(r"freelanc|self.?employ|ανεξάρτητ|ιδιώτης")
+# Junk only when the value consists ENTIRELY of freelancer-type stems —
+# fullmatch (not search) so real companies that merely contain one stem
+# ("Freelance Hub", "Ανεξάρτητη Αρχή") are not thrown away.
+_STEM = r"freelanc\w*|self[ -]?employ\w*|ανεξάρτητ\w*|ιδιώτης\w*"
+_NONCOMPANY_RE = re.compile(rf"(?:{_STEM})(?:\s+(?:{_STEM}))*\s*$")
 
 
 def is_junk(name: str) -> bool:
@@ -107,7 +115,7 @@ def is_junk(name: str) -> bool:
         or low in PLACEHOLDERS
         or low in _OWNER_NAMES
         or low in _PERSON_NAMES
-        or _NONCOMPANY_RE.search(low) is not None
+        or _NONCOMPANY_RE.fullmatch(low) is not None
     )
 
 
@@ -131,7 +139,7 @@ async def paged_leads(client: httpx.AsyncClient) -> list[dict]:
     out, off = [], 0
     while True:
         d = await espo_get(
-            client, "/Lead", {"maxSize": 200, "offset": off, "select": "id,accountName,status"}
+            client, "/Lead", {P_MAXSIZE: 200, "offset": off, P_SELECT: "id,accountName,status"}
         )
         out.extend(d.get("list", []))
         if len(out) >= (d.get("total") or 0) or not d.get("list"):
@@ -147,8 +155,8 @@ async def account_exists(client: httpx.AsyncClient, name: str) -> bool:
             "where[0][type]": "equals",
             "where[0][attribute]": "name",
             "where[0][value]": name,
-            "maxSize": 1,
-            "select": "id",
+            P_MAXSIZE: 1,
+            P_SELECT: "id",
         },
     )
     return bool(d.get("list"))
@@ -198,7 +206,7 @@ async def main() -> int:
                 errors += 1
                 print(f"  ERR {name!r}: {str(e)[:120]}", file=sys.stderr)
 
-        d = await espo_get(client, "/Account", {"maxSize": 1, "select": "id"})
+        d = await espo_get(client, "/Account", {P_MAXSIZE: 1, P_SELECT: "id"})
         print(
             f"\ndone: created={created} existing={skipped} "
             f"errors={errors} | Account total now: {d.get('total')}"

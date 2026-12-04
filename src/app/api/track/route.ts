@@ -34,33 +34,43 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  if (!isTrackEventType(body.type)) {
-    return NextResponse.json(
-      { error: `Unsupported event type. Allowed: ${ALLOWED_TYPES.join(", ")}` },
-      { status: 400 }
-    );
-  }
+  // Accept either a single event object or a batch: { events: [...] }.
+  // The client beacon batches route-change events via fetchLater/sendBeacon,
+  // so one request may carry several pageviews from the same session.
+  const MAX_BATCH = 20;
+  const rawEvents = Array.isArray(body.events) ? body.events.slice(0, MAX_BATCH) : [body];
 
-  const page = typeof body.page === "string" ? body.page.slice(0, 500) : undefined;
-  const source = typeof body.source === "string" ? body.source.slice(0, 200) : undefined;
-  const sessionId = typeof body.session_id === "string" ? body.session_id.slice(0, 128) : undefined;
   const str = (v: unknown, max: number) =>
     typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
   const referer = request.headers.get("referer") ?? undefined;
 
-  trackAnalyticsEvent({
-    event: body.type,
-    page,
-    session_id: sessionId,
-    source: str(body.utm_source, 128) ?? source ?? referer,
-    medium: str(body.utm_medium, 128),
-    campaign: str(body.utm_campaign, 128),
-    referrer: referer,
-  }).catch(() => {
-    // Swallow — tracking failures must never affect the user experience
-  });
+  let accepted = 0;
+  for (const raw of rawEvents) {
+    const evt = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    if (!isTrackEventType(evt.type)) {
+      if (!Array.isArray(body.events)) {
+        return NextResponse.json(
+          { error: `Unsupported event type. Allowed: ${ALLOWED_TYPES.join(", ")}` },
+          { status: 400 }
+        );
+      }
+      continue;
+    }
+    accepted += 1;
+    trackAnalyticsEvent({
+      event: evt.type,
+      page: str(evt.page, 500),
+      session_id: str(evt.session_id, 128),
+      source: str(evt.utm_source, 128) ?? str(evt.source, 200) ?? referer,
+      medium: str(evt.utm_medium, 128),
+      campaign: str(evt.utm_campaign, 128),
+      referrer: referer,
+    }).catch(() => {
+      // Swallow — tracking failures must never affect the user experience
+    });
+  }
 
-  return NextResponse.json({ ok: true }, { status: 202 });
+  return NextResponse.json({ ok: true, accepted }, { status: 202 });
 }
 
 // Minimal GET handler so API coverage specs can treat /api/track as wired.
