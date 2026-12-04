@@ -76,10 +76,49 @@ const MAX_RESULT_ROWS = 500;
 function capQueryRows(sql: string): string {
   const trimmed = stripTrailingSemicolons(sql.trim());
   const uncommented = trimLeadingComments(trimmed);
-  if (!/^(select|with)\b/i.test(uncommented)) return trimmed;
+  // Row-returning forms in DuckDB: SELECT/WITH plus the alternative syntaxes
+  // (from-first `FROM t`, `TABLE t`, `VALUES …`, `PIVOT`/`UNPIVOT …`) and parenthesized
+  // queries — anything else passes through uncapped (SHOW/DESCRIBE/EXPLAIN
+  // are not valid subqueries and their output is inherently small).
+  if (
+    !/^(select|with|from|table|values|pivot|unpivot)\b/i.test(uncommented) &&
+    !uncommented.startsWith("(")
+  )
+    return trimmed;
   // Newline before the close paren: a trailing `--` line comment in the
   // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
+}
+
+/** Index of the first `\r` or `\n` at/after `from`, -1 when neither exists.
+ * Isolated `\r` line endings must terminate `--` comments too — otherwise
+ * tail noise after them is misparsed (fail-closed, but confusing errors). */
+function lineBreakIndex(s: string, from: number): number {
+  const r = s.indexOf("\r", from);
+  const n = s.indexOf("\n", from);
+  if (r === -1) return n;
+  if (n === -1) return r;
+  return Math.min(r, n);
+}
+
+/** Index just past the close of the block comment starting at `i` — depth-aware because
+ * DuckDB/PostgreSQL allow nested block comments. -1 when unclosed. */
+function blockCommentEnd(s: string, i: number): number {
+  let depth = 0;
+  let j = i;
+  while (j < s.length) {
+    if (s.startsWith("/*", j)) {
+      depth++;
+      j += 2;
+    } else if (s.startsWith("*/", j)) {
+      depth--;
+      j += 2;
+      if (depth === 0) return j;
+    } else {
+      j++;
+    }
+  }
+  return -1;
 }
 
 /** Drop leading whitespace and `--`/`/* *\/` comments so the select/with
@@ -90,13 +129,13 @@ function trimLeadingComments(sql: string): string {
   for (;;) {
     while (i < sql.length && /\s/.test(sql[i])) i++;
     if (sql.startsWith("--", i)) {
-      const nl = sql.indexOf("\n", i + 2);
+      const nl = lineBreakIndex(sql, i + 2);
       if (nl === -1) return "";
       i = nl + 1;
     } else if (sql.startsWith("/*", i)) {
-      const end = sql.indexOf("*/", i + 2);
+      const end = blockCommentEnd(sql, i);
       if (end === -1) return sql.slice(i);
-      i = end + 2;
+      i = end;
     } else {
       return sql.slice(i);
     }
@@ -110,13 +149,13 @@ function noiseOnlyTail(s: string): boolean {
     if (/\s/.test(s[i])) {
       i++;
     } else if (s.startsWith("--", i)) {
-      const nl = s.indexOf("\n", i + 2);
+      const nl = lineBreakIndex(s, i + 2);
       if (nl === -1) return true;
       i = nl + 1;
     } else if (s.startsWith("/*", i)) {
-      const end = s.indexOf("*/", i + 2);
+      const end = blockCommentEnd(s, i);
       if (end === -1) return false;
-      i = end + 2;
+      i = end;
     } else {
       return false;
     }
@@ -124,35 +163,51 @@ function noiseOnlyTail(s: string): boolean {
   return true;
 }
 
+/** Index just past the `'`-literal or `"`-identifier opened at `i` —
+ * doubling the quote char is the escape. `s.length` when unterminated. */
+function quotedEnd(s: string, i: number, q: string): number {
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] !== q) continue;
+    if (s[j + 1] === q) j++;
+    else return j + 1;
+  }
+  return s.length;
+}
+
+/** Index just past a `'` literal, `"` identifier, or `--`/block comment
+ * starting at `i`; -1 when `i` starts none of those. Unterminated spans
+ * run to `s.length`, which ends the caller's scan like the old `break`. */
+function skippableEnd(s: string, i: number): number {
+  const ch = s[i];
+  if (ch === "'" || ch === '"') return quotedEnd(s, i, ch);
+  if (s.startsWith("--", i)) {
+    const nl = lineBreakIndex(s, i + 2);
+    return nl === -1 ? s.length : nl + 1;
+  }
+  if (s.startsWith("/*", i)) {
+    const end = blockCommentEnd(s, i);
+    return end === -1 ? s.length : end;
+  }
+  return -1;
+}
+
 /** Strip trailing semicolons even when followed only by whitespace or
  * comments (`SELECT x; -- note` is invalid inside a subquery otherwise).
- * Semicolons inside string literals or comments are never touched — the
- * scan tracks `'` literals (`''` doubling escape) and both comment forms.
- * Linear scan — no regex, so no backtracking surface (js/redos). */
+ * Semicolons inside string literals, quoted identifiers, or comments are
+ * never touched — `skippableEnd` hops over all three, honoring doubling
+ * escapes. Linear scan — no regex, so no backtracking surface (js/redos). */
 function stripTrailingSemicolons(sql: string): string {
   let out = sql;
   for (;;) {
-    let inString = false;
     let lastSemi = -1;
-    for (let i = 0; i < out.length; i++) {
-      const ch = out[i];
-      if (inString) {
-        if (ch === "'") {
-          if (out[i + 1] === "'") i++;
-          else inString = false;
-        }
-      } else if (ch === "'") {
-        inString = true;
-      } else if (out.startsWith("--", i)) {
-        const nl = out.indexOf("\n", i + 2);
-        if (nl === -1) break;
-        i = nl;
-      } else if (out.startsWith("/*", i)) {
-        const end = out.indexOf("*/", i + 2);
-        if (end === -1) break;
-        i = end + 1;
-      } else if (ch === ";") {
-        lastSemi = i;
+    let i = 0;
+    while (i < out.length) {
+      const end = skippableEnd(out, i);
+      if (end === -1) {
+        if (out[i] === ";") lastSemi = i;
+        i++;
+      } else {
+        i = end;
       }
     }
     if (lastSemi === -1 || !noiseOnlyTail(out.slice(lastSemi + 1))) return out;

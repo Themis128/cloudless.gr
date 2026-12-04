@@ -189,8 +189,29 @@ describe("queryLakeParquet", () => {
     ],
     // semicolon + terminated trailing block comment → semi stripped
     ["SELECT 1; /* done */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
+    // nested leading block comment (DuckDB/PG allow nesting) must NOT bypass
+    // the cap — a shallow first-*/ scan would leave `*/ SELECT …` and skip it
+    [
+      "/* outer /* inner */ */ SELECT * FROM lake",
+      "SELECT * FROM (/* outer /* inner */ */ SELECT * FROM lake\n) AS _lake_q LIMIT 500",
+    ],
+    // semicolon + nested trailing block comment → still noise → semi stripped
+    ["SELECT 1; /* outer /* inner */ */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
     // semicolon followed by real junk → not noise, semi NOT stripped
     ["SELECT 1; SELECT 2", "SELECT * FROM (SELECT 1; SELECT 2\n) AS _lake_q LIMIT 500"],
+    // DuckDB from-first syntax is row-returning and must be capped too
+    ["FROM lake", "SELECT * FROM (FROM lake\n) AS _lake_q LIMIT 500"],
+    // TABLE statement form
+    ["TABLE lake", "SELECT * FROM (TABLE lake\n) AS _lake_q LIMIT 500"],
+    // VALUES form
+    ["VALUES (1), (2)", "SELECT * FROM (VALUES (1), (2)\n) AS _lake_q LIMIT 500"],
+    // parenthesized query form
+    ["(SELECT 1)", "SELECT * FROM ((SELECT 1)\n) AS _lake_q LIMIT 500"],
+    // UNPIVOT is a row-returning DuckDB statement and must be capped too
+    [
+      "UNPIVOT lake ON val FOR nm IN (a, b)",
+      "SELECT * FROM (UNPIVOT lake ON val FOR nm IN (a, b)\n) AS _lake_q LIMIT 500",
+    ],
     // multi-line trailing comment noise after semicolon — scanner continues
     // past a newline-terminated line comment inside the tail
     ["SELECT 1; -- a\n-- b", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
@@ -199,6 +220,33 @@ describe("queryLakeParquet", () => {
       "SELECT /* inline */ 'it''s' AS x FROM lake;;;",
       "SELECT * FROM (SELECT /* inline */ 'it''s' AS x FROM lake\n) AS _lake_q LIMIT 500",
     ],
+    // apostrophe inside a double-quoted identifier must not enter string
+    // mode — the trailing semicolon is still stripped
+    [
+      'SELECT "it\'s" FROM lake;',
+      'SELECT * FROM (SELECT "it\'s" FROM lake\n) AS _lake_q LIMIT 500',
+    ],
+    // semicolon inside a double-quoted identifier is never touched
+    ['SELECT "a;b" FROM lake;', 'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500'],
+    // doubled-quote escape inside an identifier, then trailing semis stripped
+    ['SELECT "a""b" FROM lake;;', 'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500'],
+    // isolated \r terminates a -- comment, so trailing junk is real noise:
+    // the semicolon is correctly NOT stripped (conservative)
+    ["SELECT 1; -- note\rstuff", "SELECT * FROM (SELECT 1; -- note\rstuff\n) AS _lake_q LIMIT 500"],
+    // \r after a leading comment does not hide SELECT from the row cap —
+    // the original SQL (comment included) is preserved inside the wrap
+    [
+      "-- head\rSELECT x FROM lake",
+      "SELECT * FROM (-- head\rSELECT x FROM lake\n) AS _lake_q LIMIT 500",
+    ],
+    // CRLF behaves the same
+    [
+      "-- head\r\nSELECT x FROM lake;",
+      "SELECT * FROM (-- head\r\nSELECT x FROM lake\n) AS _lake_q LIMIT 500",
+    ],
+    // without the \r fix, `-- head\x00-` style tails would misparse; bare \r
+    // at end of comment-only input still yields noise-only tail
+    ["SELECT 1; -- tail\r", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
   ])("wraps correctly: %s", async (input, expected) => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
