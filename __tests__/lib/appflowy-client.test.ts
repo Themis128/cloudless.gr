@@ -405,6 +405,49 @@ describe("documents + collab extraction", () => {
     expect(doc.text.indexOf("Bullet item")).toBeLessThan(doc.text.indexOf("Nested para"));
   });
 
+  it("getDocument preferCollabJson falls back to parent-ordering and tolerates odd text_map values", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null,
+      data: unknown = "{}"
+    ) => ({ id, ty, external_id, parent, children, data });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            // No page_id and no root children key — exercises the
+            // find-by-type + parent-filter ordering fallbacks.
+            blocks: {
+              pg: block("pg", "page", null, ""),
+              a: block("a", "paragraph", "aT", "pg"),
+              b2: block("b2", "paragraph", "bT", "pg"),
+            },
+            meta: {
+              children_map: {},
+              text_map: {
+                aT: "[unclosed json",
+                bT: [{ insert: { insert: "deep" } }, " tail", 42],
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("[unclosed json");
+    expect(doc.text).toContain("deep");
+    expect(doc.text).toContain("tail");
+    expect(doc.text.indexOf("[unclosed")).toBeLessThan(doc.text.indexOf("deep"));
+  });
+
   it("getDocument preferCollabJson falls back to page-view extraction on older AppFlowy builds", async () => {
     const m = await load(USER_CFG);
     const collab = Buffer.from("\x00binary**Name**: Legacy Guide'junk", "latin1");

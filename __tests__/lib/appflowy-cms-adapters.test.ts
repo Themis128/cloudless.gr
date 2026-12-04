@@ -188,7 +188,11 @@ describe("appflowy-blog", () => {
   });
 
   it("keeps [Draft]/[Archived] unpublished despite stale body metadata, and preserves metadata-like lines inside code fences", async () => {
-    configured([view("[Draft] Stale Meta", "v1"), view("[Blog] Coder", "v2")]);
+    configured([
+      view("[Draft] Stale Meta", "v1"),
+      view("[Blog] Coder", "v2"),
+      view("[Blog] Longread", "v3"),
+    ]);
     m.fetchViewMarkdownMap.mockResolvedValue(
       new Map([
         [
@@ -208,6 +212,7 @@ describe("appflowy-blog", () => {
             "\n"
           ),
         ],
+        ["v3", ["**Title**: Longread", "", "word ".repeat(80).trim()].join("\n")],
       ])
     );
     m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
@@ -219,6 +224,9 @@ describe("appflowy-blog", () => {
     expect(coder?.published).toBe(true);
     expect(coder?.html).toContain("Status: not metadata");
     expect(coder?.html).not.toContain("**Title**");
+    const longread = posts.find((p) => p.id === "v3");
+    expect(longread?.excerpt.endsWith("…")).toBe(true);
+    expect(longread?.readTime).toBe("1 min read");
   });
 
   it("treats ALL document fetches failing as an outage — degrades to []", async () => {
