@@ -76,7 +76,12 @@ const MAX_RESULT_ROWS = 500;
 function capQueryRows(sql: string): string {
   const trimmed = stripTrailingSemicolons(sql.trim());
   const uncommented = trimLeadingComments(trimmed);
-  if (!/^(select|with)\b/i.test(uncommented)) return trimmed;
+  // Row-returning forms in DuckDB: SELECT/WITH plus the alternative syntaxes
+  // (from-first `FROM t`, `TABLE t`, `VALUES …`, `PIVOT …`) and parenthesized
+  // queries — anything else passes through uncapped (SHOW/DESCRIBE/EXPLAIN
+  // are not valid subqueries and their output is inherently small).
+  if (!/^(select|with|from|table|values|pivot)\b/i.test(uncommented) && !uncommented.startsWith("("))
+    return trimmed;
   // Newline before the close paren: a trailing `--` line comment in the
   // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;

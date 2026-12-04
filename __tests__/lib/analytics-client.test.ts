@@ -199,6 +199,14 @@ describe("queryLakeParquet", () => {
     ["SELECT 1; /* outer /* inner */ */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
     // semicolon followed by real junk → not noise, semi NOT stripped
     ["SELECT 1; SELECT 2", "SELECT * FROM (SELECT 1; SELECT 2\n) AS _lake_q LIMIT 500"],
+    // DuckDB from-first syntax is row-returning and must be capped too
+    ["FROM lake", "SELECT * FROM (FROM lake\n) AS _lake_q LIMIT 500"],
+    // TABLE statement form
+    ["TABLE lake", "SELECT * FROM (TABLE lake\n) AS _lake_q LIMIT 500"],
+    // VALUES form
+    ["VALUES (1), (2)", "SELECT * FROM (VALUES (1), (2)\n) AS _lake_q LIMIT 500"],
+    // parenthesized query form
+    ["(SELECT 1)", "SELECT * FROM ((SELECT 1)\n) AS _lake_q LIMIT 500"],
     // multi-line trailing comment noise after semicolon — scanner continues
     // past a newline-terminated line comment inside the tail
     ["SELECT 1; -- a\n-- b", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
