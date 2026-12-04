@@ -46,7 +46,11 @@ describe("espocrmFunnel gold semantics", () => {
 
   it("contacts without opportunities do not become open deals", () => {
     const rows = espocrmFunnel([{ contact_id: "c1", lead_source: "Organic" }], []);
-    expect(rows[0]).toMatchObject({ contact_count: 1, open_opportunities: 0, open_pipeline_value: 0 });
+    expect(rows[0]).toMatchObject({
+      contact_count: 1,
+      open_opportunities: 0,
+      open_pipeline_value: 0,
+    });
   });
 });
 
@@ -56,8 +60,20 @@ describe("espocrmEmail gold semantics", () => {
       [{ contact_id: "c1" }, { contact_id: "c2" }],
       [
         { campaign_id: "e1", type: "Email", sent_count: 100, opened_count: 40, clicked_count: 8 },
-        { campaign_id: "n1", type: "Newsletter", sent_count: 50, opened_count: 10, clicked_count: 2 },
-        { campaign_id: "a1", type: "Advertising", sent_count: 999, opened_count: 999, clicked_count: 999 },
+        {
+          campaign_id: "n1",
+          type: "Newsletter",
+          sent_count: 50,
+          opened_count: 10,
+          clicked_count: 2,
+        },
+        {
+          campaign_id: "a1",
+          type: "Advertising",
+          sent_count: 999,
+          opened_count: 999,
+          clicked_count: 999,
+        },
       ]
     );
     expect(rows[0]).toEqual({
@@ -127,15 +143,48 @@ describe("linkedinAdsDailyTruth", () => {
       ctr: 0.04,
     });
   });
+  it("does not truncate long daily histories", () => {
+    const input = Array.from({ length: 501 }, (_, i) => ({
+      report_type: "campaign_performance",
+      day: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+      ad_set_id: `a${i}`,
+      spend_eur: 1,
+    }));
+    expect(linkedinAdsDailyTruth(input, null)).toHaveLength(501);
+  });
 });
 
 describe("stripeRevenueDaily", () => {
   it("groups paid non-test transactions by day in euros", () => {
     const rows = stripeRevenueDaily([
-      { transaction_id: "t1", stripe_id: "cs_live_1", status: "paid", amount_cents: 1200, paid_at: "2026-11-02T10:00:00Z" },
-      { transaction_id: "t2", stripe_id: "in_live_1", status: "paid", amount_cents: 300, created_at: "2026-11-02T11:00:00Z" },
-      { transaction_id: "t3", stripe_id: "cs_test_1", status: "paid", amount_cents: 99900, paid_at: "2026-11-02T12:00:00Z" },
-      { transaction_id: "t4", stripe_id: "cs_live_2", status: "open", amount_cents: 99900, paid_at: "2026-11-02T12:00:00Z" },
+      {
+        transaction_id: "t1",
+        stripe_id: "cs_live_1",
+        status: "paid",
+        amount_cents: 1200,
+        paid_at: "2026-11-02T10:00:00Z",
+      },
+      {
+        transaction_id: "t2",
+        stripe_id: "in_live_1",
+        status: "paid",
+        amount_cents: 300,
+        created_at: "2026-11-02T11:00:00Z",
+      },
+      {
+        transaction_id: "t3",
+        stripe_id: "cs_test_1",
+        status: "paid",
+        amount_cents: 99900,
+        paid_at: "2026-11-02T12:00:00Z",
+      },
+      {
+        transaction_id: "t4",
+        stripe_id: "cs_live_2",
+        status: "open",
+        amount_cents: 99900,
+        paid_at: "2026-11-02T12:00:00Z",
+      },
     ]);
     expect(rows).toEqual([{ day: "2026-11-02", paid_orders: 2, revenue_eur: 15 }]);
   });

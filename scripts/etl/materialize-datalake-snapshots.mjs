@@ -704,9 +704,7 @@ function linkedinAdsDailyTruth(daily, apiRows) {
 			ctr: impressions ? clicks / impressions : 0,
 		});
 	}
-	return rows
-		.sort((a, b) => b.day.localeCompare(a.day) || b.spend_eur - a.spend_eur)
-		.slice(0, 500);
+	return rows.sort((a, b) => b.day.localeCompare(a.day) || b.spend_eur - a.spend_eur);
 }
 
 // lake/linkedin-ads/demographics.parquet (Marketing API r_ads_reporting

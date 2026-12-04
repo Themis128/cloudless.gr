@@ -552,10 +552,15 @@ async function getDocumentAtRevision(
   const cached = cachedDocumentsByRevision.get(key);
   if (cached && cached.expiresAtMs > now) return cached.value;
 
-  const value = getDocument(workspaceId, viewId).catch((error) => {
-    cachedDocumentsByRevision.delete(key);
-    throw error;
-  });
+  const value = getDocument(workspaceId, viewId)
+    .then(async (doc) => {
+      if (!(await extractDocText(doc)).trim()) cachedDocumentsByRevision.delete(key);
+      return doc;
+    })
+    .catch((error) => {
+      cachedDocumentsByRevision.delete(key);
+      throw error;
+    });
   if (cachedDocumentsByRevision.size > 500) {
     for (const [k, entry] of cachedDocumentsByRevision) {
       if (entry.expiresAtMs <= now) cachedDocumentsByRevision.delete(k);

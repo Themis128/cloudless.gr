@@ -273,9 +273,13 @@ describe("documents + collab extraction", () => {
 
   it("fetchViewMarkdownMap caches unchanged document revisions and refetches edited ones", async () => {
     const m = await load(USER_CFG);
+    const collab = Buffer.from(
+      "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
+      "latin1"
+    ).toString("base64");
     mockFetch.mockImplementation(async (url) => {
       if (String(url).includes("/gotrue/token")) return tokenOk();
-      return jsonRes({ data: { data: { encoded_collab: [] } } });
+      return jsonRes({ data: { data: { encoded_collab: collab } } });
     });
     const view = {
       view_id: "doc-1",
@@ -299,6 +303,25 @@ describe("documents + collab extraction", () => {
     const undatedCalls = mockFetch.mock.calls.length;
     await m.fetchViewMarkdownMap("w", [undated]);
     expect(mockFetch.mock.calls.length).toBe(undatedCalls + 1);
+  });
+
+  it("does not cache empty document revisions", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/gotrue/token")) return tokenOk();
+      return jsonRes({ data: { data: { encoded_collab: [] } } });
+    });
+    const view = {
+      view_id: "doc-empty",
+      name: "[Testimonial] Empty",
+      type: "document" as const,
+      last_edited_time: "rev-empty",
+    };
+
+    await m.fetchViewMarkdownMap("w", [view]);
+    const initialCalls = mockFetch.mock.calls.length;
+    await m.fetchViewMarkdownMap("w", [view]);
+    expect(mockFetch.mock.calls.length).toBe(initialCalls + 1);
   });
 
   it("extractDocText handles text, content arrays, and garbage", async () => {
