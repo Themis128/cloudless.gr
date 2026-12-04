@@ -666,8 +666,10 @@ export async function listAllContacts(): Promise<unknown[]> {
         espoListAll("Contact", {
           orderBy: "createdAt",
           order: "desc",
-          select:
-            "id,name,emailAddress,firstName,lastName,accountName,source,status,description,createdAt",
+          // NB: Contact has no source/status/leadSource fields in this EspoCRM
+          // (no DB columns, `where leadSource` 400s) — unknown select fields
+          // are silently ignored, so only real Contact fields belong here.
+          select: "id,name,emailAddress,firstName,lastName,accountName,description,createdAt",
         }),
       { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
     );
