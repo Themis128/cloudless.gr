@@ -174,8 +174,10 @@ describe("admin analytics/unified — branch tails", () => {
                 ...ROI,
                 notes: undefined,
                 channels: [
+                  { ...base, channel: "linkedin", configured: true, status: "gold" },
                   { ...base, channel: "google", status: "not_in_gold" },
                   { ...base, channel: "tiktok", status: "empty_gold" },
+                  { ...base, channel: "meta", status: "empty_window" },
                   { ...base, channel: "x", status: "unknown" },
                 ],
               }
@@ -186,8 +188,10 @@ describe("admin analytics/unified — branch tails", () => {
     const c = await renderPage();
     const statusOf = (label: string) =>
       screen.getByText(label).closest("tr")!.children[1].textContent;
+    expect(statusOf("LinkedIn")).toBe("gold");
     expect(statusOf("Google Ads")).toBe("not in gold");
     expect(statusOf("TikTok")).toBe("empty gold");
+    expect(statusOf("Meta")).toBe("no rows in window");
     expect(statusOf("X")).toBe("—");
     expect(screen.getByText("Google Ads").closest("tr")!.children[2].textContent).toBe("—");
     expect(c.querySelector("ul")).toBeNull();
