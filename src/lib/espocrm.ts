@@ -390,6 +390,70 @@ async function resolveRetryContactConflict(
   return null;
 }
 
+/** POST /Contact with the phone-less retry + 409 resolution. Returns the
+ *  created/resolved id or null; every 409 path is delegated to the
+ *  resolve*ContactConflict helpers. */
+async function createContactRecord(
+  contact: EspoContact,
+  payload: Record<string, unknown>,
+  accountId: string | undefined,
+  applyUpdate: ApplyContactUpdate,
+  skipExisting: boolean
+): Promise<string | null> {
+  // Use X-Skip-Duplicate-Check to avoid EspoCRM's name-based duplicate
+  // check, which returns 409 for any contact with the same first+last name
+  // even if the email is different. We already search by email above.
+  let create = await espoFetch("/Contact", {
+    method: "POST",
+    headers: { "X-Skip-Duplicate-Check": "true" },
+    body: JSON.stringify(payload),
+  });
+  // Check for 409 conflict FIRST, before any body-consuming logic.
+  // EspoCRM's 409 returns a JSON array of duplicate contact records.
+  if (create.status === 409) {
+    const conflictText = await create.text().catch(() => "");
+    return resolveInitialContactConflict(contact, conflictText, payload, applyUpdate, skipExisting);
+  }
+  // A Response body can only be read once: keep the text of the failed
+  // create so the final error log still has it after the phone check.
+  let createErrBody: string | undefined;
+  if (!create.ok && contact.phone) {
+    // Retry without phone — EspoCRM's phone validator is strict and may
+    // reject numbers that are technically valid but don't match its
+    // expected format. The contact is more important than the phone.
+    createErrBody = await create.text().catch(() => "");
+    if (createErrBody.includes("phoneNumber")) {
+      createErrBody = undefined; // `create` is replaced by the retry below
+      const retryPayload = toEspoContactPayload(contact, false);
+      if (accountId) Object.assign(retryPayload, { accountId, accountName: undefined });
+      create = await espoFetch("/Contact", {
+        method: "POST",
+        headers: { "X-Skip-Duplicate-Check": "true" },
+        body: JSON.stringify(retryPayload),
+      });
+      // The retry may also hit a 409 — parse the conflict body.
+      if (create.status === 409) {
+        const retryConflictText = await create.text().catch(() => "");
+        return resolveRetryContactConflict(
+          contact,
+          retryConflictText,
+          retryPayload,
+          applyUpdate,
+          skipExisting
+        );
+      }
+    }
+  }
+  if (!create.ok) {
+    const errBody = createErrBody ?? (await create.text().catch(() => ""));
+    console.error("[EspoCRM] upsertContact create failed:", create.status, errBody.slice(0, 300));
+    return null;
+  }
+  const created = (await create.json()) as { id: string };
+  void invalidateEspoContactCaches(created.id);
+  return created.id;
+}
+
 export async function upsertContact(
   contact: EspoContact,
   options: UpsertContactOptions = {}
@@ -427,64 +491,7 @@ export async function upsertContact(
       void invalidateEspoContactCaches(existingId);
       return existingId;
     }
-    // Use X-Skip-Duplicate-Check to avoid EspoCRM's name-based duplicate
-    // check, which returns 409 for any contact with the same first+last name
-    // even if the email is different. We already search by email above.
-    let create = await espoFetch("/Contact", {
-      method: "POST",
-      headers: { "X-Skip-Duplicate-Check": "true" },
-      body: JSON.stringify(payload),
-    });
-    // Check for 409 conflict FIRST, before any body-consuming logic.
-    // EspoCRM's 409 returns a JSON array of duplicate contact records.
-    if (create.status === 409) {
-      const conflictText = await create.text().catch(() => "");
-      return resolveInitialContactConflict(
-        contact,
-        conflictText,
-        payload,
-        applyUpdate,
-        skipExisting
-      );
-    }
-    // A Response body can only be read once: keep the text of the failed
-    // create so the final error log still has it after the phone check.
-    let createErrBody: string | undefined;
-    if (!create.ok && contact.phone) {
-      // Retry without phone — EspoCRM's phone validator is strict and may
-      // reject numbers that are technically valid but don't match its
-      // expected format. The contact is more important than the phone.
-      createErrBody = await create.text().catch(() => "");
-      if (createErrBody.includes("phoneNumber")) {
-        createErrBody = undefined; // `create` is replaced by the retry below
-        const retryPayload = toEspoContactPayload(contact, false);
-        if (accountId) Object.assign(retryPayload, { accountId, accountName: undefined });
-        create = await espoFetch("/Contact", {
-          method: "POST",
-          headers: { "X-Skip-Duplicate-Check": "true" },
-          body: JSON.stringify(retryPayload),
-        });
-        // The retry may also hit a 409 — parse the conflict body.
-        if (create.status === 409) {
-          const retryConflictText = await create.text().catch(() => "");
-          return resolveRetryContactConflict(
-            contact,
-            retryConflictText,
-            retryPayload,
-            applyUpdate,
-            skipExisting
-          );
-        }
-      }
-    }
-    if (!create.ok) {
-      const errBody = createErrBody ?? (await create.text().catch(() => ""));
-      console.error("[EspoCRM] upsertContact create failed:", create.status, errBody.slice(0, 300));
-      return null;
-    }
-    const created = (await create.json()) as { id: string };
-    void invalidateEspoContactCaches(created.id);
-    return created.id;
+    return await createContactRecord(contact, payload, accountId, applyUpdate, skipExisting);
   } catch (err) {
     console.error("[EspoCRM] upsertContact error:", err);
     return null;
@@ -1118,67 +1125,75 @@ async function updateExistingLeadRecord(
   });
 }
 
+/** Build the Lead create/update payload — description lines mirror the
+ *  native UTM custom fields for back-compat with description-based
+ *  lead scoring and countLeadsForCampaign. */
+function buildLeadPayload(data: LeadData): Record<string, unknown> {
+  const descLines = [
+    data.description,
+    data.campaignSlug && `Campaign: ${data.campaignSlug}`,
+    data.tier && `Tier: ${data.tier}`,
+    data.orderId && `Order: ${data.orderId}`,
+    data.utmSource && `utm_source: ${data.utmSource}`,
+    data.utmMedium && `utm_medium: ${data.utmMedium}`,
+    data.utmCampaign && `utm_campaign: ${data.utmCampaign}`,
+    data.utmContent && `utm_content: ${data.utmContent}`,
+    data.utmTerm && `utm_term: ${data.utmTerm}`,
+    data.leadMagnet && `lead_magnet: ${data.leadMagnet}`,
+  ].filter(Boolean);
+  return {
+    emailAddress: data.emailAddress,
+    firstName: data.firstName ?? "",
+    lastName: data.lastName || data.emailAddress.split("@")[0],
+    phoneNumber: data.phoneNumber ?? undefined,
+    source: data.source ?? "Web Site",
+    status: "New",
+    description: descLines.length ? descLines.join("\n") : undefined,
+    // Native custom fields (deployed via custom entityDefs, 2026-10) —
+    // the same values stay in description for back-compat with
+    // `countLeadsForCampaign` and description-line lead scoring.
+    utmSource: data.utmSource,
+    utmMedium: data.utmMedium,
+    utmCampaign: data.utmCampaign,
+    utmContent: data.utmContent,
+    utmTerm: data.utmTerm,
+    leadMagnet: data.leadMagnet,
+  };
+}
+
+/** Dedup lookup: EspoCRM has no unique-email constraint on Lead, so search
+ *  before creating. Returns the existing record's id+description or null. */
+async function findLeadByEmail(
+  email: string
+): Promise<{ id: string; description?: string } | null> {
+  const leadSearchParams = JSON.stringify({
+    maxSize: 1,
+    select: ["id", "description"],
+    where: [{ type: "equals", attribute: "emailAddress", value: email }],
+  });
+  const dupSearch = await espoFetch(`/Lead?searchParams=${encodeURIComponent(leadSearchParams)}`);
+  if (!dupSearch.ok) return null;
+  const dupData = (await dupSearch.json()) as {
+    list: { id: string; description?: string }[];
+  };
+  return dupData.list[0] ?? null;
+}
+
 /** createLead variant that distinguishes permanent vs transient failures so
  *  webhook callers can decide whether a provider redelivery could succeed. */
 export async function createLeadDetailed(data: LeadData): Promise<LeadCreateResult> {
   try {
-    const descLines = [
-      data.description,
-      data.campaignSlug && `Campaign: ${data.campaignSlug}`,
-      data.tier && `Tier: ${data.tier}`,
-      data.orderId && `Order: ${data.orderId}`,
-      data.utmSource && `utm_source: ${data.utmSource}`,
-      data.utmMedium && `utm_medium: ${data.utmMedium}`,
-      data.utmCampaign && `utm_campaign: ${data.utmCampaign}`,
-      data.utmContent && `utm_content: ${data.utmContent}`,
-      data.utmTerm && `utm_term: ${data.utmTerm}`,
-      data.leadMagnet && `lead_magnet: ${data.leadMagnet}`,
-    ].filter(Boolean);
-    const payload: Record<string, unknown> = {
-      emailAddress: data.emailAddress,
-      firstName: data.firstName ?? "",
-      lastName: data.lastName || data.emailAddress.split("@")[0],
-      phoneNumber: data.phoneNumber ?? undefined,
-      source: data.source ?? "Web Site",
-      status: "New",
-      description: descLines.length ? descLines.join("\n") : undefined,
-      // Native custom fields (deployed via custom entityDefs, 2026-10) —
-      // the same values stay in description for back-compat with
-      // `countLeadsForCampaign` and description-line lead scoring.
-      utmSource: data.utmSource,
-      utmMedium: data.utmMedium,
-      utmCampaign: data.utmCampaign,
-      utmContent: data.utmContent,
-      utmTerm: data.utmTerm,
-      leadMagnet: data.leadMagnet,
-    };
+    const payload = buildLeadPayload(data);
     const targetListIds = data.targetListNames?.length
       ? await resolveTargetListIds(data.targetListNames)
       : [];
     if (targetListIds.length) payload.targetListsIds = targetListIds;
     // Dedup: if a Lead with this email already exists, update it instead of
-    // creating a second record. EspoCRM has no unique-email constraint on Lead.
-    const leadSearchParams = JSON.stringify({
-      maxSize: 1,
-      select: ["id", "description"],
-      where: [
-        {
-          type: "equals",
-          attribute: "emailAddress",
-          value: data.emailAddress,
-        },
-      ],
-    });
-    const dupSearch = await espoFetch(`/Lead?searchParams=${encodeURIComponent(leadSearchParams)}`);
-    if (dupSearch.ok) {
-      const dupData = (await dupSearch.json()) as {
-        list: { id: string; description?: string }[];
-      };
-      const existing = dupData.list[0];
-      if (existing) {
-        await updateExistingLeadRecord(existing, payload, targetListIds, data);
-        return { id: existing.id };
-      }
+    // creating a second record.
+    const existing = await findLeadByEmail(data.emailAddress);
+    if (existing) {
+      await updateExistingLeadRecord(existing, payload, targetListIds, data);
+      return { id: existing.id };
     }
     const res = await espoFetch("/Lead", {
       method: "POST",
