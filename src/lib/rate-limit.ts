@@ -61,7 +61,8 @@ export interface RateLimitExceeded {
 export function rateLimit(
   key: string,
   limit: number,
-  windowMs = 60_000
+  windowMs = 60_000,
+  cost = 1
 ): RateLimitResult | RateLimitExceeded {
   maybePrune(windowMs);
   const now = Date.now();
@@ -70,8 +71,12 @@ export function rateLimit(
 
   // In dev, allow 100x the production limit.
   const effectiveLimit = limit * DEV_MULTIPLIER;
+  const charge = Math.max(1, Math.floor(cost));
 
-  if (valid.length >= effectiveLimit) {
+  // Atomic check-and-charge: a request that exceeds remaining capacity is
+  // rejected WITHOUT consuming any tokens — callers must not be penalized
+  // for a rejected batch.
+  if (valid.length + charge > effectiveLimit) {
     store.set(key, { timestamps: valid });
     return {
       ok: false,
@@ -89,7 +94,7 @@ export function rateLimit(
     };
   }
 
-  valid.push(now);
+  for (let i = 0; i < charge; i += 1) valid.push(now);
   store.set(key, { timestamps: valid });
   return { ok: true, remaining: effectiveLimit - valid.length };
 }
