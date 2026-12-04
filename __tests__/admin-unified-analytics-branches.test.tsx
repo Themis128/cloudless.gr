@@ -78,7 +78,7 @@ const UNIFIED = {
       { day: "2026-10-01", revenueMinor: 12000, events: 4, processed: 4, failed: 0 },
       { day: "2026-10-02", revenueMinor: 3000, events: 1, processed: 1, failed: 0 },
     ],
-    dailyTrendSource: "d1",
+    dailyTrendSource: "d1-stripe-transaction",
   },
   fetchedAt: "2026-10-08T12:00:00Z",
 };
