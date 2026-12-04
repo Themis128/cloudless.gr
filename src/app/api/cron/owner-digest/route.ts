@@ -4,7 +4,7 @@ import { SlackClient } from "@/lib/slack-notify";
 import { readPortals } from "@/lib/client-portals";
 import { scoreClientHealth } from "@/lib/client-health";
 import { getCalendarItems } from "@/lib/content-calendar";
-import { listContacts } from "@/lib/espocrm";
+import { listAllContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
 import { isTestLead } from "@/lib/test-leads";
 
@@ -33,7 +33,7 @@ interface EspoCRMContactRecord {
 async function countNewLeads(sinceIso: string): Promise<number | null> {
   if (!(await isConfiguredAsync("ESPOCRM_API_KEY"))) return null;
   try {
-    const contacts = (await listContacts(100)) as EspoCRMContactRecord[];
+    const contacts = (await listAllContacts()) as EspoCRMContactRecord[];
     return contacts.filter((c) => {
       if (
         isTestLead({

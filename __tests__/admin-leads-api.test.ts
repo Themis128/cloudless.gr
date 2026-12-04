@@ -29,6 +29,7 @@ vi.mock("@/lib/integrations", () => ({
 }));
 vi.mock("@/lib/espocrm", () => ({
   listContacts: mockListContacts,
+  listAllContacts: mockListContacts,
   listAllLeads: mockListAllLeads,
   pingEspoCRM: mockPingEspoCRM,
 }));
@@ -199,8 +200,16 @@ describe("GET /api/admin/leads", () => {
   });
 
   it("caps the limit parameter at 100", async () => {
-    await GET(makeRequest("http://localhost/api/admin/leads?limit=5000"));
-    expect(mockListContacts).toHaveBeenCalledWith(100);
+    mockListContacts.mockResolvedValue(
+      Array.from({ length: 150 }, (_, i) => ({
+        id: `c${i}`,
+        emailAddress: `user${i}@acme${i}.com`,
+        firstName: `User${i}`,
+      }))
+    );
+    const res = await GET(makeRequest("http://localhost/api/admin/leads?limit=5000"));
+    const body = await res.json();
+    expect(body.leads).toHaveLength(100);
   });
 
   it("returns 500 on unexpected errors", async () => {

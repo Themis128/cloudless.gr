@@ -45,6 +45,7 @@ const espo = vi.hoisted(() => ({
   isEspoCRMConfigured: vi.fn(),
   searchContacts: vi.fn(),
   listContacts: vi.fn(),
+  listAllContacts: vi.fn(),
 }));
 vi.mock("@/lib/espocrm", () => espo);
 
@@ -232,7 +233,7 @@ describe("GET /api/admin/email/contacts", () => {
   });
 
   it("lists CRM contacts for non-subscriber tabs", async () => {
-    espo.listContacts.mockResolvedValue([{ id: "c1", name: "Jane" }]);
+    espo.listAllContacts.mockResolvedValue([{ id: "c1", name: "Jane" }]);
     const { GET } = await import("@/app/api/admin/email/contacts/route");
     const res = await GET(new Request("http://x/api/admin/email/contacts?tab=all") as never);
     const data = await res.json();
@@ -242,7 +243,7 @@ describe("GET /api/admin/email/contacts", () => {
   });
 
   it("500s when the CRM lookup throws", async () => {
-    espo.listContacts.mockRejectedValue(new Error("espo down"));
+    espo.listAllContacts.mockRejectedValue(new Error("espo down"));
     const { GET } = await import("@/app/api/admin/email/contacts/route");
     const res = await GET(new Request("http://x/api/admin/email/contacts?tab=all") as never);
     expect(res.status).toBe(500);

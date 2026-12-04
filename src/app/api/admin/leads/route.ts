@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { isConfiguredAsync } from "@/lib/integrations";
-import { listAllLeads, listContacts, pingEspoCRM } from "@/lib/espocrm";
+import { listAllContacts, listAllLeads, pingEspoCRM } from "@/lib/espocrm";
 import { readPendingClients, PLAN_LABELS } from "@/lib/pending-clients";
 import { isTestLead } from "@/lib/test-leads";
 import { mapIntegrationError } from "@/lib/api-errors";
@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     const includeTest = searchParams.get("includeTest") === "1";
 
     const [contactsResult, leadsResult, pendingResult, espoPing] = await Promise.allSettled([
-      espocrmConfigured ? listContacts(limit) : Promise.resolve([]),
+      espocrmConfigured ? listAllContacts() : Promise.resolve([]),
       espocrmConfigured ? listAllLeads() : Promise.resolve([]),
       readPendingClients(),
       espocrmConfigured ? pingEspoCRM() : Promise.resolve(false),
@@ -176,7 +176,9 @@ export async function GET(request: NextRequest) {
 
     const all = [...map.values()];
     const visible = includeTest ? all : all.filter((lead) => !isTestLead(lead));
-    const leads = visible.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    const leads = visible
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .slice(0, limit);
 
     return NextResponse.json({
       leads,

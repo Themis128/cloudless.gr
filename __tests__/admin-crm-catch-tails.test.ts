@@ -24,6 +24,7 @@ vi.mock("@/lib/espocrm", () => ({
   isEspoCRMConfigured: isConfiguredMock,
   listCompanies: listCompaniesMock,
   listContacts: listContactsMock,
+  listAllContacts: listContactsMock,
   listDeals: listDealsMock,
   listOwners: listOwnersMock,
   listTickets: listTicketsMock,

@@ -6,7 +6,7 @@ vi.mock("@/lib/gsc", () => ({
 }));
 
 vi.mock("@/lib/espocrm", () => ({
-  listContacts: vi.fn(),
+  listAllContacts: vi.fn(),
   isEspoCRMConfigured: vi.fn(),
   listNewsletterSubscribers: vi.fn(),
 }));
@@ -21,7 +21,7 @@ vi.mock("@/lib/content-cache", () => ({
 }));
 
 import { getSeoSnapshot, getTopKeywords } from "@/lib/gsc";
-import { listContacts, isEspoCRMConfigured, listNewsletterSubscribers } from "@/lib/espocrm";
+import { listAllContacts, isEspoCRMConfigured, listNewsletterSubscribers } from "@/lib/espocrm";
 import { getTopErrors, isSentryConfigured } from "@/lib/sentry";
 import { invalidateCache } from "@/lib/content-cache";
 import {
@@ -78,19 +78,19 @@ describe("buildLeadsBlocks", () => {
     vi.mocked(isEspoCRMConfigured).mockResolvedValue(false);
     const blocks = await buildLeadsBlocks("U1");
     expect(blockText(blocks)).toContain("EspoCRM not configured");
-    expect(listContacts).not.toHaveBeenCalled();
+    expect(listAllContacts).not.toHaveBeenCalled();
   });
 
   it("renders an empty-state when no contacts exist", async () => {
     vi.mocked(isEspoCRMConfigured).mockResolvedValue(true);
-    vi.mocked(listContacts).mockResolvedValue([] as never);
+    vi.mocked(listAllContacts).mockResolvedValue([] as never);
     const text = blockText(await buildLeadsBlocks("U1"));
     expect(text).toContain("No contacts found");
   });
 
   it("renders contact rows with names and emails", async () => {
     vi.mocked(isEspoCRMConfigured).mockResolvedValue(true);
-    vi.mocked(listContacts).mockResolvedValue([
+    vi.mocked(listAllContacts).mockResolvedValue([
       {
         emailAddress: "ada@x.com",
         firstName: "Ada",
@@ -107,7 +107,7 @@ describe("buildLeadsBlocks", () => {
 
   it("hides E2E/test contacts from the digest", async () => {
     vi.mocked(isEspoCRMConfigured).mockResolvedValue(true);
-    vi.mocked(listContacts).mockResolvedValue([
+    vi.mocked(listAllContacts).mockResolvedValue([
       { emailAddress: "real@acme.com", firstName: "Real", lastName: "Person" },
       { emailAddress: "e2e-survey-1@example.com", firstName: "E2E", lastName: "Survey" },
     ] as never);
@@ -118,7 +118,7 @@ describe("buildLeadsBlocks", () => {
 
   it("returns a warning block when the CRM call throws", async () => {
     vi.mocked(isEspoCRMConfigured).mockResolvedValue(true);
-    vi.mocked(listContacts).mockRejectedValue(new Error("crm down"));
+    vi.mocked(listAllContacts).mockRejectedValue(new Error("crm down"));
     expect(blockText(await buildLeadsBlocks("U1"))).toContain("Leads unavailable");
   });
 });

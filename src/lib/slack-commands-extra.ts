@@ -7,7 +7,7 @@
  */
 
 import { getSeoSnapshot, getTopKeywords } from "@/lib/gsc";
-import { listContacts, isEspoCRMConfigured } from "@/lib/espocrm";
+import { listAllContacts, isEspoCRMConfigured } from "@/lib/espocrm";
 import { getTopErrors, isSentryConfigured } from "@/lib/sentry";
 import { listNewsletterSubscribers } from "@/lib/espocrm";
 import { isTestLead, isTestLeadEmail } from "@/lib/test-leads";
@@ -129,7 +129,8 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
       lastName?: string;
       createdAt?: string;
     }
-    const contacts = (await listContacts(10)) as EspoLeadRow[];
+    // Full set (newest first) — listContacts caps at 100 unordered rows.
+    const contacts = (await listAllContacts()).slice(0, 10) as EspoLeadRow[];
     const results = contacts.filter(
       (c) =>
         !isTestLead({

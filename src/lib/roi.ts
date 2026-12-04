@@ -11,7 +11,7 @@ import { isLinkedInConfigured, getLinkedInInsights } from "@/lib/campaigns/linke
 import { isTikTokConfigured, getTikTokInsights } from "@/lib/campaigns/tiktok";
 import { isXConfigured, getXStats } from "@/lib/campaigns/x-ads";
 import { isMetaAdsConfigured, getMetaInsights } from "@/lib/campaigns/meta-ads";
-import { listContacts } from "@/lib/espocrm";
+import { listAllContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
 import { isTestLead } from "@/lib/test-leads";
 import { getStripeAnalyticsSnapshot } from "@/lib/stripe-analytics-read";
@@ -152,7 +152,7 @@ interface EspoCRMContactRecord {
 async function countNewLeads(sinceIso: string): Promise<number | null> {
   if (!(await isConfiguredAsync("ESPOCRM_API_KEY"))) return null;
   try {
-    const contacts = (await listContacts(100)) as EspoCRMContactRecord[];
+    const contacts = (await listAllContacts()) as EspoCRMContactRecord[];
     return contacts.filter((c) => {
       if (
         isTestLead({

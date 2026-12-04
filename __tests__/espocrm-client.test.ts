@@ -265,6 +265,25 @@ describe("list helpers + clampLimit", () => {
     const { listDeals } = await lib();
     expect(await listDeals(5)).toEqual([]);
   });
+
+  it("listAllContacts paginates the full Contact entity, newest first", async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}` }));
+    mockFetch
+      .mockResolvedValueOnce(listResp(page1))
+      .mockResolvedValueOnce(listResp([{ id: "c-last" }]));
+    const { listAllContacts } = await lib();
+    const out = (await listAllContacts()) as { id: string }[];
+    expect(out).toHaveLength(101);
+    expect(String(mockFetch.mock.calls[0][0])).toContain("/Contact?");
+    expect(String(mockFetch.mock.calls[0][0])).toContain("orderBy=createdAt");
+    expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
+  });
+
+  it("listAllContacts returns [] when the API fails", async () => {
+    mockFetch.mockResolvedValue(jsonResponse({ err: 1 }, 500));
+    const { listAllContacts } = await lib();
+    expect(await listAllContacts()).toEqual([]);
+  });
 });
 
 describe("companies / deals / pipelines", () => {

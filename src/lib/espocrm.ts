@@ -617,7 +617,33 @@ export async function listAllLeads(): Promise<unknown[]> {
     {},
     async () => {
       try {
-        return await espoListAll("Lead", { orderBy: "createdAt", order: "desc" });
+        return await espoListAll("Lead", {
+          orderBy: "createdAt",
+          order: "desc",
+          select:
+            "id,emailAddress,firstName,lastName,accountName,source,status,description,createdAt",
+        });
+      } catch {
+        return [];
+      }
+    },
+    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+  );
+  return value;
+}
+
+/**
+ * Every Contact record, newest first. listContacts caps at MAX_LIMIT (100)
+ * with no ordering — once the table outgrows that, callers silently see an
+ * arbitrary subset. Admin surfaces and counts need the full set.
+ */
+export async function listAllContacts(): Promise<unknown[]> {
+  const { value } = await readThrough(
+    "espocrm:listAllContacts",
+    {},
+    async () => {
+      try {
+        return await espoListAll("Contact", { orderBy: "createdAt", order: "desc" });
       } catch {
         return [];
       }

@@ -269,6 +269,9 @@ vi.mock("@/lib/espocrm", () => ({
   listContacts: vi
     .fn()
     .mockResolvedValue([{ id: "1", email: "lead@example.com", firstName: "Test" }]),
+  listAllContacts: vi
+    .fn()
+    .mockResolvedValue([{ id: "1", email: "lead@example.com", firstName: "Test" }]),
 }));
 
 // Slack notify

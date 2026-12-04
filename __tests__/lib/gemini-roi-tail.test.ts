@@ -38,7 +38,7 @@ vi.mock("@/lib/campaigns/meta-ads", () => ({
   isMetaAdsConfigured: m.isMetaAdsConfigured,
   getMetaInsights: m.getMetaInsights,
 }));
-vi.mock("@/lib/espocrm", () => ({ listContacts: m.listContacts }));
+vi.mock("@/lib/espocrm", () => ({ listAllContacts: m.listContacts }));
 vi.mock("@/lib/integrations", () => ({ isConfiguredAsync: m.isConfiguredAsync }));
 vi.mock("@/lib/stripe-analytics-read", () => ({
   getStripeAnalyticsSnapshot: m.getStripeAnalyticsSnapshot,

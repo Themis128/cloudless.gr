@@ -45,6 +45,7 @@ vi.mock("@/lib/espocrm", () => ({
   // route's `try { … }` branch resolves instead of throwing → 500.
   searchContacts: mockSearchContacts,
   listContacts: mockListContacts,
+  listAllContacts: mockListContacts,
 }));
 
 vi.mock("@/lib/activecampaign", () => ({
