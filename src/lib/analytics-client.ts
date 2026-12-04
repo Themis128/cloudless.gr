@@ -144,47 +144,52 @@ function noiseOnlyTail(s: string): boolean {
   return true;
 }
 
+/** Index just past the `'`-literal or `"`-identifier opened at `i` —
+ * doubling the quote char is the escape. `s.length` when unterminated. */
+function quotedEnd(s: string, i: number, q: string): number {
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] !== q) continue;
+    if (s[j + 1] === q) j++;
+    else return j + 1;
+  }
+  return s.length;
+}
+
+/** Index just past a `'` literal, `"` identifier, or `--`/block comment
+ * starting at `i`; -1 when `i` starts none of those. Unterminated spans
+ * run to `s.length`, which ends the caller's scan like the old `break`. */
+function skippableEnd(s: string, i: number): number {
+  const ch = s[i];
+  if (ch === "'" || ch === '"') return quotedEnd(s, i, ch);
+  if (s.startsWith("--", i)) {
+    const nl = s.indexOf("\n", i + 2);
+    return nl === -1 ? s.length : nl + 1;
+  }
+  if (s.startsWith("/*", i)) {
+    const end = blockCommentEnd(s, i);
+    return end === -1 ? s.length : end;
+  }
+  return -1;
+}
+
 /** Strip trailing semicolons even when followed only by whitespace or
  * comments (`SELECT x; -- note` is invalid inside a subquery otherwise).
  * Semicolons inside string literals, quoted identifiers, or comments are
- * never touched — the scan tracks `'` literals and `"` identifiers (both
- * with doubling escapes) plus both comment forms.
- * Linear scan — no regex, so no backtracking surface (js/redos). */
+ * never touched — `skippableEnd` hops over all three, honoring doubling
+ * escapes. Linear scan — no regex, so no backtracking surface (js/redos). */
 function stripTrailingSemicolons(sql: string): string {
   let out = sql;
   for (;;) {
-    let inString = false;
-    let inIdent = false;
     let lastSemi = -1;
     let i = 0;
     while (i < out.length) {
-      const ch = out[i];
-      if (inString) {
-        if (ch === "'") {
-          if (out[i + 1] === "'") i++;
-          else inString = false;
-        }
-      } else if (inIdent) {
-        if (ch === '"') {
-          if (out[i + 1] === '"') i++;
-          else inIdent = false;
-        }
-      } else if (ch === "'") {
-        inString = true;
-      } else if (ch === '"') {
-        inIdent = true;
-      } else if (out.startsWith("--", i)) {
-        const nl = out.indexOf("\n", i + 2);
-        if (nl === -1) break;
-        i = nl;
-      } else if (out.startsWith("/*", i)) {
-        const end = blockCommentEnd(out, i);
-        if (end === -1) break;
-        i = end - 1;
-      } else if (ch === ";") {
-        lastSemi = i;
+      const end = skippableEnd(out, i);
+      if (end === -1) {
+        if (out[i] === ";") lastSemi = i;
+        i++;
+      } else {
+        i = end;
       }
-      i++;
     }
     if (lastSemi === -1 || !noiseOnlyTail(out.slice(lastSemi + 1))) return out;
     while (lastSemi > 0 && out[lastSemi - 1] === ";") lastSemi--;
