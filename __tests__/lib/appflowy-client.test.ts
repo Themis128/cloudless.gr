@@ -370,7 +370,8 @@ describe("documents + collab extraction", () => {
             },
             meta: {
               children_map: {
-                rootCh: ["h", "q", "b", "n", "t1", "t2", "c", "d", "empty"],
+                // "ghost" resolves to no block; "q" repeats to hit `seen`.
+                rootCh: ["h", "q", "b", "n", "t1", "t2", "c", "d", "empty", "ghost", "q"],
                 bCh: ["p"],
               },
               text_map: {
@@ -422,12 +423,14 @@ describe("documents + collab extraction", () => {
             // No page_id and no root children key — exercises the
             // find-by-type + parent-filter ordering fallbacks.
             blocks: {
-              pg: block("pg", "page", null, ""),
+              pg: block("pg", "page", null, "", "pgCh"),
               a: block("a", "paragraph", "aT", "pg"),
               b2: block("b2", "paragraph", "bT", "pg"),
             },
             meta: {
-              children_map: {},
+              // Non-array children_map value → childIds early return, then
+              // the parent-filter ordering fallback takes over.
+              children_map: { pgCh: "not-an-array" },
               text_map: {
                 aT: "[unclosed json",
                 bT: [{ insert: { insert: "deep" } }, " tail", 42],
@@ -446,6 +449,34 @@ describe("documents + collab extraction", () => {
     expect(doc.text).toContain("deep");
     expect(doc.text).toContain("tail");
     expect(doc.text.indexOf("[unclosed")).toBeLessThan(doc.text.indexOf("deep"));
+  });
+
+  it("getDocument preferCollabJson accepts a document at data.document without the collab wrapper", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        document: {
+          page_id: "root",
+          blocks: {
+            root: { id: "root", ty: "page", children: "c", parent: "" },
+            p: {
+              id: "p",
+              ty: "paragraph",
+              children: null,
+              external_id: "t",
+              parent: "root",
+              data: "{}",
+            },
+          },
+          meta: { children_map: { c: ["p"] }, text_map: { t: "Flat doc body." } },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Flat doc body.");
   });
 
   it("getDocument preferCollabJson falls back to page-view extraction on older AppFlowy builds", async () => {

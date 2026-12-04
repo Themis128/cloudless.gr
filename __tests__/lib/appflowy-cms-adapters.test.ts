@@ -201,7 +201,7 @@ describe("appflowy-blog", () => {
             "_Notion page ID: abc123_",
             "**Title**: Stale",
             "**Status**: Published",
-            "**Published**: ✅",
+            "**Published**: ☐",
             "",
             "Body.",
           ].join("\n"),
@@ -212,7 +212,12 @@ describe("appflowy-blog", () => {
             "\n"
           ),
         ],
-        ["v3", ["**Title**: Longread", "", "word ".repeat(80).trim()].join("\n")],
+        [
+          "v3",
+          ["**Title**: Longread", "**Date**: not-a-real-date", "", "word ".repeat(80).trim()].join(
+            "\n"
+          ),
+        ],
       ])
     );
     m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
