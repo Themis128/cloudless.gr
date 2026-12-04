@@ -11,7 +11,7 @@ import { isLinkedInConfigured, getLinkedInInsights } from "@/lib/campaigns/linke
 import { isTikTokConfigured, getTikTokInsights } from "@/lib/campaigns/tiktok";
 import { isXConfigured, getXStats } from "@/lib/campaigns/x-ads";
 import { isMetaAdsConfigured, getMetaInsights } from "@/lib/campaigns/meta-ads";
-import { listAllContacts } from "@/lib/espocrm";
+import { espoDateToMs, listAllContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
 import { isTestLead } from "@/lib/test-leads";
 import { getStripeAnalyticsSnapshot } from "@/lib/stripe-analytics-read";
@@ -162,7 +162,9 @@ async function countNewLeads(sinceIso: string): Promise<number | null> {
       ) {
         return false;
       }
-      return c.createdAt !== undefined && c.createdAt >= sinceIso;
+      const createdMs = espoDateToMs(c.createdAt);
+      const sinceMs = espoDateToMs(sinceIso);
+      return createdMs !== null && sinceMs !== null && createdMs >= sinceMs;
     }).length;
   } catch {
     return null;

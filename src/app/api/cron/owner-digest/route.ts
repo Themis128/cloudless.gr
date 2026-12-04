@@ -4,7 +4,7 @@ import { SlackClient } from "@/lib/slack-notify";
 import { readPortals } from "@/lib/client-portals";
 import { scoreClientHealth } from "@/lib/client-health";
 import { getCalendarItems } from "@/lib/content-calendar";
-import { listAllContacts } from "@/lib/espocrm";
+import { espoDateToMs, listAllContacts } from "@/lib/espocrm";
 import { isConfiguredAsync } from "@/lib/integrations";
 import { isTestLead } from "@/lib/test-leads";
 
@@ -43,7 +43,9 @@ async function countNewLeads(sinceIso: string): Promise<number | null> {
       ) {
         return false;
       }
-      return c.createdAt !== undefined && c.createdAt >= sinceIso;
+      const createdMs = espoDateToMs(c.createdAt);
+      const sinceMs = espoDateToMs(sinceIso);
+      return createdMs !== null && sinceMs !== null && createdMs >= sinceMs;
     }).length;
   } catch {
     return null;

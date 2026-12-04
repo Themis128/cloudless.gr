@@ -50,7 +50,10 @@ vi.mock("@/lib/campaigns/meta-ads", () => ({
   isMetaAdsConfigured: mockMetaConfigured,
   getMetaInsights: mockMetaInsights,
 }));
-vi.mock("@/lib/espocrm", () => ({ listAllContacts: mockListContacts }));
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
+  listAllContacts: mockListContacts,
+}));
 vi.mock("@/lib/integrations", () => ({ isConfiguredAsync: mockIsConfiguredAsync }));
 vi.mock("@/lib/stripe-analytics-read", () => ({
   getStripeAnalyticsSnapshot: mockStripeSnapshot,
@@ -159,6 +162,26 @@ describe("buildRoiSummary", () => {
     const summary = await buildRoiSummary(30);
     expect(summary.totals.newLeads).toBe(2);
     expect(summary.totals.costPerLeadCents).toBe(5000); // €100 / 2
+  });
+
+  it("counts EspoCRM space-format datetimes on the window boundary day", async () => {
+    mockGoogleConfigured.mockResolvedValue(false);
+    mockMetaConfigured.mockResolvedValue(false);
+    mockIsConfiguredAsync.mockResolvedValue(true);
+    // Regression: EspoCRM returns "YYYY-MM-DD HH:MM:SS" (UTC) while sinceIso is
+    // ISO-8601 — naive string comparison dropped every record created on the
+    // cutoff calendar day because " " sorts before "T".
+    const now = new Date();
+    const boundary = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 30, 23, 59, 59)
+    );
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const espoFormat = `${boundary.getUTCFullYear()}-${pad(boundary.getUTCMonth() + 1)}-${pad(boundary.getUTCDate())} ${pad(boundary.getUTCHours())}:${pad(boundary.getUTCMinutes())}:${pad(boundary.getUTCSeconds())}`;
+    mockListContacts.mockResolvedValue([
+      { emailAddress: "boundary@acme.com", createdAt: espoFormat },
+    ]);
+    const summary = await buildRoiSummary(30);
+    expect(summary.totals.newLeads).toBe(1);
   });
 
   it("includes Stripe revenue and ROAS when available", async () => {

@@ -27,7 +27,8 @@ vi.mock("@/lib/integrations", () => ({
     }
   },
 }));
-vi.mock("@/lib/espocrm", () => ({
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
   listAllContacts: mockListContacts,
   listAllLeads: mockListAllLeads,
   pingEspoCRM: mockPingEspoCRM,

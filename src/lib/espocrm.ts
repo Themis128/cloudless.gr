@@ -610,30 +610,44 @@ export async function listLeads(limit = 20): Promise<unknown[]> {
 }
 
 /**
+ * Parse an EspoCRM datetime to epoch millis. EspoCRM renders DATETIME fields
+ * as "YYYY-MM-DD HH:MM:SS" (UTC, space-separated) while most callers compare
+ * against `toISOString()` output — naive string comparison drops same-day
+ * records because " " sorts before "T". Returns null for unparseable input.
+ */
+export function espoDateToMs(value: string | undefined | null): number | null {
+  if (!value) return null;
+  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
  * Every Lead record, newest first. listLeads caps at MAX_LIMIT (100) — the
  * EspoCRM Lead table already holds 700+ rows, so single-page callers silently
  * lose older emailable leads. The admin Lead Inbox needs the full set; it
  * filters out email-less rows itself.
  */
 export async function listAllLeads(): Promise<unknown[]> {
-  const { value } = await readThrough(
-    "espocrm:listAllLeads",
-    {},
-    async () => {
-      try {
-        return await espoListAll("Lead", {
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllLeads",
+      {},
+      // Let fetch errors throw out of the fetcher: readThrough then serves the
+      // stale cache instead of caching a bogus empty list for the full TTL.
+      () =>
+        espoListAll("Lead", {
           orderBy: "createdAt",
           order: "desc",
           select:
             "id,emailAddress,firstName,lastName,accountName,source,status,description,createdAt",
-        });
-      } catch {
-        return [];
-      }
-    },
-    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
-  );
-  return value;
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -642,19 +656,25 @@ export async function listAllLeads(): Promise<unknown[]> {
  * need the full set.
  */
 export async function listAllContacts(): Promise<unknown[]> {
-  const { value } = await readThrough(
-    "espocrm:listAllContacts",
-    {},
-    async () => {
-      try {
-        return await espoListAll("Contact", { orderBy: "createdAt", order: "desc" });
-      } catch {
-        return [];
-      }
-    },
-    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
-  );
-  return value;
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllContacts",
+      {},
+      // Let fetch errors throw out of the fetcher: readThrough then serves the
+      // stale cache instead of caching a bogus empty list for the full TTL.
+      () =>
+        espoListAll("Contact", {
+          orderBy: "createdAt",
+          order: "desc",
+          select:
+            "id,name,emailAddress,firstName,lastName,accountName,source,status,description,createdAt",
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch {
+    return [];
+  }
 }
 
 export async function getContact(id: string): Promise<Record<string, unknown> | null> {
@@ -686,6 +706,12 @@ export async function deleteContact(id: string): Promise<boolean> {
   try {
     const res = await espoFetch(`/Contact/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
+      // A retried DELETE can 404 because the first (dropped-response) attempt
+      // already removed the record — either way it is absent now, so clear the
+      // caches before reporting the miss.
+      if (res.status === 404) {
+        await invalidateEspoContactCaches(id).catch(() => {});
+      }
       console.warn("[EspoCRM] deleteContact failed for", safeLog(id), res.status);
       return false;
     }

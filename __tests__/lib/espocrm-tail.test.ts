@@ -319,3 +319,32 @@ describe("deleteContact", () => {
     expect(await deleteContact("abc123def45678901")).toBe(false);
   });
 });
+
+describe("espoDateToMs", () => {
+  it("parses EspoCRM space-separated UTC datetimes", async () => {
+    const { espoDateToMs } = await lib();
+    expect(espoDateToMs("2026-11-17 19:53:03")).toBe(Date.UTC(2026, 10, 17, 19, 53, 3));
+  });
+
+  it("parses ISO-8601 input unchanged", async () => {
+    const { espoDateToMs } = await lib();
+    const iso = "2026-11-17T19:53:03.000Z";
+    expect(espoDateToMs(iso)).toBe(Date.parse(iso));
+  });
+
+  it("returns null for missing or garbage input", async () => {
+    const { espoDateToMs } = await lib();
+    expect(espoDateToMs(undefined)).toBeNull();
+    expect(espoDateToMs("")).toBeNull();
+    expect(espoDateToMs("not a date")).toBeNull();
+  });
+
+  it("same-day space-format compares correctly against an ISO cutoff", async () => {
+    const { espoDateToMs } = await lib();
+    const created = espoDateToMs("2026-12-04 23:59:59");
+    const since = espoDateToMs("2026-12-04T00:00:00.000Z");
+    expect(created).not.toBeNull();
+    expect(since).not.toBeNull();
+    expect(created! >= since!).toBe(true);
+  });
+});

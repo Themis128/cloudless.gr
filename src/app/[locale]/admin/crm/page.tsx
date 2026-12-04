@@ -47,7 +47,11 @@ export default function AdminCRMPage() {
   const [hiddenTestCount, setHiddenTestCount] = useState(0);
   const [showTest, setShowTest] = useState(false);
 
+  // Poll + toggle can overlap; a sequence guard keeps a slow stale response
+  // from clobbering newer state when they resolve out of order.
+  const fetchSeq = useRef(0);
   const fetchContacts = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     try {
       const res = await fetchWithAuth(
         `/api/admin/crm/contacts?limit=50${showTest ? "&includeTest=1" : ""}`
@@ -60,12 +64,14 @@ export default function AdminCRMPage() {
         contacts: Contact[];
         testContactsHidden?: number;
       };
+      if (seq !== fetchSeq.current) return;
       setContacts(data.contacts ?? []);
       setHiddenTestCount(data.testContactsHidden ?? 0);
     } catch (err) {
+      if (seq !== fetchSeq.current) return;
       setError(err instanceof Error ? err.message : "Failed to load contacts");
     } finally {
-      setLoading(false);
+      if (seq === fetchSeq.current) setLoading(false);
     }
   }, [showTest]);
 

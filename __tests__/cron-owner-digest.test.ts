@@ -31,7 +31,10 @@ vi.mock("@/lib/client-portals", async (importOriginal) => {
   return { ...actual, readPortals: mockReadPortals };
 });
 vi.mock("@/lib/content-calendar", () => ({ getCalendarItems: mockGetCalendarItems }));
-vi.mock("@/lib/espocrm", () => ({ listAllContacts: mockListContacts }));
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
+  listAllContacts: mockListContacts,
+}));
 vi.mock("@/lib/integrations", () => ({ isConfiguredAsync: mockIsConfiguredAsync }));
 
 import { GET } from "@/app/api/cron/owner-digest/route";

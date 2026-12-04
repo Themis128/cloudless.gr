@@ -7,7 +7,7 @@
  */
 
 import { getSeoSnapshot, getTopKeywords } from "@/lib/gsc";
-import { listAllContacts, isEspoCRMConfigured } from "@/lib/espocrm";
+import { listAllContacts, isEspoCRMConfigured, espoDateToMs } from "@/lib/espocrm";
 import { getTopErrors, isSentryConfigured } from "@/lib/sentry";
 import { listNewsletterSubscribers } from "@/lib/espocrm";
 import { isTestLead, isTestLeadEmail } from "@/lib/test-leads";
@@ -130,7 +130,9 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
       createdAt?: string;
     }
     // Full set (newest first) — a single-page read caps at 100 unordered rows.
-    const contacts = (await listAllContacts()).slice(0, 10) as EspoLeadRow[];
+    // Filter test leads BEFORE slicing — slicing first would let hidden E2E
+    // rows crowd real leads out of the top-10.
+    const contacts = (await listAllContacts()) as EspoLeadRow[];
     const results = contacts.filter(
       (c) =>
         !isTestLead({
@@ -162,7 +164,7 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
     const rows = results.slice(0, 10).map((c) => {
       const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || "—";
       const email = c.emailAddress || "—";
-      const ts = c.createdAt ? new Date(c.createdAt).getTime() : NaN;
+      const ts = espoDateToMs(c.createdAt) ?? NaN;
       const created = Number.isFinite(ts)
         ? `<!date^${Math.floor(ts / 1000)}^{date_short}|${c.createdAt}>`
         : "";

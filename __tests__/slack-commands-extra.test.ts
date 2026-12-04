@@ -5,7 +5,8 @@ vi.mock("@/lib/gsc", () => ({
   getTopKeywords: vi.fn(),
 }));
 
-vi.mock("@/lib/espocrm", () => ({
+vi.mock("@/lib/espocrm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/espocrm")>()),
   listAllContacts: vi.fn(),
   isEspoCRMConfigured: vi.fn(),
   listNewsletterSubscribers: vi.fn(),

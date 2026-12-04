@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { isConfiguredAsync } from "@/lib/integrations";
-import { listAllContacts, listAllLeads, pingEspoCRM } from "@/lib/espocrm";
+import { listAllContacts, listAllLeads, pingEspoCRM, espoDateToMs } from "@/lib/espocrm";
 import { readPendingClients, PLAN_LABELS } from "@/lib/pending-clients";
 import { isTestLead } from "@/lib/test-leads";
 import { mapIntegrationError } from "@/lib/api-errors";
@@ -82,8 +82,12 @@ function mergeLead(map: Map<string, UnifiedLead>, lead: UnifiedLead): void {
   existing.interest = existing.interest ?? lead.interest;
   existing.status = existing.status ?? lead.status;
   existing.portalStatus = existing.portalStatus ?? lead.portalStatus;
-  // Keep the earliest creation date (first touch).
-  if (lead.createdAt && (!existing.createdAt || lead.createdAt < existing.createdAt)) {
+  // Keep the earliest creation date (first touch). Compare as millis —
+  // EspoCRM uses space-separated UTC datetimes while the portal uses ISO,
+  // and naive string comparison breaks across the two formats.
+  const leadMs = espoDateToMs(lead.createdAt);
+  const existingMs = espoDateToMs(existing.createdAt);
+  if (leadMs !== null && (existingMs === null || leadMs < existingMs)) {
     existing.createdAt = lead.createdAt;
   }
 }
