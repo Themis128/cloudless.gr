@@ -10,6 +10,7 @@ interface AnalyticsSummary {
   byType?: Record<string, number>;
   topPages?: { page: string; count: number }[];
   topSources?: { source: string; count: number }[];
+  windowDays?: number;
   note?: string;
 }
 
@@ -28,11 +29,16 @@ interface KpiData {
     total: number;
     byStatus: Record<string, number>;
     activeCount: number;
+    configured?: boolean;
+    error?: string;
   };
   tasks: {
     summary: Record<string, number>;
     overdueCount: number;
+    configured?: boolean;
+    error?: string;
   };
+  errors?: string[];
   fetchedAt: string;
 }
 
@@ -160,6 +166,21 @@ export default function KpiDashboard() {
 
       {!loading && data && (
         <div className="space-y-10">
+          {data.errors && data.errors.length > 0 && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+              <p className="mb-1 font-mono text-[10px] tracking-widest text-amber-400/80 uppercase">
+                Data warnings
+              </p>
+              <ul className="space-y-0.5">
+                {data.errors.map((e) => (
+                  <li key={e} className="font-mono text-xs text-amber-200/80">
+                    {e}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* SEO — Google Search Console */}
           <section>
             <SectionHeader
@@ -206,49 +227,81 @@ export default function KpiDashboard() {
               href="/admin/appflowy/analytics"
             />
             {data.analytics?.byType ? (
-              <>
-                <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <KpiCard
-                    label="Total Events"
-                    value={fmt(data.analytics.totalEvents)}
-                    color="text-neon-cyan"
-                  />
-                  <KpiCard
-                    label="Page Views"
-                    value={fmt(data.analytics.byType["page_view"])}
-                    color="text-neon-blue"
-                  />
-                  <KpiCard
-                    label="Blog Views"
-                    value={fmt(data.analytics.byType["blog_view"])}
-                    color="text-neon-green"
-                  />
-                  <KpiCard
-                    label="Form Submits"
-                    value={fmt(data.analytics.byType["form_submit"])}
-                    color="text-neon-magenta"
-                  />
-                </div>
-                {(data.analytics.topPages?.length ?? 0) > 0 && (
-                  <div className="bg-void-light/30 rounded-xl border border-slate-800 p-4">
-                    <p className="mb-3 font-mono text-[10px] tracking-widest text-slate-500 uppercase">
-                      Top Pages
-                    </p>
-                    <div className="space-y-1.5">
-                      {data.analytics.topPages!.slice(0, 5).map((p) => (
-                        <div key={p.page} className="flex items-center justify-between gap-4">
-                          <span className="truncate font-mono text-xs text-slate-400">
-                            {p.page || "/"}
-                          </span>
-                          <span className="text-neon-cyan shrink-0 font-mono text-xs">
-                            {fmt(p.count)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+              (data.analytics.totalEvents ?? 0) === 0 ? (
+                <p className="font-mono text-sm text-slate-600">
+                  No site events recorded in the last {data.analytics.windowDays ?? 7} days.
+                </p>
+              ) : (
+                <>
+                  <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <KpiCard
+                      label="Total Events"
+                      value={fmt(data.analytics.totalEvents)}
+                      sub={`${data.analytics.windowDays ?? 7}d · D1`}
+                      color="text-neon-cyan"
+                    />
+                    <KpiCard
+                      label="Page Views"
+                      value={fmt(data.analytics.byType["page_view"] ?? 0)}
+                      color="text-neon-blue"
+                    />
+                    <KpiCard
+                      label="Content Views"
+                      value={fmt(
+                        (data.analytics.byType["blog_view"] ?? 0) +
+                          (data.analytics.byType["doc_view"] ?? 0)
+                      )}
+                      color="text-neon-green"
+                    />
+                    <KpiCard
+                      label="Leads & Signups"
+                      value={fmt(
+                        [
+                          "signup",
+                          "contact_submit",
+                          "consultation_booked",
+                          "audit_booked",
+                          "newsletter_signup",
+                          "home_newsletter_subscribe",
+                        ].reduce((n, k) => n + (data.analytics!.byType![k] ?? 0), 0)
+                      )}
+                      color="text-neon-magenta"
+                    />
                   </div>
-                )}
-              </>
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    {Object.entries(data.analytics.byType)
+                      .sort((a, b) => b[1] - a[1])
+                      .slice(0, 12)
+                      .map(([k, n]) => (
+                        <span
+                          key={k}
+                          className="bg-void-light/40 rounded-full border border-slate-800 px-2.5 py-1 font-mono text-[10px] text-slate-400"
+                        >
+                          {k} · {n}
+                        </span>
+                      ))}
+                  </div>
+                  {(data.analytics.topPages?.length ?? 0) > 0 && (
+                    <div className="bg-void-light/30 rounded-xl border border-slate-800 p-4">
+                      <p className="mb-3 font-mono text-[10px] tracking-widest text-slate-500 uppercase">
+                        Top Pages
+                      </p>
+                      <div className="space-y-1.5">
+                        {data.analytics.topPages!.slice(0, 5).map((p) => (
+                          <div key={p.page} className="flex items-center justify-between gap-4">
+                            <span className="truncate font-mono text-xs text-slate-400">
+                              {p.page || "/"}
+                            </span>
+                            <span className="text-neon-cyan shrink-0 font-mono text-xs">
+                              {fmt(p.count)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
             ) : (
               <p className="font-mono text-sm text-slate-600">
                 {data.analytics?.note ?? "No site-event snapshot in gold."}
@@ -259,58 +312,76 @@ export default function KpiDashboard() {
           {/* Projects */}
           <section>
             <SectionHeader title="Projects" icon="📋" href="/admin/appflowy/projects" />
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <KpiCard
-                label="Total Projects"
-                value={fmt(data.projects.total)}
-                color="text-neon-cyan"
-              />
-              <KpiCard
-                label="Active"
-                value={fmt(data.projects.activeCount)}
-                sub="Planning + In Progress"
-                color="text-neon-blue"
-              />
-              <KpiCard
-                label="Completed"
-                value={fmt(data.projects.byStatus["Completed"])}
-                color="text-neon-green"
-              />
-              <KpiCard
-                label="On Hold"
-                value={fmt(data.projects.byStatus["On Hold"])}
-                color="text-yellow-400"
-              />
-            </div>
+            {data.projects.configured === false ? (
+              <p className="font-mono text-sm text-slate-600">
+                AppFlowy not configured — project KPIs unavailable.
+              </p>
+            ) : data.projects.error ? (
+              <p className="font-mono text-sm text-amber-300/80">{data.projects.error}</p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <KpiCard
+                  label="Total Projects"
+                  value={fmt(data.projects.total)}
+                  color="text-neon-cyan"
+                />
+                <KpiCard
+                  label="Active"
+                  value={fmt(data.projects.activeCount)}
+                  sub="Planning + In Progress"
+                  color="text-neon-blue"
+                />
+                <KpiCard
+                  label="Completed"
+                  value={fmt(data.projects.byStatus["Completed"] ?? 0)}
+                  color="text-neon-green"
+                />
+                <KpiCard
+                  label="On Hold"
+                  value={fmt(data.projects.byStatus["On Hold"] ?? 0)}
+                  color="text-yellow-400"
+                />
+              </div>
+            )}
           </section>
 
           {/* Tasks */}
           <section>
             <SectionHeader title="Tasks" icon="✅" href="/admin/appflowy/tasks" />
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <KpiCard
-                label="In Progress"
-                value={fmt(data.tasks.summary["In Progress"])}
-                color="text-neon-cyan"
-              />
-              <KpiCard
-                label="To Do"
-                value={fmt(data.tasks.summary["To Do"])}
-                color="text-neon-blue"
-              />
-              <KpiCard
-                label="Overdue"
-                value={fmt(data.tasks.overdueCount)}
-                color={(data.tasks.overdueCount ?? 0) > 0 ? "text-red-400" : "text-neon-green"}
-              />
-              <KpiCard
-                label="Blocked"
-                value={fmt(data.tasks.summary["Blocked"])}
-                color={
-                  (data.tasks.summary["Blocked"] ?? 0) > 0 ? "text-neon-magenta" : "text-slate-500"
-                }
-              />
-            </div>
+            {data.tasks.configured === false ? (
+              <p className="font-mono text-sm text-slate-600">
+                AppFlowy not configured — task KPIs unavailable.
+              </p>
+            ) : data.tasks.error ? (
+              <p className="font-mono text-sm text-amber-300/80">{data.tasks.error}</p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <KpiCard
+                  label="In Progress"
+                  value={fmt(data.tasks.summary["In Progress"] ?? 0)}
+                  color="text-neon-cyan"
+                />
+                <KpiCard
+                  label="To Do"
+                  value={fmt(data.tasks.summary["To Do"] ?? 0)}
+                  color="text-neon-blue"
+                />
+                <KpiCard
+                  label="Overdue"
+                  value={fmt(data.tasks.overdueCount)}
+                  color={(data.tasks.overdueCount ?? 0) > 0 ? "text-red-400" : "text-neon-green"}
+                />
+                <KpiCard
+                  label="Blocked"
+                  value={fmt(data.tasks.summary["Blocked"] ?? 0)}
+                  color={
+                    (data.tasks.summary["Blocked"] ?? 0) > 0
+                      ? "text-neon-magenta"
+                      : "text-slate-500"
+                  }
+                />
+              </div>
+            )}
           </section>
 
           {/* Footer */}
