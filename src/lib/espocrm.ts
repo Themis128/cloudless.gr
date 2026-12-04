@@ -666,10 +666,11 @@ export async function listAllContacts(): Promise<unknown[]> {
         espoListAll("Contact", {
           orderBy: "createdAt",
           order: "desc",
-          // NB: Contact has no source/status/leadSource fields in this EspoCRM
-          // (no DB columns, `where leadSource` 400s) — unknown select fields
-          // are silently ignored, so only real Contact fields belong here.
-          select: "id,name,emailAddress,firstName,lastName,accountName,description,createdAt",
+          // NB: Contact has no source/status fields in this EspoCRM — unknown
+          // select fields are silently ignored. leadSource is a custom varchar
+          // (added 2026-12-04, cloudless.gr#2540) carrying newsletter/source state.
+          select:
+            "id,name,emailAddress,firstName,lastName,accountName,description,leadSource,createdAt",
         }),
       { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
     );
