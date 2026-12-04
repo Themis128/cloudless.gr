@@ -32,7 +32,11 @@ import {
 const PAGE_SIZE = 100;
 const MAX_LIMIT = 100;
 const MAX_RETRIES = 3;
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+// EspoCRM/Apache intermittently answers 401 (empty body) to bursts of valid
+// X-Api-Key requests — observed 2026-12-04 during /Lead pagination probing.
+// A genuinely bad key still surfaces after retries since we return the
+// final response rather than throwing.
+const RETRYABLE_STATUS = new Set([401, 429, 500, 502, 503, 504]);
 
 /** Strip CR/LF so user-controlled values can't forge extra log lines. */
 const safeLog = (v: unknown): string => String(v).replace(/\n/g, "").replace(/\r/g, "");

@@ -63,6 +63,17 @@ describe("espoFetch retry + config", () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
+  it("retries intermittent 401s then succeeds", async () => {
+    // EspoCRM/Apache sporadically 401s bursts of valid X-Api-Key requests.
+    mockFetch
+      .mockResolvedValueOnce(new Response("", { status: 401 }))
+      .mockResolvedValueOnce(listResp([{ id: "c2", emailAddress: "y@z.z" }]));
+    const { searchContacts } = await lib();
+    const out = await searchContacts("email", "y@z.z");
+    expect(out.results[0].id).toBe("c2");
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry non-retryable 400s", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ err: 1 }, 400));
     const { searchContacts } = await lib();
@@ -283,6 +294,27 @@ describe("list helpers + clampLimit", () => {
     mockFetch.mockResolvedValue(jsonResponse({ err: 1 }, 500));
     const { listAllContacts } = await lib();
     expect(await listAllContacts()).toEqual([]);
+  });
+
+  it("listAllLeads paginates the full Lead entity with the inbox select", async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ id: `l${i}` }));
+    mockFetch
+      .mockResolvedValueOnce(listResp(page1))
+      .mockResolvedValueOnce(listResp([{ id: "l-last" }]));
+    const { listAllLeads } = await lib();
+    const out = (await listAllLeads()) as { id: string }[];
+    expect(out).toHaveLength(101);
+    const firstUrl = String(mockFetch.mock.calls[0][0]);
+    expect(firstUrl).toContain("/Lead?");
+    expect(firstUrl).toContain("orderBy=createdAt");
+    expect(firstUrl).toContain("emailAddress");
+    expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
+  });
+
+  it("listAllLeads returns [] when the API fails", async () => {
+    mockFetch.mockResolvedValue(jsonResponse({ err: 1 }, 500));
+    const { listAllLeads } = await lib();
+    expect(await listAllLeads()).toEqual([]);
   });
 });
 
