@@ -916,11 +916,15 @@ function PendingClients({ onApproved }: Readonly<{ onApproved: () => void }>) {
   );
 }
 
+/** GET response shape — the route annotates each row with `expired`. */
+type PortalRow = ClientPortal & { expired?: boolean };
+
 export default function ClientPortalsPage() {
-  const [portals, setPortals] = useState<ClientPortal[]>([]);
+  const [portals, setPortals] = useState<PortalRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [pruning, setPruning] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -936,7 +940,7 @@ export default function ClientPortalsPage() {
     try {
       const res = await fetchWithAuth("/api/admin/client-portals");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { portals: ClientPortal[] };
+      const data = (await res.json()) as { portals: PortalRow[] };
       setPortals(data.portals ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load portals");
@@ -988,6 +992,31 @@ export default function ClientPortalsPage() {
     }
   }
 
+  async function pruneExpired() {
+    if (
+      !globalThis.confirm(
+        `Delete ${expiredCount} expired portal${expiredCount === 1 ? "" : "s"}? ` +
+          "Their tokens are already dead — this only removes the stale rows."
+      )
+    ) {
+      return;
+    }
+    setPruning(true);
+    try {
+      const res = await fetchWithAuth("/api/admin/client-portals", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pruneExpired: true }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to prune expired portals");
+    } finally {
+      setPruning(false);
+    }
+  }
+
   function copyLink(token: string) {
     const baseUrl = globalThis.location.origin;
     navigator.clipboard.writeText(`${baseUrl}/portal/${token}`);
@@ -1000,6 +1029,12 @@ export default function ClientPortalsPage() {
       await load();
     })();
   }, []);
+
+  const expiredCount = portals.filter((p) => p.expired).length;
+  // Live portals first, expired last — dead tokens must not crowd the list.
+  const sortedPortals = portals.toSorted(
+    (a, b) => Number(Boolean(a.expired)) - Number(Boolean(b.expired))
+  );
 
   return (
     <div>
@@ -1111,9 +1146,26 @@ export default function ClientPortalsPage() {
         </div>
       )}
 
+      {!loading && expiredCount > 0 && (
+        <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-900/40 bg-amber-950/10 px-4 py-3">
+          <span className="font-mono text-xs text-amber-300">
+            {expiredCount} expired portal{expiredCount === 1 ? "" : "s"} — dead tokens, safe to
+            remove
+          </span>
+          <button
+            type="button"
+            onClick={pruneExpired}
+            disabled={pruning}
+            className="rounded-lg border border-amber-900/50 px-3 py-1.5 font-mono text-xs text-amber-300 transition hover:border-amber-700 disabled:opacity-50"
+          >
+            {pruning ? "Pruning…" : "Prune expired"}
+          </button>
+        </div>
+      )}
+
       {!loading && portals.length > 0 && (
         <div className="space-y-3">
-          {portals.map((portal) => {
+          {sortedPortals.map((portal) => {
             const isOpen = expanded === portal.token;
             const completedSteps = portal.steps.filter((s) => s.status === "completed").length;
 
@@ -1122,7 +1174,7 @@ export default function ClientPortalsPage() {
                 key={portal.token}
                 className={`bg-void-light/30 rounded-xl border transition-colors ${
                   isOpen ? "border-neon-blue/30" : "border-slate-800"
-                }`}
+                } ${portal.expired ? "opacity-60" : ""}`}
               >
                 {/* Portal header */}
                 <div
@@ -1141,6 +1193,11 @@ export default function ClientPortalsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <div className="font-heading font-semibold text-white">{portal.label}</div>
+                      {portal.expired && (
+                        <span className="rounded-full border border-red-900/50 bg-red-950/30 px-2 py-0.5 font-mono text-[10px] text-red-300">
+                          EXPIRED
+                        </span>
+                      )}
                       {portal.steps.length > 0 && (
                         <span className="font-mono text-[10px] text-slate-500">
                           {completedSteps}/{portal.steps.length} steps
