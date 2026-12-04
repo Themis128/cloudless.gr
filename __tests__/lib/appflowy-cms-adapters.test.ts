@@ -266,6 +266,50 @@ describe("appflowy-blog", () => {
     expect(await blog.searchPosts("alpha")).toHaveLength(1);
     expect((await blog.getRelatedPosts((await blog.getPosts())[0])).length).toBe(1);
   });
+
+  it("getPostBySlug prefers the published post when a newer draft shares the slug", async () => {
+    configured([
+      view("[Blog] Shadowed Post", "pub", "2026-01-01T00:00:00.000Z"),
+      view("[Draft] Shadowed Post", "draft", "2026-02-01T00:00:00.000Z"),
+    ]);
+    const post = await blog.getPostBySlug("shadowed-post");
+    expect(post?.id).toBe("pub");
+    expect(post?.published).toBe(true);
+  });
+
+  it("does not treat unbolded leading Key: lines as CMS metadata", async () => {
+    configured([view("[Blog] Prose First", "v1")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          ["Status: still drafting", "Published: not yet", "", "Real opening line."].join("\n"),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    const post = posts.find((p) => p.id === "v1");
+    // Unbolded lines are prose: they stay in the body and cannot flip state.
+    expect(post?.published).toBe(true);
+    expect(post?.html).toContain("Status: still drafting");
+    expect(post?.html).toContain("Real opening line.");
+  });
+
+  it("negative checkbox glyphs beat positive keywords in Published metadata", async () => {
+    configured([view("[Blog] Glyph Post", "v1")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          ["**Title**: Glyph Post", "**Published**: ☐ not yet published", "", "Body."].join("\n"),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
+  });
 });
 
 describe("appflowy-docs", () => {

@@ -107,10 +107,17 @@ function metadataKeyFromLine(line: string): string | null {
   // Manual parse instead of a regex — a `Key:` pattern with optional **
   // wrappers and bounded charset is ambiguous enough for Sonar's
   // backtracking analysis, and every caller only needs the normalized key.
+  // Bold is REQUIRED: every producer (collab renderer, page-view extractor)
+  // emits `**Key**: value`, so an unbolded `Status: on it` line is prose,
+  // not CMS metadata — treating it as such could strip body text or flip
+  // the published state.
   const trimmed = line.trim();
+  if (!trimmed.startsWith("**")) return null;
   const colon = trimmed.indexOf(":");
   if (colon <= 0) return null;
-  const keyPart = trimmed.slice(0, colon).replace(/^\*\*/, "").replace(/\*\*$/, "").trim();
+  const keyRaw = trimmed.slice(0, colon);
+  if (!keyRaw.endsWith("**")) return null;
+  const keyPart = keyRaw.slice(2, -2).trim();
   if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyPart)) return null;
   const key = normalizeMetadataKey(keyPart);
   return BLOG_METADATA_KEYS.has(key) ? key : null;
@@ -158,8 +165,10 @@ function parseTagList(value: string | undefined): string[] {
 
 function parseCheckbox(value: string | undefined): boolean | undefined {
   if (!value?.trim()) return undefined;
-  if (/[✅☑✔]|\b(true|yes|published|checked|1)\b/i.test(value)) return true;
+  // Negative indicators first: `☐ not yet published` contains the word
+  // "published" but the unchecked glyph must win over keyword matching.
   if (/[☐□✗✘]|\b(false|no|draft|unchecked|0)\b/i.test(value)) return false;
+  if (/[✅☑✔]|\b(true|yes|published|checked|1)\b/i.test(value)) return true;
   return undefined;
 }
 
@@ -348,7 +357,12 @@ export function getPostsOrThrow(): Promise<AppFlowyPost[]> {
 
 export async function getPostBySlug(slug: string): Promise<AppFlowyPost | null> {
   const posts = await getPosts();
-  return posts.find((p) => p.slug === slug) ?? null;
+  // Posts sort newest-first, so an unpublished [Draft]/[Archived] page can
+  // shadow an older published post with the same slug. Prefer the published
+  // match; only fall back to an unpublished one when nothing else exists.
+  return (
+    posts.find((p) => p.slug === slug && p.published) ?? posts.find((p) => p.slug === slug) ?? null
+  );
 }
 
 export async function getAllSlugs(): Promise<string[]> {

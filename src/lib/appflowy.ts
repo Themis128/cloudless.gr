@@ -395,6 +395,7 @@ const CMS_FIELD_KEYS = [
   "Role",
   "Tags",
   "Date",
+  "Title",
   "CTA",
 ] as const;
 
@@ -403,6 +404,7 @@ const CMS_FIELD_KEYS = [
 const SCALAR_CMS_KEYS = new Set<string>([
   "Featured",
   "Published",
+  "Status",
   "Rating",
   "Price",
   "Order",
