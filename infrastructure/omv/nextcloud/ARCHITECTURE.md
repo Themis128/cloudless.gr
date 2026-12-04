@@ -1,5 +1,7 @@
 # Nextcloud architecture (omv)
 
+> **Historical (pre-2026-08-08).** the 2-node keepalived/VIP HA cluster was retired on 2026-08-08; k3s is single-node on `omv` and omv-ha is a mail host. Kept for reference — do not follow as current ops.
+
 Live layout for Nextcloud on host `omv` (LAN `192.168.1.128`). Verified
 2026-11-28 from the running Docker compose project `workspace`, the
 Cloudflare Tunnel ingress on omv and OMV-HA, and

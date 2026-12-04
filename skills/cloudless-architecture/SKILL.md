@@ -1,5 +1,7 @@
 # cloudless.gr architecture skill
 
+> **Historical (pre-2026-08-08).** omv-ha was removed from the k3s cluster on 2026-08-08 and is now a dedicated mail host — it is not a cluster node. Kept for reference — do not follow as current ops.
+
 Use this skill whenever answering architecture, deployment, failover, or infrastructure questions for cloudless.gr.
 
 ## Core architecture (updated 2026-11-28)
