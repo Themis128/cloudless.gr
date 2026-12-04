@@ -21,6 +21,15 @@ interface Props {
   refreshKey?: number;
 }
 
+/** "stripe_revenue.metric" → "Stripe revenue · metric" */
+function formatMetricKey(key: string): string {
+  const [head, ...rest] = key.split(".");
+  const label = (head ?? "").replace(/_/g, " ");
+  const pretty = label ? label.charAt(0).toUpperCase() + label.slice(1) : key;
+  const tail = rest.join(".").replace(/_/g, " ");
+  return tail ? `${pretty} · ${tail}` : pretty;
+}
+
 export function InsightPanel({ domain, refreshKey = 0 }: Props) {
   const [insight, setInsight] = useState<DatalakeInsight | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,7 +98,7 @@ export function InsightPanel({ domain, refreshKey = 0 }: Props) {
         <div className="mt-3 flex flex-wrap gap-3">
           {insight.metrics_cited.slice(0, 5).map((m) => (
             <span key={m.key} className="font-mono text-[10px] text-slate-600">
-              {m.key.replace(/_/g, " ")}:{" "}
+              {formatMetricKey(m.key)}:{" "}
               <span className="text-slate-400">{String(m.value ?? "—")}</span>
             </span>
           ))}

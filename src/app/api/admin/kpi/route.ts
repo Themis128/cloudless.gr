@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { getKpiFromLake, getInsight } from "@/lib/datalake-serve";
 import { getSiteEventsRollup } from "@/lib/analytics-events-d1";
-import { isAppFlowyConfigured } from "@/lib/appflowy";
+import { isAppFlowyConfigured, pingAppFlowyHealth } from "@/lib/appflowy";
 import { listProjects, listTasks, type TaskStatus } from "@/lib/appflowy-projects";
 
 /**
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   const appflowyReady = await isAppFlowyConfigured().catch(() => false);
 
-  const [kpi, siteEvents, projects, tasks, executive] = await Promise.all([
+  const [kpi, siteEvents, projects, tasks, executive, appflowyUp] = await Promise.all([
     getKpiFromLake(days),
     getSiteEventsRollup(7),
     appflowyReady
@@ -37,7 +37,12 @@ export async function GET(request: NextRequest) {
         })
       : Promise.resolve(null),
     getInsight("executive"),
+    // listProjects/listTasks swallow errors and return [] — probe /api/health
+    // so a down AppFlowy backend surfaces as an error instead of fake zeros.
+    appflowyReady ? pingAppFlowyHealth().catch(() => false) : Promise.resolve(false),
   ]);
+
+  const appflowyDown = appflowyReady && !appflowyUp;
 
   const byStatus: Record<string, number> = {};
   for (const p of projects ?? []) {
@@ -73,14 +78,26 @@ export async function GET(request: NextRequest) {
       byStatus,
       activeCount,
       configured: appflowyReady,
-      error: projects === null && appflowyReady ? "appflowy listProjects failed" : undefined,
+      error: !appflowyReady
+        ? undefined
+        : appflowyDown
+          ? "appflowy unreachable"
+          : projects === null
+            ? "appflowy listProjects failed"
+            : undefined,
     },
     tasks: {
       summary: taskSummary,
       overdueCount,
       configured: appflowyReady,
       statuses: ["Backlog", "To Do", "In Progress", "In Review", "Done", "Blocked"] as TaskStatus[],
-      error: tasks === null && appflowyReady ? "appflowy listTasks failed" : undefined,
+      error: !appflowyReady
+        ? undefined
+        : appflowyDown
+          ? "appflowy unreachable"
+          : tasks === null
+            ? "appflowy listTasks failed"
+            : undefined,
     },
     insight: executive
       ? {
@@ -93,6 +110,7 @@ export async function GET(request: NextRequest) {
       ...(kpi.errors as string[]),
       ...(!siteEvents.bound ? ["analytics_events: AUTH_DB unbound"] : []),
       ...(!appflowyReady ? ["appflowy: not configured"] : []),
+      ...(appflowyDown ? ["appflowy: unreachable"] : []),
     ],
     fetchedAt: kpi.fetchedAt,
   });

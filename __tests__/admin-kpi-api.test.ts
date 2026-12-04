@@ -64,6 +64,7 @@ const {
   mockGetInsight,
   mockGetSiteEventsRollup,
   mockIsAppFlowyConfigured,
+  mockPingAppFlowyHealth,
   mockListProjects,
   mockListTasks,
 } = vi.hoisted(() => ({
@@ -71,6 +72,7 @@ const {
   mockGetInsight: vi.fn(),
   mockGetSiteEventsRollup: vi.fn(),
   mockIsAppFlowyConfigured: vi.fn(),
+  mockPingAppFlowyHealth: vi.fn(),
   mockListProjects: vi.fn(),
   mockListTasks: vi.fn(),
 }));
@@ -100,6 +102,7 @@ vi.mock("@/lib/analytics-events-d1", () => ({
 
 vi.mock("@/lib/appflowy", () => ({
   isAppFlowyConfigured: (...a: unknown[]) => mockIsAppFlowyConfigured(...a),
+  pingAppFlowyHealth: (...a: unknown[]) => mockPingAppFlowyHealth(...a),
 }));
 
 vi.mock("@/lib/appflowy-projects", () => ({
@@ -180,6 +183,7 @@ describe("GET /api/admin/kpi", () => {
     mockGetInsight.mockResolvedValue(SAMPLE_INSIGHT);
     mockGetSiteEventsRollup.mockResolvedValue(SAMPLE_SITE_EVENTS);
     mockIsAppFlowyConfigured.mockResolvedValue(true);
+    mockPingAppFlowyHealth.mockResolvedValue(true);
     mockListProjects.mockResolvedValue(SAMPLE_PROJECTS);
     mockListTasks.mockResolvedValue(SAMPLE_TASKS);
   });
@@ -333,6 +337,19 @@ describe("GET /api/admin/kpi", () => {
     expect(data.projects.error).toBe("appflowy listProjects failed");
     expect(data.tasks.summary).toEqual({});
     expect(data.tasks.error).toBe("appflowy listTasks failed");
+  });
+
+  it("marks AppFlowy sections unreachable when the health probe fails", async () => {
+    mockPingAppFlowyHealth.mockResolvedValue(false);
+    mockListProjects.mockResolvedValue([]);
+    mockListTasks.mockResolvedValue([]);
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.projects.error).toBe("appflowy unreachable");
+    expect(data.tasks.error).toBe("appflowy unreachable");
+    expect(data.errors).toContain("appflowy: unreachable");
   });
 
   it("treats a throwing isAppFlowyConfigured as unconfigured", async () => {
