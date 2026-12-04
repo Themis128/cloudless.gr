@@ -20,8 +20,20 @@ const fetchWithAuthMock = vi.fn(async (url: string) => {
   if (String(url).includes("crm/tickets")) {
     return okJson({
       tickets: [
-        { id: "t1", name: "Billing broken", status: "New", priority: "Urgent", createdAt: "2026-01-01" },
-        { id: "t2", name: "Slow site", status: "Assigned", priority: "Normal", createdAt: "2026-01-02" },
+        {
+          id: "t1",
+          name: "Billing broken",
+          status: "New",
+          priority: "Urgent",
+          createdAt: "2026-01-01",
+        },
+        {
+          id: "t2",
+          name: "Slow site",
+          status: "Assigned",
+          priority: "Normal",
+          createdAt: "2026-01-02",
+        },
       ],
     });
   }
@@ -204,9 +216,7 @@ describe("admin/crm list", () => {
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (String(url).includes("crm/contacts")) {
         return okJson({
-          contacts: [
-            { id: "c1", emailAddress: "real@acme.com", firstName: "Ana", lastName: "B" },
-          ],
+          contacts: [{ id: "c1", emailAddress: "real@acme.com", firstName: "Ana", lastName: "B" }],
           total: 1,
           testContactsHidden: 2,
         });
@@ -227,8 +237,6 @@ describe("admin/crm list", () => {
     fetchWithAuthMock.mockClear();
     fireEvent.click(screen.getByRole("checkbox"));
     await act(async () => {});
-    expect(fetchWithAuthMock).toHaveBeenCalledWith(
-      expect.stringContaining("includeTest=1")
-    );
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining("includeTest=1"));
   });
 });
