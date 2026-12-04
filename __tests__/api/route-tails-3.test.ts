@@ -61,7 +61,10 @@ vi.mock("@/lib/auth-d1", () => ({
   validateSessionSecret: rm.validateSecret,
   validatePasswordStrength: rm.validateStrength,
 }));
-vi.mock("@/lib/client-portals", () => ({
+// importOriginal keeps pure helpers (isPortalExpired, partitionPortalsByExpiry,
+// tokenMatches, …) real — only store/factory exports are stubbed.
+vi.mock("@/lib/client-portals", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/client-portals")>()),
   computePortalExpiry: vi.fn(() => "2027-01-01"),
   filterPortalsByWorkspace: vi.fn((all: unknown[]) => all),
   newDeliverable: vi.fn((d: Record<string, unknown>) => ({ id: "d1", status: "pending", ...d })),
