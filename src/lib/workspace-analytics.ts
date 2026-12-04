@@ -164,7 +164,7 @@ export function reduceCalendar(out: WorkspaceAnalytics, items: CalendarItem[]): 
 export async function aggregateWorkspaceAnalytics(
   workspaceId: string
 ): Promise<WorkspaceAnalytics> {
-  const [workspaces, portals, calendarAll] = await Promise.all([
+  const [workspacesAll, portals, calendarAll] = await Promise.all([
     readWorkspaces(),
     readPortals(),
     getCalendarItems(),
@@ -187,6 +187,13 @@ export async function aggregateWorkspaceAnalytics(
 
 /** Aggregate analytics for ALL workspaces in one pass + an "orgWide" bucket
  *  for portals/calendar rows that don't carry a workspaceId. */
+/** E2E/Playwright suites provision throwaway workspaces with `e2e-` slugs.
+ *  They are junk data in the workspace config store — hide them from admin
+ *  analytics rather than letting them drown real tenants. */
+export function isTestWorkspaceSlug(slug: string | null | undefined): boolean {
+  return typeof slug === "string" && slug.startsWith("e2e-");
+}
+
 export async function aggregateAllWorkspaceAnalytics(): Promise<{
   workspaces: WorkspaceAnalytics[];
   orgWide: WorkspaceAnalytics;
@@ -196,6 +203,7 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
     readPortals(),
     getCalendarItems(),
   ]);
+  const workspaces = workspacesAll.filter((ws) => !isTestWorkspaceSlug(ws.slug));
   const byId = new Map<string, WorkspaceAnalytics>();
   for (const ws of workspaces) {
     const a = emptyAnalytics(ws.id);

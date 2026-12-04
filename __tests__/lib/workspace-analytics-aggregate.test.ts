@@ -157,3 +157,29 @@ describe("aggregateAllWorkspaceAnalytics", () => {
     expect(orgWide.portals.total).toBe(0);
   });
 });
+
+describe("test-workspace filtering", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockReadPortals.mockResolvedValue([]);
+    mockGetCalendarItems.mockResolvedValue([]);
+  });
+
+  it("excludes e2e-spec workspaces from aggregateAllWorkspaceAnalytics", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-real", name: "Acme", slug: "acme" },
+      { id: "ws-junk", name: "E2E", slug: "e2e-spec-1785972750939" },
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces.map((w) => w.workspaceId)).toEqual(["ws-real"]);
+  });
+
+  it("keeps non-e2e slugs and treats null slugs as real", async () => {
+    mockReadWorkspaces.mockResolvedValue([
+      { id: "ws-a", name: "A", slug: "acme" },
+      { id: "ws-b", name: "B", slug: null as unknown as string },
+    ]);
+    const out = await aggregateAllWorkspaceAnalytics();
+    expect(out.workspaces).toHaveLength(2);
+  });
+});
