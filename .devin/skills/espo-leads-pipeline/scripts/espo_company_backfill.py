@@ -52,9 +52,20 @@ BASE = (os.environ.get("ESPOCRM_BASE_URL") or "").rstrip("/")
 KEY = os.environ.get("ESPOCRM_API_KEY") or ""
 
 JUNK_RE = re.compile(r"^[\W_0-9]+$")
-PLACEHOLDERS = {"n/a", "na", "none", "unknown", "-", "--", "test",
+PLACEHOLDERS = {"n/a", "na", "none", "unknown", "-", "--", "test", "nn",
                 "freelancer", "self employed", "self-employed",
-                "private", "personal", "individual", "μεμονωμένη επιχείρηση"}
+                "private", "private company", "personal", "individual",
+                "independent", "stealth startup", "nomad career",
+                "education management", "auxiliar administrativo",
+                "liber-profesionist", "disabled survivor of cptsd",
+                "μεμονωμένη επιχείρηση"}
+# Free-text accountName values that are people, not companies
+_PERSON_NAMES = {"farida gupta", "dr. robert holloway, ph.d.",
+                 "sarantis karydas", "mihal grameno",
+                 "rachel darden - lifestyle & health coach",
+                 "perfectaki able",
+                 "krish & partners - digital transformation & "
+                 "productivity specialists uk-sl"}
 # names that are people, not companies — skip by heuristic below
 _OWNER_NAMES = {"themis baltzakis", "themistoklis baltzakis",
                 "cloudless", "cloudless.gr"}
@@ -71,6 +82,7 @@ def is_junk(name: str) -> bool:
     low = name.lower()
     return (len(name) < 2 or JUNK_RE.match(name) is not None
             or low in PLACEHOLDERS or low in _OWNER_NAMES
+            or low in _PERSON_NAMES
             or _NONCOMPANY_RE.search(low) is not None)
 
 

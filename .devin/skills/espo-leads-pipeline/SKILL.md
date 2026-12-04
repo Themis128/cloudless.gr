@@ -138,3 +138,26 @@ account_name, created_at, modified_at),
 - Coverage ratchet is global (lines ≥99.5%) — new lib functions need tests
   in `__tests__/espocrm-client.test.ts` style (mock fetch, `lib()` dynamic
   import, `listResp`/`jsonResponse` helpers).
+
+## Companies / Account entities (2026-12-04 backfill)
+
+The admin `/admin/crm/companies` page lists EspoCRM **Account** entities —
+NOT lead accountNames. Accounts only materialize via `upsertCompany()`
+(contact upserts) or Espo's `/Lead/action/convert` (hot-lead conversion),
+so a lead-heavy CRM shows "No companies yet" even with 500+ company-named
+leads. Verified 2026-12-04: 727 leads / 3 contacts / 0 accounts.
+
+`scripts/espo_company_backfill.py` fixes this: pages all leads, dedupes
++ junk-filters `accountName` (placeholder/person/freelancer patterns),
+exact-name-checks `/Account`, creates only what's missing. Idempotent —
+re-runs create zero. Lives on host cron daily 09:20 (after the 08:50
+lifecycle sweep):
+
+```
+docker exec -i social-api python - < .devin/skills/espo-leads-pipeline/scripts/espo_company_backfill.py
+```
+
+Runs inside `social-api` (ESPOCRM_BASE_URL/API_KEY env already set);
+log → `~/logs/espo-company-backfill.log`. Gotchas: Espo 403s on
+`maxSize>200` (paginate at 200); transient `Server disconnected` on the
+Pi — re-run converges.
