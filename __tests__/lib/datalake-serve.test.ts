@@ -27,8 +27,8 @@ describe("pipelineFromEspocrmGold", () => {
 
   it("aggregates rows correctly", () => {
     const rows = [
-      { lead_source: "organic", closed_won_deals: 2, closed_won_revenue: 1000, contact_count: 5 },
-      { lead_source: "paid", closed_won_deals: 1, closed_won_revenue: 500, contact_count: 3 },
+      { lead_source: "organic", open_opportunities: 2, open_pipeline_value: 1000, contact_count: 5 },
+      { lead_source: "paid", open_opportunities: 1, open_pipeline_value: 500, contact_count: 3 },
     ];
     const result = pipelineFromEspocrmGold(rows);
     expect(result.totalDeals).toBe(3);

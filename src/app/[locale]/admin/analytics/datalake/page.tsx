@@ -124,8 +124,8 @@ const SECTION_META: Record<
     ],
   },
   linkedin_ads: {
-    title: "LinkedIn ads — per-campaign 90d",
-    subtitle: "Gold: R2 snapshot from linkedin-ads-to-r2 parquet.",
+    title: "LinkedIn ads — per-campaign aggregate",
+    subtitle: "Gold: R2 snapshot from report imports or linkedin-ads-to-r2 parquet.",
     columns: [
       { key: "campaign_name", label: "Campaign" },
       { key: "impressions", label: "Impressions", format: "int" },
@@ -135,6 +135,20 @@ const SECTION_META: Record<
       { key: "conversions", label: "Conv", format: "int" },
       { key: "cpc", label: "CPC", format: "money" },
       { key: "cost_per_conversion", label: "CPA", format: "money" },
+    ],
+  },
+  linkedin_ads_daily: {
+    title: "LinkedIn ads — daily",
+    subtitle: "Gold: day-level ad rows used for rolling-window ROI.",
+    columns: [
+      { key: "day", label: "Day" },
+      { key: "campaign_name", label: "Campaign" },
+      { key: "impressions", label: "Impressions", format: "int" },
+      { key: "clicks", label: "Clicks", format: "int" },
+      { key: "ctr", label: "CTR", format: "pct" },
+      { key: "spend", label: "Spend", format: "money" },
+      { key: "leads", label: "Leads", format: "int" },
+      { key: "conversions", label: "Conv", format: "int" },
     ],
   },
   top_errors: {
@@ -150,14 +164,30 @@ const SECTION_META: Record<
     ],
   },
   espocrm_funnel: {
-    title: "EspoCRM lifecycle funnel",
-    subtitle: "Gold: R2 snapshot from espocrm-to-r2 parquet.",
+    title: "EspoCRM funnel by lead source",
+    subtitle: "Gold: contacts plus open/won/lost opportunity rollups from espocrm-to-r2 parquet.",
     columns: [
-      { key: "lifecycle_stage", label: "Stage" },
       { key: "lead_source", label: "Source" },
       { key: "contact_count", label: "Contacts", format: "int" },
-      { key: "closed_won_deals", label: "Won deals", format: "int" },
-      { key: "closed_won_revenue", label: "Revenue", format: "money" },
+      { key: "opportunity_count", label: "Opps", format: "int" },
+      { key: "open_opportunities", label: "Open", format: "int" },
+      { key: "open_pipeline_value", label: "Open value", format: "money" },
+      { key: "closed_won_deals", label: "Won", format: "int" },
+      { key: "closed_won_revenue", label: "Won revenue", format: "money" },
+      { key: "closed_lost_deals", label: "Lost", format: "int" },
+    ],
+  },
+  espocrm_email: {
+    title: "EspoCRM email marketing",
+    subtitle: "Gold: contact and campaign engagement rollup from espocrm-to-r2 parquet.",
+    columns: [
+      { key: "total_contacts", label: "Contacts", format: "int" },
+      { key: "total_campaigns", label: "Campaigns", format: "int" },
+      { key: "emails_sent", label: "Sent", format: "int" },
+      { key: "emails_opened", label: "Opened", format: "int" },
+      { key: "emails_clicked", label: "Clicked", format: "int" },
+      { key: "avg_open_rate_pct", label: "Open %", format: "decimal" },
+      { key: "avg_click_rate_pct", label: "Click %", format: "decimal" },
     ],
   },
   stripe_revenue: {
@@ -167,6 +197,15 @@ const SECTION_META: Record<
       { key: "metric", label: "Metric" },
       { key: "value", label: "Count", format: "int" },
       { key: "amount_eur", label: "Amount €", format: "money" },
+    ],
+  },
+  stripe_revenue_daily: {
+    title: "Stripe revenue — daily",
+    subtitle: "Gold: paid orders by paid/created day; used for rolling-window ROI.",
+    columns: [
+      { key: "day", label: "Day" },
+      { key: "paid_orders", label: "Orders", format: "int" },
+      { key: "revenue_eur", label: "Revenue", format: "money" },
     ],
   },
   n8n_ops: {

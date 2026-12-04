@@ -237,7 +237,18 @@ describe("getUnifiedFromLake", () => {
     dash([
       section("top_keywords", [{ query: "q", clicks: 5, impressions: 50 }]),
       section("stripe_revenue", [{ metric: "paid_orders", amount_eur: 42, count: 3 }]),
-      section("espocrm_funnel", [{ lead_source: "organic", closed_won_deals: 2 }]),
+      section("espocrm_funnel", [{ lead_source: "organic", open_opportunities: 2 }]),
+      section("espocrm_email", [
+        {
+          total_contacts: 12,
+          total_campaigns: 2,
+          emails_sent: 100,
+          emails_opened: 40,
+          emails_clicked: 8,
+          avg_open_rate_pct: 40,
+          avg_click_rate_pct: 8,
+        },
+      ]),
       section("attribution", [{ src: "x" }]),
       section("broken", [], "etl failed"),
     ]);
@@ -245,6 +256,12 @@ describe("getUnifiedFromLake", () => {
     expect(out.stripe.revenue).toBe(42);
     expect(out.stripe.totalOrders).toBe(3);
     expect(out.pipeline.totalDeals).toBe(2);
+    expect(out.email).toMatchObject({
+      totalContacts: 12,
+      totalCampaigns: 2,
+      avgOpenRate: 40,
+      avgClickRate: 8,
+    });
     expect(out.attribution).toEqual([{ src: "x" }]);
     expect(out.sectionsMissing).toEqual(["broken"]);
   });
@@ -265,9 +282,10 @@ describe("getRoiFromLake", () => {
   it("linkedin+stripe gold compose with roas + not_in_gold channels", async () => {
     const today = new Date().toISOString().slice(0, 10);
     dash([
-      section("linkedin_ads", [
+      section("linkedin_ads_daily", [
         { day: today, spend: 100, impressions: 1000, clicks: 50, leads: 4 },
       ]),
+      section("stripe_revenue_daily", [{ day: today, revenue_eur: 500, paid_orders: 2 }]),
       section("stripe_revenue", [{ metric: "paid_orders", amount_eur: 500 }]),
     ]);
     const out = (await getRoiFromLake(30)) as Record<string, any>;

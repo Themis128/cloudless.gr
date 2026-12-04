@@ -196,13 +196,15 @@ function RoiSection({ roi }: Readonly<{ roi: RoiData | null }>) {
                   {CHANNEL_LABELS[c.channel] ?? c.channel}
                 </td>
                 <td className="px-4 py-2 font-mono text-xs text-slate-400">
-                  {c.configured
+                  {c.status === "gold"
                     ? "gold"
                     : c.status === "not_in_gold"
                       ? "not in gold"
-                      : c.status === "empty_gold"
-                        ? "empty gold"
-                        : "—"}
+                      : c.status === "empty_window"
+                        ? "no rows in window"
+                        : c.status === "empty_gold"
+                          ? "empty gold"
+                          : "—"}
                 </td>
                 <td className="px-4 py-2 text-right font-mono text-xs text-slate-300">
                   {c.configured ? euros(c.spendCents) : "—"}
@@ -300,7 +302,7 @@ export default function UnifiedAnalyticsPage() {
         </div>
       </div>
 
-      <InsightPanel domain="executive" />
+      <InsightPanel domain="executive" refreshKey={refreshKey} />
 
       {error && (
         <div className="mb-6 rounded-lg border border-red-900/30 bg-red-950/10 px-4 py-3 font-mono text-xs text-red-400">
@@ -430,7 +432,7 @@ export default function UnifiedAnalyticsPage() {
                 </div>
                 <AdminDailyBars
                   title="Daily revenue"
-                  unitLabel="EUR · D1 stripe_transaction"
+                  unitLabel="EUR · lake gold"
                   points={(data.stripe.dailyTrend ?? []).map((d) => ({
                     day: d.day,
                     value: d.revenueMinor / 100,
@@ -548,11 +550,10 @@ export default function UnifiedAnalyticsPage() {
 
       {data?.fetchedAt && (
         <p className="mt-10 font-mono text-xs text-slate-600">
-          Last fetched:{" "}
-          {new Date(data.fetchedAt).toLocaleTimeString("en-IE", {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
+          Lake generated:{" "}
+          {new Date(data.fetchedAt).toLocaleString("en-IE", {
+            dateStyle: "medium",
+            timeStyle: "medium",
             timeZone: "Europe/Athens",
           })}
         </p>

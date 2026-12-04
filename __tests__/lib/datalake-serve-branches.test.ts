@@ -190,30 +190,36 @@ describe("getUnifiedFromLake", () => {
 });
 
 describe("pipelineFromEspocrmGold", () => {
-  it("labels by lead_source → lifecycle_stage → (none) and counts contacts when no deals", () => {
+  it("labels open pipeline by lead_source and never fabricates deals from contacts", () => {
     expect(
       pipelineFromEspocrmGold([
-        { lifecycle_stage: "lead", contact_count: 4 },
+        { lead_source: "lead", contact_count: 4 },
         { contact_count: "x", closed_won_revenue: null },
+        { open_opportunities: "2", open_pipeline_value: "750" },
       ])
     ).toEqual({
-      totalDeals: 4,
-      totalValue: 0,
-      byStage: { lead: { count: 4, value: 0 }, "(none)": { count: 0, value: 0 } },
+      totalDeals: 2,
+      totalValue: 750,
+      byStage: { "(none)": { count: 2, value: 750 } },
     });
   });
 });
 
 describe("getRoiFromLake", () => {
-  it("windows LinkedIn rows by day/date, keeps undated rows, and uses cost/conversions aliases", async () => {
+  it("windows LinkedIn daily rows by day/date, excludes undated rows, and uses cost/conversions aliases", async () => {
     dash(
-      section("linkedin_ads", [
+      section("linkedin_ads_daily", [
         { day: isoDay(1), spend: 10, impressions: 100, clicks: 5, leads: 1 },
         { date: isoDay(2), cost: "2.5", impressions: "50", clicks: null, conversions: 2 },
         { date: isoDay(400), spend: 999, impressions: 1, clicks: 1 },
-        { spend: 1 }, // undated → kept
+        { spend: 1 },
       ]),
-      section("stripe_revenue", [{ metric: "paid_orders", amount_eur: 27 }])
+      section("linkedin_ads", [{ spend: 999, impressions: 999, clicks: 999 }]),
+      section("stripe_revenue_daily", [
+        { day: isoDay(1), revenue_eur: 27, paid_orders: 1 },
+        { day: isoDay(400), revenue_eur: 999, paid_orders: 1 },
+      ]),
+      section("stripe_revenue", [{ metric: "paid_orders", amount_eur: 1026 }])
     );
     const roi = (await getRoiFromLake(30)) as {
       channels: Array<Record<string, unknown>>;
@@ -223,13 +229,69 @@ describe("getRoiFromLake", () => {
       channel: "linkedin",
       configured: true,
       status: "gold",
-      spendCents: 1350,
+      spendCents: 1250,
       impressions: 150,
       clicks: 5,
       platformLeads: 3,
-      reason: "Served from gold linkedin_ads (last 30d)",
+      reason: "Served from gold linkedin_ads_daily (last 30d)",
     });
-    expect(roi.totals).toMatchObject({ revenueCents: 2700, roas: 2 });
+    expect(roi.totals).toMatchObject({ revenueCents: 2700, roas: 2.16 });
+  });
+
+  it("never labels historical or partial lifetime ad aggregates as current-window spend", async () => {
+    dash(
+      section("linkedin_ads", [
+        {
+          ad_set_name: "old campaign",
+          first_day: isoDay(70),
+          last_day: isoDay(45),
+          spend: 19.38,
+          impressions: 100,
+          clicks: 4,
+        },
+        {
+          ad_set_name: "partially overlapping campaign",
+          first_day: isoDay(40),
+          last_day: isoDay(1),
+          spend: 50,
+          impressions: 100,
+          clicks: 4,
+        },
+      ]),
+      section("stripe_revenue_daily", [])
+    );
+    const roi = (await getRoiFromLake(30)) as {
+      channels: Array<Record<string, unknown>>;
+      totals: Record<string, unknown>;
+    };
+    expect(roi.channels[0]).toMatchObject({
+      configured: true,
+      status: "empty_window",
+      spendCents: 0,
+      impressions: 0,
+      clicks: 0,
+    });
+    expect(roi.totals.spendCents).toBe(0);
+  });
+
+  it("includes a lifetime aggregate only when its full reported range is inside the window", async () => {
+    dash(
+      section("linkedin_ads", [
+        {
+          ad_set_name: "recent campaign",
+          first_day: isoDay(10),
+          last_day: isoDay(2),
+          spend: 20,
+          impressions: 100,
+          clicks: 4,
+        },
+      ]),
+      section("stripe_revenue_daily", [])
+    );
+    const roi = (await getRoiFromLake(30)) as {
+      channels: Array<Record<string, unknown>>;
+    };
+    expect(roi.channels[0]).toMatchObject({ status: "gold", spendCents: 2000 });
   });
 
   it("clamps the window and reports an empty-but-present LinkedIn section", async () => {
@@ -240,10 +302,11 @@ describe("getRoiFromLake", () => {
     };
     expect(roi.windowDays).toBe(30);
     expect(roi.channels[0]).toMatchObject({
-      status: "empty_gold",
-      reason: "Gold section present but empty for window",
+      configured: true,
+      status: "empty_window",
+      reason: "Gold linkedin_ads has no rows in the last 30d",
     });
-    expect(roi.totals).toMatchObject({ revenueCents: 500, roas: null });
+    expect(roi.totals).toMatchObject({ revenueCents: null, roas: null });
     expect((await getRoiFromLake(5000)).windowDays).toBe(365);
   });
 
