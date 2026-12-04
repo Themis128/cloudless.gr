@@ -45,6 +45,10 @@ const sa = vi.hoisted(() => ({
   updatePostFromBody: vi.fn(),
   createPostFromBody: vi.fn(),
   uploadFileToSocialAuto: vi.fn(),
+  isSocialAutoConfigured: vi.fn(),
+  listAccounts: vi.fn(),
+  getTopPosts: vi.fn(),
+  getPostMetrics: vi.fn(),
 }));
 vi.mock("@/lib/socialauto", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/socialauto")>();
@@ -418,8 +422,78 @@ describe("residual error-mapping tails", () => {
     ).rejects.toThrow(TypeError);
 
     // analytics/summary — upstream throw propagates
-    postiz.listPostizIntegrations.mockRejectedValue(new TypeError("boom"));
+    sa.isSocialAutoConfigured.mockResolvedValue(true);
+    sa.listAccounts.mockRejectedValue(new TypeError("boom"));
     await expect(summaryGet(req(`${P}/analytics/summary`))).rejects.toThrow(TypeError);
+  });
+
+  it("analytics/summary: SocialAuto channels + top posts", async () => {
+    sa.isSocialAutoConfigured.mockResolvedValue(true);
+    sa.listAccounts.mockResolvedValue([
+      {
+        id: "a1",
+        platform: "linkedin",
+        username: "cloudless",
+        display_name: "Cloudless",
+        status: "active",
+      },
+      { id: "a2", platform: "x", username: "tb", display_name: null, status: "revoked" },
+    ]);
+    sa.getChannelAnalytics.mockResolvedValue([
+      { label: "Followers", data: [{ total: "1200", date: "2026-12-04" }], percentageChange: 1.5 },
+      { label: "Impressions", data: [{ total: "9000", date: "2026-12-04" }], percentageChange: -2 },
+    ]);
+    sa.getTopPosts.mockResolvedValue([
+      {
+        post_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        content_text: "hello world",
+        platform: "linkedin",
+        impressions: 500,
+        engagement: 42,
+        engagement_rate: 8.4,
+        published_at: "2026-12-01T10:00:00Z",
+        external_url: null,
+      },
+    ]);
+    sa.getPostMetrics.mockResolvedValue([
+      {
+        post_id: "x",
+        platform: "linkedin",
+        impressions: 480,
+        clicks: 3,
+        likes: 30,
+        comments: 9,
+        shares: 3,
+        engagement_rate: 8.75,
+      },
+    ]);
+
+    const res = await summaryGet(req(`${P}/analytics/summary?days=14`));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+
+    // revoked account skipped; active account mapped with real metrics
+    expect(j.channels).toHaveLength(1);
+    expect(j.channels[0].name).toBe("Cloudless");
+    expect(j.channels[0].platform).toBe("linkedin");
+    expect(j.channels[0].metrics.Followers).toBe(1200);
+    expect(j.totals.Followers).toBe(1200);
+    expect(j.lookbackDays).toBe(14);
+    expect(sa.getChannelAnalytics).toHaveBeenCalledWith("a1", 14);
+
+    expect(j.topPosts).toHaveLength(1);
+    expect(j.topPosts[0].likes).toBe(30);
+    expect(j.topPosts[0].comments).toBe(9);
+    expect(j.topPosts[0].impressions).toBe(480);
+    expect(j.topPosts[0].engagementRate).toBe(8.75);
+  });
+
+  it("analytics/summary: 503 when SocialAuto not configured", async () => {
+    sa.isSocialAutoConfigured.mockResolvedValue(false);
+    const res = await summaryGet(req(`${P}/analytics/summary`));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("socialauto_not_configured");
+    expect(sa.listAccounts).not.toHaveBeenCalled();
   });
 
   it("posts/bulk uses String(err) for non-Error rejections", async () => {

@@ -21,6 +21,7 @@ interface PostPerformance {
   comments: number;
   impressions: number;
   engagement: number;
+  engagementRate?: number | null;
 }
 
 interface SummaryData {
@@ -107,7 +108,7 @@ export default function SocialAnalyticsPage() {
         fetchWithAuth(`/api/admin/analytics/social-attribution?days=${days}`),
       ]);
       if (engRes.status === 503) {
-        setError("Postiz not configured");
+        setError("SocialAuto not configured");
         setData(null);
       } else if (engRes.ok) {
         setData(await engRes.json());
@@ -138,7 +139,7 @@ export default function SocialAnalyticsPage() {
         <div>
           <h1 className="text-xl font-semibold">Social Analytics</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Engagement metrics from connected Postiz channels
+            Engagement metrics from connected SocialAuto channels
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -258,6 +259,9 @@ export default function SocialAnalyticsPage() {
                         <span>{formatNum(post.impressions)} impressions</span>
                         <span>{formatNum(post.likes)} likes</span>
                         <span>{formatNum(post.comments)} comments</span>
+                        {post.engagementRate != null && (
+                          <span>{post.engagementRate.toFixed(1)}% ER</span>
+                        )}
                       </div>
                     </div>
                   </div>
