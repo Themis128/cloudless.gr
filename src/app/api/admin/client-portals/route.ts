@@ -440,10 +440,7 @@ export async function DELETE(request: NextRequest) {
     const visible = filterPortalsByWorkspace(portals, workspaceId);
     const { active: kept, expired } = partitionPortalsByExpiry(visible);
     const inScope = new Set(visible);
-    const writeErr = await persistPortals([
-      ...portals.filter((p) => !inScope.has(p)),
-      ...kept,
-    ]);
+    const writeErr = await persistPortals([...portals.filter((p) => !inScope.has(p)), ...kept]);
     if (writeErr) return writeErr;
     return NextResponse.json({ ok: true, removed: expired.length });
   }
