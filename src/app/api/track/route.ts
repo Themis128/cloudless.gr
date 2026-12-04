@@ -43,11 +43,10 @@ export async function POST(request: NextRequest) {
 
   // Rate limit: 30 events per IP per minute — charged per EVENT, not per
   // request, so a 20-event batch consumes 20 tokens (batching must not
-  // bypass the intended throughput cap).
-  for (let i = 0; i < rawEvents.length; i += 1) {
-    const rl = rateLimit(`track:${ip}`, 30, 60_000);
-    if (!rl.ok) return rl.response;
-  }
+  // bypass the intended throughput cap). Atomic: a batch that exceeds
+  // remaining capacity is rejected without consuming any tokens.
+  const rl = rateLimit(`track:${ip}`, 30, 60_000, rawEvents.length);
+  if (!rl.ok) return rl.response;
 
   let accepted = 0;
   for (const raw of rawEvents) {
