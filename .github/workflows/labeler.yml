@@ -1,7 +1,12 @@
 name: Label PRs
 
 on:
-  pull_request_target:
+  # pull_request_target is blocked by default on public repos since
+  # 2026-12-02 (GitHub workflow execution protections) — runs die with
+  # startup_failure before any job starts. pull_request keeps labeling
+  # working for same-repo PRs; fork PRs get a read-only token and simply
+  # don't get labeled, which is the safe failure mode for a labeler.
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -17,6 +22,9 @@ concurrency:
 jobs:
   label:
     name: Auto-label
+    # Fork PRs and Dependabot PRs get a read-only GITHUB_TOKEN under
+    # pull_request — skip them instead of failing the job with a 403.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
