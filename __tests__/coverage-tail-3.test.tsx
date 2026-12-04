@@ -18,6 +18,15 @@ import React from "react";
 /* ── appflowy.ts tails ─────────────────────────────────────────────── */
 
 const ssm = vi.hoisted(() => ({ getConfig: vi.fn() }));
+// unstable_cache short-circuits outside a Next request scope — pass through
+// so the wrapped callbacks run under tests (same pattern as links-page tests).
+vi.mock("next/cache", () => ({
+  unstable_cache:
+    (fn: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) =>
+      fn(...args),
+}));
+
 vi.mock("@/lib/ssm-config", () => ({ getConfig: ssm.getConfig }));
 
 const appflowyFetch = vi.hoisted(() => vi.fn());

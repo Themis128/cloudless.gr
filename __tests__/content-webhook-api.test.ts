@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 vi.mock("@/lib/ssm-config", () => ({

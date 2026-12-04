@@ -16,6 +16,10 @@ const DEFAULT_CATEGORY = "Cloud" as BlogPost["category"];
 /** Bound CMS lookups so unbound/unreachable AppFlowy cannot hang SSR. */
 const CMS_LOOKUP_MS = 8_000;
 
+// Per-request bound so an unreachable CMS cannot hang SSR. This layer is
+// NOT cached — each source carries its own independent unstable_cache — so
+// resolving a fallback here degrades only the current request and can never
+// pin a degraded listing.
 async function withCmsTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -63,33 +67,38 @@ function mapAppFlowyPost(post: AppFlowyPost): BlogPost {
   };
 }
 
+// Merge all sources per request — a single R2/AppFlowy article must not
+// shadow the static posts, and slug collisions resolve appflowy > r2 >
+// static, matching getBlogPostBySlug's precedence. This layer is deliberately
+// NOT cached: each source (AppFlowy workspace sweep, R2 bucket list + object
+// GETs) carries its own independent unstable_cache with throw-on-failure
+// semantics. Merging per-request means one failing or slow source degrades
+// only that source's contribution for that request — the healthy source's
+// posts are still served, nothing degraded is ever pinned, and recovery is
+// instant once the source is back.
 export async function getBlogPostsWithSource(): Promise<{
   posts: BlogPost[];
   source: CmsSource;
 }> {
-  // Merge all sources — a single R2/AppFlowy article must not shadow the
-  // static posts. Slug collisions resolve appflowy > r2 > static, matching
-  // getBlogPostBySlug's precedence.
   const merged = new Map<string, BlogPost>();
-  let appFlowyCount = 0;
-  let r2Count = 0;
 
-  if (await isAppFlowyConfigured()) {
-    try {
-      const appFlowyPosts = await withCmsTimeout(getAppFlowyPosts(), []);
-      const published = appFlowyPosts.filter((post) => post.published);
-      appFlowyCount = published.length;
-      for (const post of published) {
-        const mapped = mapAppFlowyListingPost(post);
-        merged.set(mapped.slug, mapped);
-      }
-    } catch {
-      // Fall through to R2 / static.
-    }
+  const fetchAppFlowy = async (): Promise<AppFlowyPost[]> => {
+    if (!(await isAppFlowyConfigured())) return [];
+    return withCmsTimeout(getAppFlowyPosts(), []).catch(() => [] as AppFlowyPost[]);
+  };
+  const fetchR2 = (): Promise<BlogPost[]> =>
+    withCmsTimeout(getR2BlogPosts(), []).catch(() => [] as BlogPost[]);
+
+  const [appFlowyPosts, r2Posts] = await Promise.all([fetchAppFlowy(), fetchR2()]);
+
+  const published = appFlowyPosts.filter((post) => post.published);
+  const appFlowyCount = published.length;
+  for (const post of published) {
+    const mapped = mapAppFlowyListingPost(post);
+    merged.set(mapped.slug, mapped);
   }
 
-  const r2Posts = await getR2BlogPosts();
-  r2Count = r2Posts.length;
+  const r2Count = r2Posts.length;
   for (const post of r2Posts) {
     if (!merged.has(post.slug)) merged.set(post.slug, post);
   }
