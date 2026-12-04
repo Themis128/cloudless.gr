@@ -338,8 +338,9 @@ describe("searchContacts attribute mapping", () => {
 
   it("throws on a non-ok search", async () => {
     const { searchContacts } = await lib();
-    mockFetch.mockResolvedValueOnce(bad(401));
-    await expect(searchContacts("email", "x")).rejects.toThrow("EspoCRM search failed 401");
+    // 403 is non-retryable; 401 is retried (intermittent Apache auth blips).
+    mockFetch.mockResolvedValueOnce(bad(403));
+    await expect(searchContacts("email", "x")).rejects.toThrow("EspoCRM search failed 403");
   });
 });
 

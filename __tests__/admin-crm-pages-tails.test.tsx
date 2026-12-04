@@ -90,6 +90,7 @@ vi.mock("@/i18n/navigation", () => ({
 
 import TicketsPage from "@/app/[locale]/admin/crm/tickets/page";
 import CrmContactPage from "@/app/[locale]/admin/crm/[id]/page";
+import CrmListPage from "@/app/[locale]/admin/crm/page";
 
 const click = async (el: Element | null) => {
   await act(async () => fireEvent.click(el!));
@@ -195,5 +196,39 @@ describe("admin/crm/[id]", () => {
     expect(c.textContent).toContain("a@b.co");
     expect(c.textContent).toContain("CRM · 360");
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/api/admin/crm/contacts/68f3a2b1c9d4e5f6a");
+  });
+});
+
+describe("admin/crm list", () => {
+  beforeEach(() => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("crm/contacts")) {
+        return okJson({
+          contacts: [
+            { id: "c1", emailAddress: "real@acme.com", firstName: "Ana", lastName: "B" },
+          ],
+          total: 1,
+          testContactsHidden: 2,
+        });
+      }
+      return okJson({}, 404);
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows hidden test count and refetches with includeTest on toggle", async () => {
+    const c = await renderPage(<CrmListPage />);
+    expect(c.textContent).toContain("real@acme.com");
+    expect(c.textContent).toContain("(2 hidden)");
+
+    fetchWithAuthMock.mockClear();
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(async () => {});
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(
+      expect.stringContaining("includeTest=1")
+    );
   });
 });
