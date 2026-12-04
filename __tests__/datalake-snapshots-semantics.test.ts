@@ -52,6 +52,27 @@ describe("espocrmFunnel gold semantics", () => {
       open_pipeline_value: 0,
     });
   });
+
+  it("keeps every lead source so downstream section totals are not truncated", () => {
+    const contacts = Array.from({ length: 25 }, (_, i) => ({
+      contact_id: `c${i}`,
+      lead_source: `Source ${i}`,
+    }));
+    const opportunities = Array.from({ length: 25 }, (_, i) => ({
+      opportunity_id: `o${i}`,
+      lead_source: `Source ${i}`,
+      stage: "Prospecting",
+      amount: 100,
+    }));
+    const rows = espocrmFunnel(contacts, opportunities);
+    expect(rows).toHaveLength(25);
+    expect(
+      rows.reduce(
+        (sum: number, r: { open_pipeline_value: number }) => sum + r.open_pipeline_value,
+        0
+      )
+    ).toBe(2500);
+  });
 });
 
 describe("espocrmEmail gold semantics", () => {

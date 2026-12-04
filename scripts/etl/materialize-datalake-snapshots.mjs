@@ -417,8 +417,7 @@ function espocrmFunnel(contacts, opportunities) {
 				b.open_pipeline_value - a.open_pipeline_value ||
 				b.open_opportunities - a.open_opportunities ||
 				b.contact_count - a.contact_count
-		)
-		.slice(0, 20);
+		);
 }
 
 function espocrmEmail(contacts, campaigns) {
