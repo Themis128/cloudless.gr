@@ -5,6 +5,8 @@ import {
   newPaymentLink,
   applyClientResponse,
   clientVisibleDeliverables,
+  isPortalExpired,
+  partitionPortalsByExpiry,
   type ClientPortal,
   type PortalDeliverable,
 } from "@/lib/client-portals";
@@ -161,5 +163,37 @@ describe("buildReportHtml", () => {
     const html = buildReportHtml(makePortal({ paymentLinks: [] }));
     expect(html).not.toContain("Open payments");
     expect(html).toContain("No deliverables shared yet");
+  });
+});
+
+describe("isPortalExpired", () => {
+  const NOW = Date.parse("2026-12-04T00:00:00Z");
+
+  it("treats missing, malformed, and future expiresAt as live", () => {
+    expect(isPortalExpired(makePortal(), NOW)).toBe(false);
+    expect(isPortalExpired(makePortal({ expiresAt: "not-a-date" }), NOW)).toBe(false);
+    expect(isPortalExpired(makePortal({ expiresAt: "2027-01-01T00:00:00Z" }), NOW)).toBe(false);
+  });
+
+  it("treats past expiresAt as expired and defaults now to Date.now()", () => {
+    const dead = makePortal({ expiresAt: "2020-01-01T00:00:00Z" });
+    expect(isPortalExpired(dead, NOW)).toBe(true);
+    expect(isPortalExpired(dead)).toBe(true);
+  });
+});
+
+describe("partitionPortalsByExpiry", () => {
+  it("splits live from expired without mutating the input", () => {
+    const live = makePortal({ token: "live", expiresAt: "2027-01-01T00:00:00Z" });
+    const dead = makePortal({ token: "dead", expiresAt: "2020-01-01T00:00:00Z" });
+    const unbounded = makePortal({ token: "unbounded" });
+    const input = [dead, live, unbounded];
+    const { expired, active: kept } = partitionPortalsByExpiry(
+      input,
+      Date.parse("2026-12-04T00:00:00Z")
+    );
+    expect(expired.map((p) => p.token)).toEqual(["dead"]);
+    expect(kept.map((p) => p.token)).toEqual(["live", "unbounded"]);
+    expect(input.map((p) => p.token)).toEqual(["dead", "live", "unbounded"]);
   });
 });

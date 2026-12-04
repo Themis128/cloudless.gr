@@ -389,4 +389,81 @@ describe("client-portals admin — branch coverage", () => {
     expect(c2.textContent).not.toContain("waiting for portal access");
     expect(c2.textContent).toContain("Acme Portal");
   });
+
+  it("expired portals sort last, dim, badge EXPIRED, and the banner counts them", async () => {
+    portals = [
+      basePortal({ token: "dead-1", label: "Dead One", expired: true }),
+      basePortal({ token: "live-1", label: "Live One" }),
+      basePortal({ token: "dead-2", label: "Dead Two", expired: true }),
+    ];
+    const c = await renderPage();
+    expect(c.textContent).toContain("2 expired portals — dead tokens");
+
+    const labels = [...c.querySelectorAll(".font-heading")]
+      .map((el) => el.textContent)
+      .filter((t) => ["Live One", "Dead One", "Dead Two"].includes(t ?? ""));
+    expect(labels).toEqual(["Live One", "Dead One", "Dead Two"]);
+
+    const deadCard = screen.getByText("Dead One").closest("[class*='opacity-60']");
+    expect(deadCard).not.toBeNull();
+    expect(screen.getAllByText("EXPIRED").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("prune: confirm sends DELETE pruneExpired and reloads; banner singular for one", async () => {
+    portals = [
+      basePortal({ token: "dead-1", label: "Dead One", expired: true }),
+      basePortal({ token: "live-1", label: "Live One" }),
+    ];
+    const c = await renderPage();
+    expect(c.textContent).toContain("1 expired portal — dead tokens");
+
+    const getsBefore = calls("GET").length;
+    await click(screen.getByRole("button", { name: "Prune expired" }));
+    expect(calls("DELETE")).toEqual([{ pruneExpired: true }]);
+    expect(calls("GET").length).toBe(getsBefore + 1);
+  });
+
+  it("prune: declined confirm aborts; non-ok and non-Error failures surface messages", async () => {
+    portals = [basePortal({ token: "dead-1", label: "Dead One", expired: true })];
+    (globalThis.confirm as ReturnType<typeof vi.fn>).mockReturnValue(false);
+    let c = await renderPage();
+    await click(screen.getByRole("button", { name: "Prune expired" }));
+    expect(calls("DELETE")).toEqual([]);
+
+    cleanup();
+    (globalThis.confirm as ReturnType<typeof vi.fn>).mockReturnValue(true);
+    let mode: "status" | "throw" = "status";
+    override = (u, method) => {
+      if (!u.includes("client-portals") || method !== "DELETE") return undefined;
+      if (mode === "status") return okJson({}, 503);
+      throw "nope";
+    };
+    c = await renderPage();
+    await click(screen.getByRole("button", { name: "Prune expired" }));
+    expect(c.textContent).toContain("HTTP 503");
+
+    mode = "throw";
+    await click(screen.getByRole("button", { name: "Prune expired" }));
+    expect(c.textContent).toContain("Failed to prune expired portals");
+  });
+
+  it("prune: busy state disables the button and shows Pruning…", async () => {
+    portals = [basePortal({ token: "dead-1", label: "Dead One", expired: true })];
+    let resolveDelete: ((r: Response) => void) | null = null;
+    override = (u, method) => {
+      if (!u.includes("client-portals") || method !== "DELETE") return undefined;
+      return new Promise<Response>((res) => {
+        resolveDelete = res;
+      });
+    };
+    const c = await renderPage();
+    const btn = screen.getByRole("button", { name: "Prune expired" });
+    fireEvent.click(btn);
+    await act(async () => {});
+    const busy = screen.getByRole("button", { name: "Pruning…" });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => resolveDelete!(okJson({ ok: true, removed: 1 })));
+    expect(screen.queryByRole("button", { name: "Pruning…" })).toBeNull();
+    expect(c.textContent).toContain("Prune expired");
+  });
 });
