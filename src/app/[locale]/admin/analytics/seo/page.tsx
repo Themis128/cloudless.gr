@@ -12,6 +12,15 @@ interface SeoSnapshot {
   ctr: number;
   avgPosition: number;
   organicKeywords: number;
+  days?: number;
+}
+
+interface GscWindow {
+  days?: number;
+  startDate?: string;
+  endDate?: string;
+  dataState?: string;
+  grain?: string;
 }
 
 interface KeywordRow {
@@ -25,9 +34,11 @@ interface KeywordRow {
 
 interface IntentBreakdown {
   brand: KeywordRow[];
-  product: KeywordRow[];
+  transactional: KeywordRow[];
+  commercial: KeywordRow[];
   informational: KeywordRow[];
   navigational: KeywordRow[];
+  unclassified: KeywordRow[];
 }
 
 /** One persisted weekly snapshot from the R2 GSC archive. */
@@ -35,6 +46,13 @@ interface ArchiveRow {
   id: string;
   week: string;
   date: string;
+  startDate?: string;
+  endDate?: string;
+  windowDays?: number;
+  coveredDays?: number;
+  partial?: boolean;
+  grain?: string;
+  dataState?: string;
   clicks: number;
   impressions: number;
   /** whole percent */
@@ -49,6 +67,7 @@ interface ArchiveRow {
 /** Response types for API endpoints */
 interface SeoResponse {
   snapshot: SeoSnapshot;
+  window?: GscWindow | null;
   keywords: KeywordRow[];
 }
 
@@ -73,6 +92,7 @@ interface DimensionMetricRow {
 
 export default function SeoAnalyticsPage() {
   const [snapshot, setSnapshot] = useState<SeoSnapshot | null>(null);
+  const [gscWindow, setGscWindow] = useState<GscWindow | null>(null);
   const [keywords, setKeywords] = useState<KeywordRow[]>([]);
   const [intent, setIntent] = useState<IntentBreakdown | null>(null);
   const [archive, setArchive] = useState<ArchiveRow[]>([]);
@@ -100,6 +120,7 @@ export default function SeoAnalyticsPage() {
 
       const seo = (await seoRes.json()) as SeoResponse;
       setSnapshot(seo.snapshot ?? null);
+      setGscWindow(seo.window ?? null);
       setKeywords(seo.keywords ?? []);
 
       if (intentRes.ok) {
@@ -135,6 +156,8 @@ export default function SeoAnalyticsPage() {
     })();
   }, []);
 
+  const windowLabel = formatGscWindow(gscWindow, snapshot?.days);
+
   return (
     <div>
       <BackLink />
@@ -145,8 +168,8 @@ export default function SeoAnalyticsPage() {
         </div>
         <h1 className="font-heading text-2xl font-bold text-white">SEO Deep Dive</h1>
         <p className="mt-1 font-mono text-xs text-slate-500">
-          Organic search from gold GSC snapshots — lake gold window (keywords, pages, countries,
-          devices).
+          Organic search from finalized GSC gold snapshots — {windowLabel} (keywords, pages,
+          countries, devices).
         </p>
       </div>
 
@@ -175,9 +198,18 @@ export default function SeoAnalyticsPage() {
               <h2 className="mb-3 font-mono text-xs font-medium tracking-wider text-slate-400">
                 SEARCH INTENT
               </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 <IntentBucket title="Brand" rows={intent.brand} color="text-neon-cyan" />
-                <IntentBucket title="Product" rows={intent.product} color="text-neon-green" />
+                <IntentBucket
+                  title="Transactional"
+                  rows={intent.transactional}
+                  color="text-neon-green"
+                />
+                <IntentBucket
+                  title="Commercial"
+                  rows={intent.commercial}
+                  color="text-neon-magenta"
+                />
                 <IntentBucket
                   title="Informational"
                   rows={intent.informational}
@@ -187,6 +219,11 @@ export default function SeoAnalyticsPage() {
                   title="Navigational"
                   rows={intent.navigational}
                   color="text-purple-400"
+                />
+                <IntentBucket
+                  title="Unclassified"
+                  rows={intent.unclassified}
+                  color="text-slate-400"
                 />
               </div>
             </section>
@@ -272,7 +309,7 @@ export default function SeoAnalyticsPage() {
           {archive.length > 0 && (
             <section>
               <h2 className="mb-3 font-mono text-xs font-medium tracking-wider text-slate-400">
-                WEEKLY ARCHIVE <span className="text-slate-600">— R2 gold snapshots</span>
+                WEEKLY ARCHIVE <span className="text-slate-600">— finalized GSC windows</span>
               </h2>
               <SeoTable
                 head={[
@@ -282,13 +319,13 @@ export default function SeoAnalyticsPage() {
                   "CTR",
                   "Avg Pos",
                   "Keywords",
-                  "Mobile",
+                  "Mobile Click Share",
                   "Top Country",
                   "CTR Opps",
                 ]}
                 empty="No archived snapshots yet."
                 rows={archive.map((a) => [
-                  a.week,
+                  `${a.week}${a.partial ? " (partial)" : ""}`,
                   (a.clicks ?? 0).toLocaleString(),
                   (a.impressions ?? 0).toLocaleString(),
                   `${a.ctrPct ?? 0}%`,
@@ -305,6 +342,15 @@ export default function SeoAnalyticsPage() {
       )}
     </div>
   );
+}
+
+function formatGscWindow(window: GscWindow | null, fallbackDays?: number): string {
+  if (!window?.startDate || !window.endDate) {
+    return `lake gold window${fallbackDays ? ` (${fallbackDays}d)` : ""}`;
+  }
+  const days = window.days ?? fallbackDays ?? 28;
+  const state = window.dataState ? ` · ${window.dataState}` : "";
+  return `${window.startDate} → ${window.endDate} (${days}d${state})`;
 }
 
 function BackLink() {

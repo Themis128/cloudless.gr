@@ -175,165 +175,424 @@ function sectionErr(section, error) {
 	return { section, error: String(error).slice(0, 300) };
 }
 
-function topKeywords(rows) {
-	const byQuery = new Map();
-	for (const row of rows) {
-		const query = String(row.query ?? "(unknown)");
-		const cur = byQuery.get(query) || { query, clicks: 0, impressions: 0, position_sum: 0, n: 0 };
-		cur.clicks += Number(row.clicks) || 0;
-		cur.impressions += Number(row.impressions) || 0;
-		cur.position_sum += Number(row.position) || 0;
-		cur.n += 1;
-		byQuery.set(query, cur);
+function toNumber(value) {
+	const n = Number(value);
+	return Number.isFinite(n) ? n : 0;
+}
+
+function round1(value) {
+	return Math.round(value * 10) / 10;
+}
+
+function round2(value) {
+	return Math.round(value * 100) / 100;
+}
+
+function emptyMetrics() {
+	return { clicks: 0, impressions: 0, positionWeighted: 0, positionWeight: 0 };
+}
+
+function addMetricRow(acc, row) {
+	acc.clicks += toNumber(row.clicks);
+	acc.impressions += toNumber(row.impressions);
+	const impressions = toNumber(row.impressions);
+	const position = toNumber(row.position ?? row.avg_position);
+	if (impressions > 0 && position > 0) {
+		acc.positionWeighted += position * impressions;
+		acc.positionWeight += impressions;
 	}
-	return [...byQuery.values()]
+}
+
+function metricValues(acc) {
+	const impressions = acc.impressions;
+	return {
+		clicks: acc.clicks,
+		impressions,
+		ctr: impressions > 0 ? acc.clicks / impressions : 0,
+		avg_position:
+			acc.positionWeight > 0 ? round1(acc.positionWeighted / acc.positionWeight) : 0,
+	};
+}
+
+function byPerformance(a, b) {
+	return (
+		b.clicks - a.clicks ||
+		b.impressions - a.impressions ||
+		String(a.key ?? a.query ?? "").localeCompare(String(b.key ?? b.query ?? ""))
+	);
+}
+
+function aggregateRows(rows, keyOf) {
+	const byKey = new Map();
+	for (const row of rows ?? []) {
+		const key = String(keyOf(row) ?? "(unknown)");
+		let acc = byKey.get(key);
+		if (!acc) {
+			acc = { key, ...emptyMetrics() };
+			byKey.set(key, acc);
+		}
+		addMetricRow(acc, row);
+	}
+	return [...byKey.values()]
+		.map((acc) => ({ key: acc.key, ...metricValues(acc) }))
+		.sort(byPerformance);
+}
+
+function aggregateQueries(rows) {
+	return aggregateRows(rows, (r) => r.query).map(({ key, ...rest }) => ({
+		query: key,
+		...rest,
+	}));
+}
+
+function aggregatePages(rows) {
+	return aggregateRows(rows, (r) => r.page).map(({ key, ...rest }) => ({
+		page: key,
+		...rest,
+	}));
+}
+
+function aggregateDimension(rows, field) {
+	return aggregateRows(rows, (r) => r[field]).map(({ key, ...rest }) => ({
+		[field]: key,
+		...rest,
+	}));
+}
+
+function sumRows(rows) {
+	const acc = emptyMetrics();
+	for (const row of rows ?? []) addMetricRow(acc, row);
+	return metricValues(acc);
+}
+
+function topKeywords(rows, limit = 25) {
+	return aggregateQueries(rows)
+		.slice(0, limit)
 		.map((r) => ({
 			query: r.query,
 			clicks: r.clicks,
 			impressions: r.impressions,
-			ctr: r.impressions > 0 ? r.clicks / r.impressions : 0,
-			avg_position: r.n > 0 ? Math.round((r.position_sum / r.n) * 10) / 10 : 0,
-		}))
-		.sort((a, b) => b.clicks - a.clicks)
-		.slice(0, 25);
+			ctr: r.ctr,
+			avg_position: r.avg_position,
+		}));
 }
 
-function topPages(rows) {
-	const byPage = new Map();
-	for (const row of rows) {
-		const page = String(row.page ?? "(unknown)");
-		const cur = byPage.get(page) || { page, clicks: 0, impressions: 0, position_sum: 0, n: 0 };
-		cur.clicks += Number(row.clicks) || 0;
-		cur.impressions += Number(row.impressions) || 0;
-		cur.position_sum += Number(row.position) || 0;
-		cur.n += 1;
-		byPage.set(page, cur);
-	}
-	return [...byPage.values()]
+function keywordStats(rows, limit = 2000) {
+	return aggregateQueries(rows).slice(0, limit);
+}
+
+function topPages(rows, limit = 25) {
+	return aggregatePages(rows)
+		.slice(0, limit)
 		.map((r) => ({
 			page: r.page,
 			clicks: r.clicks,
 			impressions: r.impressions,
-			ctr: r.impressions > 0 ? r.clicks / r.impressions : 0,
-			avg_position: r.n > 0 ? Math.round((r.position_sum / r.n) * 10) / 10 : 0,
-		}))
-		.sort((a, b) => b.clicks - a.clicks)
-		.slice(0, 25);
+			ctr: r.ctr,
+			avg_position: r.avg_position,
+		}));
 }
 
 function gscQueryPages(rows) {
-	return [...rows]
+	return [...(rows ?? [])]
 		.map((r) => ({
 			query: String(r.query ?? ""),
 			page: String(r.page ?? ""),
-			clicks: Number(r.clicks) || 0,
-			impressions: Number(r.impressions) || 0,
-			ctr: Number(r.impressions) > 0 ? (Number(r.clicks) || 0) / (Number(r.impressions) || 1) : Number(r.ctr) || 0,
-			position: Math.round((Number(r.position) || 0) * 10) / 10,
+			clicks: toNumber(r.clicks),
+			impressions: toNumber(r.impressions),
+			ctr: toNumber(r.impressions) > 0 ? toNumber(r.clicks) / toNumber(r.impressions) : toNumber(r.ctr),
+			position: round1(toNumber(r.position)),
 		}))
-		.sort((a, b) => b.clicks - a.clicks)
+		.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
 		.slice(0, 50);
 }
 
-function gscCountries(rows) {
-	return [...rows]
+function gscCountries(rows, limit = 100) {
+	return aggregateDimension(rows, "country")
+		.slice(0, limit)
 		.map((r) => ({
-			country: String(r.country ?? "(unknown)"),
-			clicks: Number(r.clicks) || 0,
-			impressions: Number(r.impressions) || 0,
-			ctr: Number(r.impressions) > 0 ? (Number(r.clicks) || 0) / (Number(r.impressions) || 1) : Number(r.ctr) || 0,
-			avg_position: Math.round((Number(r.position) || 0) * 10) / 10,
-		}))
-		.sort((a, b) => b.clicks - a.clicks)
-		.slice(0, 50);
+			country: r.country,
+			clicks: r.clicks,
+			impressions: r.impressions,
+			ctr: r.ctr,
+			avg_position: r.avg_position,
+		}));
 }
 
 function gscDevices(rows) {
-	return [...rows]
-		.map((r) => ({
-			device: String(r.device ?? "(unknown)"),
-			clicks: Number(r.clicks) || 0,
-			impressions: Number(r.impressions) || 0,
-			ctr: Number(r.impressions) > 0 ? (Number(r.clicks) || 0) / (Number(r.impressions) || 1) : Number(r.ctr) || 0,
-			avg_position: Math.round((Number(r.position) || 0) * 10) / 10,
-		}))
-		.sort((a, b) => b.clicks - a.clicks);
+	return aggregateDimension(rows, "device").map((r) => ({
+		device: r.device,
+		clicks: r.clicks,
+		impressions: r.impressions,
+		ctr: r.ctr,
+		avg_position: r.avg_position,
+	}));
 }
 
-function gscWeeklyReports(rows, countryRows = [], deviceRows = []) {
-	const topCountry =
-		countryRows.toSorted((a, b) => (Number(b.clicks) || 0) - (Number(a.clicks) || 0))[0]
-			?.country ?? "";
-	const deviceClicks = deviceRows.reduce((a, r) => a + (Number(r.clicks) || 0), 0);
-	const mobileClicks = deviceRows
-		.filter((r) => String(r.device ?? "").toUpperCase() === "MOBILE")
-		.reduce((a, r) => a + (Number(r.clicks) || 0), 0);
-	const mobilePct =
-		deviceClicks > 0 ? Math.round((100 * mobileClicks) / deviceClicks * 10) / 10 : 0;
+function dateOnly(value) {
+	return String(value ?? "").slice(0, 10);
+}
 
-	const byWeek = new Map();
+function validDate(value) {
+	const date = dateOnly(value);
+	return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+}
 
-	for (const row of rows) {
-		const end = String(row.end_date ?? "");
-		if (!end) continue;
+function addDaysISO(iso, days) {
+	const d = new Date(`${iso}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+}
 
-		let week = byWeek.get(end);
-		if (!week) {
-			week = {
-				clicks: 0,
-				impressions: 0,
-				position_sum: 0,
-				position_n: 0,
-				keywords: new Set(),
-				ctr_opportunities: 0,
-				queryRows: [],
-			};
-			byWeek.set(end, week);
-		}
+function daysInclusive(start, end) {
+	const startMs = Date.parse(`${start}T00:00:00Z`);
+	const endMs = Date.parse(`${end}T00:00:00Z`);
+	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return 0;
+	return Math.round((endMs - startMs) / 86_400_000) + 1;
+}
 
-		const clicks = Number(row.clicks) || 0;
-		const impressions = Number(row.impressions) || 0;
-		const ctr = impressions > 0 ? clicks / impressions : Number(row.ctr) || 0;
-		const query = String(row.query ?? "");
+function rowsInWindow(rows, start, end, dateField = "date") {
+	return (rows ?? []).filter((row) => {
+		const date = validDate(row[dateField]);
+		return date && date >= start && date <= end;
+	});
+}
 
-		week.clicks += clicks;
-		week.impressions += impressions;
-		if (query) week.keywords.add(query);
-		week.position_sum += Number(row.position) || 0;
-		week.position_n += 1;
-		if (impressions >= 20 && ctr < 0.02) week.ctr_opportunities += 1;
-		week.queryRows.push({ query, clicks, ctr });
-	}
+function collapseDailyByDate(rows) {
+	return aggregateRows(rows, (r) => r.date)
+		.map(({ key, ...rest }) => ({ date: key, ...rest }))
+		.sort((a, b) => a.date.localeCompare(b.date));
+}
 
-	return [...byWeek.entries()]
-		.sort(([a], [b]) => b.localeCompare(a))
-		.map(([end, week]) => {
-			const topKeywords = week.queryRows
-				.sort((a, b) => b.clicks - a.clicks)
-				.slice(0, 5)
-				.map((r) => ({ q: r.query, clicks: r.clicks, ctr: r.ctr }));
+function mobilePctForWindow(deviceRows, start, end) {
+	const rows = aggregateDimension(rowsInWindow(deviceRows, start, end), "device");
+	const totalClicks = rows.reduce((a, r) => a + r.clicks, 0);
+	const mobileClicks = rows
+		.filter((r) => String(r.device).toUpperCase() === "MOBILE")
+		.reduce((a, r) => a + r.clicks, 0);
+	return totalClicks > 0 ? round1((100 * mobileClicks) / totalClicks) : 0;
+}
 
-			return {
-				id: end,
-				week: `Week of ${end}`,
-				date: end,
-				clicks: week.clicks,
-				impressions: week.impressions,
-				ctrPct:
-					week.impressions > 0
-						? Math.round((100 * week.clicks) / week.impressions * 100) / 100
-						: 0,
-				avgPosition:
-					week.position_n > 0
-						? Math.round((week.position_sum / week.position_n) * 100) / 100
-						: 0,
-				keywords: week.keywords.size,
-				topKeywords,
-				topCountry: String(topCountry),
-				mobilePct,
-				ctrOpportunities: week.ctr_opportunities,
-			};
+function topCountryForWindow(countryRows, start, end) {
+	const rows = aggregateDimension(rowsInWindow(countryRows, start, end), "country");
+	return String(rows[0]?.country ?? "");
+}
+
+function queryWindowStats(queryRows, start, end) {
+	const rows = aggregateQueries(rowsInWindow(queryRows, start, end));
+	return {
+		rows,
+		keywords: rows.length,
+		ctrOpportunities: rows.filter((r) => r.impressions >= 20 && r.ctr < 0.02).length,
+		topKeywords: rows.slice(0, 5).map((r) => ({ q: r.query, clicks: r.clicks, ctr: r.ctr })),
+	};
+}
+
+function gscDailyReports(dailyRows, queryDailyRows, countryDailyRows, deviceDailyRows, maxWeeks = 26) {
+	const totalsByDate = collapseDailyByDate(dailyRows);
+	if (!totalsByDate.length) return [];
+	const dates = totalsByDate.map((r) => r.date);
+	const minDate = dates[0];
+	const maxDate = dates[dates.length - 1];
+	const allCoverageDates = new Set([
+		...totalsByDate.map((r) => r.date),
+		...(queryDailyRows ?? []).map((r) => validDate(r.date)).filter(Boolean),
+		...(countryDailyRows ?? []).map((r) => validDate(r.date)).filter(Boolean),
+		...(deviceDailyRows ?? []).map((r) => validDate(r.date)).filter(Boolean),
+	]);
+
+	const reports = [];
+	for (let end = maxDate; end >= minDate && reports.length < maxWeeks; end = addDaysISO(end, -7)) {
+		const start = addDaysISO(end, -6);
+		const totals = sumRows(rowsInWindow(totalsByDate, start, end));
+		const coveredDays = [...allCoverageDates].filter((d) => d >= start && d <= end).length;
+		if (totals.impressions === 0 && totals.clicks === 0 && coveredDays === 0) continue;
+		const queryStats = queryWindowStats(queryDailyRows, start, end);
+		reports.push({
+			id: `${start}_${end}`,
+			week: coveredDays >= 7 ? `Week ending ${end}` : `Partial ${coveredDays}d ending ${end}`,
+			date: end,
+			startDate: start,
+			endDate: end,
+			windowDays: 7,
+			coveredDays,
+			partial: coveredDays < 7,
+			grain: "week",
+			dataState: "final",
+			clicks: totals.clicks,
+			impressions: totals.impressions,
+			ctrPct: totals.impressions > 0 ? round2((100 * totals.clicks) / totals.impressions) : 0,
+			avgPosition: totals.avg_position,
+			keywords: queryStats.keywords,
+			topKeywords: queryStats.topKeywords,
+			topCountry: topCountryForWindow(countryDailyRows, start, end),
+			mobilePct: mobilePctForWindow(deviceDailyRows, start, end),
+			ctrOpportunities: queryStats.ctrOpportunities,
 		});
+	}
+	return reports;
+}
+
+function inferWindowFromRows(rows) {
+	const starts = (rows ?? []).map((r) => validDate(r.start_date)).filter(Boolean).sort();
+	const ends = (rows ?? []).map((r) => validDate(r.end_date)).filter(Boolean).sort();
+	return {
+		startDate: starts[0] ?? "",
+		endDate: ends[ends.length - 1] ?? "",
+		windowDays: starts[0] && ends[ends.length - 1] ? daysInclusive(starts[0], ends[ends.length - 1]) : 0,
+	};
+}
+
+function gscWindowReport(rows, countryRows = [], deviceRows = []) {
+	const window = inferWindowFromRows(rows);
+	const totals = sumRows(rows);
+	const queryStats = (() => {
+		const byQuery = aggregateQueries(rows);
+		return {
+			keywords: byQuery.length,
+			ctrOpportunities: byQuery.filter((r) => r.impressions >= 20 && r.ctr < 0.02).length,
+			topKeywords: byQuery.slice(0, 5).map((r) => ({ q: r.query, clicks: r.clicks, ctr: r.ctr })),
+		};
+	})();
+	const countryTotals = aggregateDimension(countryRows, "country");
+	const deviceTotals = aggregateDimension(deviceRows, "device");
+	const deviceClicks = deviceTotals.reduce((a, r) => a + r.clicks, 0);
+	const mobileClicks = deviceTotals
+		.filter((r) => String(r.device).toUpperCase() === "MOBILE")
+		.reduce((a, r) => a + r.clicks, 0);
+	const windowDays = window.windowDays || 28;
+	return {
+		id: window.endDate || "current",
+		week: windowDays === 7 ? `Week ending ${window.endDate}` : `Window ending ${window.endDate}`,
+		date: window.endDate,
+		startDate: window.startDate,
+		endDate: window.endDate,
+		windowDays,
+		coveredDays: windowDays,
+		partial: false,
+		grain: "window",
+		dataState: "legacy",
+		clicks: totals.clicks,
+		impressions: totals.impressions,
+		ctrPct: totals.impressions > 0 ? round2((100 * totals.clicks) / totals.impressions) : 0,
+		avgPosition: totals.avg_position,
+		keywords: queryStats.keywords,
+		topKeywords: queryStats.topKeywords,
+		topCountry: String(countryTotals[0]?.country ?? ""),
+		mobilePct: deviceClicks > 0 ? round1((100 * mobileClicks) / deviceClicks) : 0,
+		ctrOpportunities: queryStats.ctrOpportunities,
+	};
+}
+
+function keywordStatJson(row) {
+	return {
+		query: row.query,
+		clicks: row.clicks,
+		impressions: row.impressions,
+		ctr: row.impressions > 0 ? round2((100 * row.clicks) / row.impressions) : 0,
+		position: row.avg_position,
+	};
+}
+
+function buildGscWeeklyGold({
+	keywords = [],
+	countries = [],
+	devices = [],
+	totals = [],
+	daily = [],
+	queryDaily = [],
+	countryDaily = [],
+	deviceDaily = [],
+}) {
+	const effectiveDaily = daily?.length ? daily : collapseDailyByDate(queryDaily);
+	const hasDailyGold = Boolean(
+		effectiveDaily.length || queryDaily?.length || countryDaily?.length || deviceDaily?.length
+	);
+	const totalsWindow = inferWindowFromRows(totals);
+	const dailyWindow = (() => {
+		const dates = effectiveDaily.map((r) => validDate(r.date)).filter(Boolean).sort();
+		const endDate = dates[dates.length - 1] ?? "";
+		return {
+			startDate: endDate ? addDaysISO(endDate, -27) : "",
+			endDate,
+			windowDays: 28,
+		};
+	})();
+	const fallbackWindow = inferWindowFromRows(keywords);
+	const windowMeta = totalsWindow.endDate
+		? {
+				startDate: totalsWindow.startDate,
+				endDate: totalsWindow.endDate,
+				windowDays: totalsWindow.windowDays || 28,
+				dataState: String(totals?.[0]?.data_state ?? "final"),
+			}
+		: dailyWindow.endDate
+			? { ...dailyWindow, dataState: "final" }
+			: { ...fallbackWindow, dataState: "legacy" };
+
+	const currentQueryRows =
+		queryDaily?.length && windowMeta.startDate && windowMeta.endDate
+			? aggregateQueries(rowsInWindow(queryDaily, windowMeta.startDate, windowMeta.endDate))
+			: aggregateQueries(keywords);
+	const stats = keywordStats(currentQueryRows, 2000);
+
+	const reports = hasDailyGold
+		? gscDailyReports(effectiveDaily, queryDaily, countryDaily, deviceDaily, 28)
+		: [];
+	const windowReport = gscWindowReport(keywords, countries, devices);
+	const finalReports = reports.length ? reports : keywords.length ? [windowReport] : [];
+
+	const totalsRow = totals?.[0];
+	const dailyTotals = (() => {
+		if (totalsRow || !effectiveDaily.length || !windowMeta.startDate || !windowMeta.endDate) return null;
+		const sum = sumRows(rowsInWindow(effectiveDaily, windowMeta.startDate, windowMeta.endDate));
+		return {
+			clicks: sum.clicks,
+			impressions: sum.impressions,
+			ctr: sum.impressions > 0 ? sum.clicks / sum.impressions : sum.ctr,
+			avgPosition: round1(sum.avg_position),
+		};
+	})();
+	const snapshotTotals = totalsRow
+		? {
+				clicks: toNumber(totalsRow.clicks),
+				impressions: toNumber(totalsRow.impressions),
+				ctr: toNumber(totalsRow.impressions) > 0 ? toNumber(totalsRow.clicks) / toNumber(totalsRow.impressions) : toNumber(totalsRow.ctr),
+				avgPosition: round1(toNumber(totalsRow.position)),
+			}
+		: dailyTotals ?? {
+				clicks: windowReport.clicks,
+				impressions: windowReport.impressions,
+				ctr: windowReport.impressions > 0 ? windowReport.clicks / windowReport.impressions : 0,
+				avgPosition: windowReport.avgPosition,
+			};
+
+	return {
+		generated_at: new Date().toISOString(),
+		window: {
+			days: windowMeta.windowDays || 28,
+			startDate: windowMeta.startDate,
+			endDate: windowMeta.endDate,
+			dataState: windowMeta.dataState,
+			grain: totalsRow || dailyWindow.endDate ? "window" : "legacy",
+		},
+		snapshot: {
+			clicks: snapshotTotals.clicks,
+			impressions: snapshotTotals.impressions,
+			ctr: snapshotTotals.impressions > 0 ? round2(100 * snapshotTotals.ctr) : 0,
+			avgPosition: snapshotTotals.avgPosition,
+			organicKeywords: stats.length,
+		},
+		keywords: stats.slice(0, 20).map((row) => ({
+			keyword: row.query,
+			clicks: row.clicks,
+			impressions: row.impressions,
+			ctr: row.impressions > 0 ? round2((100 * row.clicks) / row.impressions) : 0,
+			position: row.avg_position,
+		})),
+		keywordStats: stats.map(keywordStatJson),
+		reports: finalReports,
+	};
 }
 
 function topErrors(rows) {
@@ -1077,6 +1336,11 @@ async function main() {
 	const gsc = await safeParquet("lake/gsc-keywords/keywords.parquet");
 	const gscCountry = await safeParquet("lake/gsc-countries/countries.parquet");
 	const gscDevice = await safeParquet("lake/gsc-devices/devices.parquet");
+	const gscTotals = await safeParquet("lake/gsc-totals/totals.parquet");
+	const gscDaily = await safeParquet("lake/gsc-daily/daily.parquet");
+	const gscQueryDaily = await safeParquet("lake/gsc-query-daily/query-daily.parquet");
+	const gscCountryDaily = await safeParquet("lake/gsc-country-daily/country-daily.parquet");
+	const gscDeviceDaily = await safeParquet("lake/gsc-device-daily/device-daily.parquet");
 	sections.push(
 		gsc ? sectionOk("top_keywords", topKeywords(gsc)) : sectionErr("top_keywords", "missing gsc parquet")
 	);
@@ -1100,34 +1364,20 @@ async function main() {
 	);
 
 	if (gsc) {
-		const reports = gscWeeklyReports(gsc, gscCountry ?? [], gscDevice ?? []);
-		const kw = topKeywords(gsc);
-		const totalClicks = reports.reduce((a, r) => a + r.clicks, 0);
-		const totalImpr = reports.reduce((a, r) => a + r.impressions, 0);
-		const seoGold = {
-			generated_at: new Date().toISOString(),
-			snapshot: {
-				clicks: totalClicks,
-				impressions: totalImpr,
-				ctr: totalImpr > 0 ? Math.round((10000 * totalClicks) / totalImpr) / 100 : 0,
-				avgPosition:
-					reports.length > 0
-						? Math.round((reports.reduce((a, r) => a + r.avgPosition, 0) / reports.length) * 10) /
-							10
-						: 0,
-				organicKeywords: kw.length,
-			},
-			keywords: kw.slice(0, 20).map((k) => ({
-				keyword: k.query,
-				clicks: k.clicks,
-				impressions: k.impressions,
-				ctr: Math.round(k.ctr * 10000) / 100,
-				position: k.avg_position,
-			})),
-			reports,
-		};
+		const seoGold = buildGscWeeklyGold({
+			keywords: gsc,
+			countries: gscCountry ?? [],
+			devices: gscDevice ?? [],
+			totals: gscTotals ?? [],
+			daily: gscDaily ?? [],
+			queryDaily: gscQueryDaily ?? [],
+			countryDaily: gscCountryDaily ?? [],
+			deviceDaily: gscDeviceDaily ?? [],
+		});
 		await putJson(GSC_WEEKLY_KEY, seoGold);
-		console.log(`✅ Wrote GSC weekly/SEO gold snapshot → ${GSC_WEEKLY_KEY}`);
+		console.log(
+			`✅ Wrote GSC ${seoGold.window?.days ?? 28}d SEO gold (${seoGold.reports.length} reports, ${seoGold.keywordStats.length} keyword stats) → ${GSC_WEEKLY_KEY}`
+		);
 	}
 
 	const sentry = await safeParquet("lake/sentry-issues/issues.parquet");
@@ -1359,6 +1609,11 @@ async function main() {
 		"lake/gsc-keywords/keywords.parquet",
 		"lake/gsc-countries/countries.parquet",
 		"lake/gsc-devices/devices.parquet",
+		"lake/gsc-totals/totals.parquet",
+		"lake/gsc-daily/daily.parquet",
+		"lake/gsc-query-daily/query-daily.parquet",
+		"lake/gsc-country-daily/country-daily.parquet",
+		"lake/gsc-device-daily/device-daily.parquet",
 		"lake/ga4-daily/daily.parquet",
 		"lake/ga4-channels/channels.parquet",
 		"lake/clarity-insights/insights.parquet",
@@ -1407,7 +1662,19 @@ async function main() {
 	console.log(`✅ Wrote snapshot with ${sections.length} sections`);
 }
 
-export { espocrmFunnel, espocrmEmail, linkedinAdsDailyTruth, stripeRevenueDaily };
+export {
+	espocrmFunnel,
+	espocrmEmail,
+	linkedinAdsDailyTruth,
+	stripeRevenueDaily,
+	buildGscWeeklyGold,
+	gscDailyReports,
+	gscWindowReport,
+	topKeywords,
+	topPages,
+	gscCountries,
+	gscDevices,
+};
 
 const isDirectRun =
 	typeof process.argv[1] === "string" &&

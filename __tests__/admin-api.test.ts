@@ -226,6 +226,7 @@ const { lakeMocks } = vi.hoisted(() => ({
   lakeMocks: {
     getSeoFromLake: vi.fn(),
     getGscWeeklyGold: vi.fn(),
+    getGscKeywordStatsFromLake: vi.fn(),
     getGscDimensionFromLake: vi.fn(),
     getCtrOpportunitiesFromLake: vi.fn(),
   },
@@ -234,6 +235,7 @@ const { lakeMocks } = vi.hoisted(() => ({
 vi.mock("@/lib/datalake-serve", () => ({
   getSeoFromLake: lakeMocks.getSeoFromLake,
   getGscWeeklyGold: lakeMocks.getGscWeeklyGold,
+  getGscKeywordStatsFromLake: lakeMocks.getGscKeywordStatsFromLake,
   getGscDimensionFromLake: lakeMocks.getGscDimensionFromLake,
   getCtrOpportunitiesFromLake: lakeMocks.getCtrOpportunitiesFromLake,
 }));
@@ -759,6 +761,11 @@ describe("GET /api/admin/analytics/search-intent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lakeMocks.getSeoFromLake.mockResolvedValue(SAMPLE_SEO);
+    lakeMocks.getGscKeywordStatsFromLake.mockResolvedValue({
+      keywords: SAMPLE_SEO.keywords,
+      fetchedAt: SAMPLE_SEO.fetchedAt,
+      source: "datalake-gold",
+    });
   });
 
   it("returns empty intents with keywords from lake", async () => {

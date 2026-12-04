@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     devices: payload.rows,
     snapshot: payload.snapshot,
+    window: payload.window,
     fetchedAt: payload.fetchedAt,
     source: payload.source,
     note: payload.note,

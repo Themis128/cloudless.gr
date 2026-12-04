@@ -1,10 +1,16 @@
 /**
  * ETL: Google Search Console → R2 Data Lake (Parquet)
  *
- * Writes:
- *   lake/gsc-keywords/keywords.parquet  — dimensions [query, page]
- *   lake/gsc-countries/countries.parquet — dimensions [country]
- *   lake/gsc-devices/devices.parquet     — dimensions [device]
+ * Writes a finalized 28-day reporting window plus daily history used to
+ * rebuild true weekly rollups downstream:
+ *   lake/gsc-keywords/keywords.parquet    — dimensions [query, page]
+ *   lake/gsc-countries/countries.parquet   — dimensions [country]
+ *   lake/gsc-devices/devices.parquet      — dimensions [device]
+ *   lake/gsc-totals/totals.parquet         — dimensions [] property totals
+ *   lake/gsc-daily/daily.parquet           — dimensions [date]
+ *   lake/gsc-query-daily/query-daily.parquet — dimensions [date, query]
+ *   lake/gsc-country-daily/country-daily.parquet — dimensions [date, country]
+ *   lake/gsc-device-daily/device-daily.parquet   — dimensions [date, device]
  *
  * Auth (preferred): GOOGLE_SERVICE_ACCOUNT_JSON_B64 = base64(entire SA JSON)
  * Fallback: GOOGLE_CLIENT_EMAIL + GOOGLE_PRIVATE_KEY (PEM with \\n OK)
@@ -20,6 +26,10 @@ import {
 } from "./_google-sa-key.mjs";
 
 const SITE = process.env.GSC_SITE_URL || "https://cloudless.gr/";
+const WINDOW_DAYS = clampInt(process.env.GSC_WINDOW_DAYS, 28, 7, 90);
+const HISTORY_DAYS = clampInt(process.env.GSC_HISTORY_DAYS, 196, WINDOW_DAYS, 400);
+const FINALIZED_LAG_DAYS = 3;
+const DATA_STATE = "final";
 
 let EMAIL = "";
 let KEY_RAW = "";
@@ -32,7 +42,29 @@ try {
 	process.exit(1);
 }
 
-const metricsSchemaFields = {
+function clampInt(value, fallback, min, max) {
+	const n = Number.parseInt(String(value ?? ""), 10);
+	if (!Number.isFinite(n)) return fallback;
+	return Math.min(max, Math.max(min, n));
+}
+
+function isoDate(date) {
+	return date.toISOString().slice(0, 10);
+}
+
+function addDays(iso, days) {
+	const d = new Date(`${iso}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return isoDate(d);
+}
+
+function finalizedEndDate(now = new Date()) {
+	const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+	d.setUTCDate(d.getUTCDate() - FINALIZED_LAG_DAYS);
+	return isoDate(d);
+}
+
+const windowMetricFields = {
 	clicks: { type: "INT32" },
 	impressions: { type: "INT32" },
 	ctr: { type: "DOUBLE" },
@@ -41,21 +73,76 @@ const metricsSchemaFields = {
 	end_date: { type: "UTF8" },
 };
 
+const dateMetricFields = {
+	clicks: { type: "INT32" },
+	impressions: { type: "INT32" },
+	ctr: { type: "DOUBLE" },
+	position: { type: "DOUBLE" },
+};
+
+const totalsSchema = new ParquetSchema({
+	start_date: { type: "UTF8" },
+	end_date: { type: "UTF8" },
+	data_state: { type: "UTF8" },
+	clicks: { type: "INT32" },
+	impressions: { type: "INT32" },
+	ctr: { type: "DOUBLE" },
+	position: { type: "DOUBLE" },
+});
+
 const keywordsSchema = new ParquetSchema({
 	query: { type: "UTF8" },
 	page: { type: "UTF8" },
-	...metricsSchemaFields,
+	...windowMetricFields,
 });
 
 const countrySchema = new ParquetSchema({
 	country: { type: "UTF8" },
-	...metricsSchemaFields,
+	...windowMetricFields,
 });
 
 const deviceSchema = new ParquetSchema({
 	device: { type: "UTF8" },
-	...metricsSchemaFields,
+	...windowMetricFields,
 });
+
+const dailySchema = new ParquetSchema({
+	date: { type: "UTF8" },
+	...dateMetricFields,
+});
+
+const queryDailySchema = new ParquetSchema({
+	date: { type: "UTF8" },
+	query: { type: "UTF8" },
+	...dateMetricFields,
+});
+
+const countryDailySchema = new ParquetSchema({
+	date: { type: "UTF8" },
+	country: { type: "UTF8" },
+	...dateMetricFields,
+});
+
+const deviceDailySchema = new ParquetSchema({
+	date: { type: "UTF8" },
+	device: { type: "UTF8" },
+	...dateMetricFields,
+});
+
+const OUTPUTS = [
+	["/tmp/gsc-keywords.parquet", keywordsSchema, "lake/gsc-keywords/keywords.parquet"],
+	["/tmp/gsc-countries.parquet", countrySchema, "lake/gsc-countries/countries.parquet"],
+	["/tmp/gsc-devices.parquet", deviceSchema, "lake/gsc-devices/devices.parquet"],
+	["/tmp/gsc-totals.parquet", totalsSchema, "lake/gsc-totals/totals.parquet"],
+	["/tmp/gsc-daily.parquet", dailySchema, "lake/gsc-daily/daily.parquet"],
+	["/tmp/gsc-query-daily.parquet", queryDailySchema, "lake/gsc-query-daily/query-daily.parquet"],
+	[
+		"/tmp/gsc-country-daily.parquet",
+		countryDailySchema,
+		"lake/gsc-country-daily/country-daily.parquet",
+	],
+	["/tmp/gsc-device-daily.parquet", deviceDailySchema, "lake/gsc-device-daily/device-daily.parquet"],
+];
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
@@ -93,9 +180,10 @@ async function writeParquet(tmpPath, schema, rows, r2Key) {
 
 async function writeEmptyAndExit(reason) {
 	console.warn(`[gsc-to-r2] ${reason} — writing empty parquet(s) and exiting 0.`);
-	await writeParquet("/tmp/gsc-keywords-empty.parquet", keywordsSchema, [], "lake/gsc-keywords/keywords.parquet");
-	await writeParquet("/tmp/gsc-countries-empty.parquet", countrySchema, [], "lake/gsc-countries/countries.parquet");
-	await writeParquet("/tmp/gsc-devices-empty.parquet", deviceSchema, [], "lake/gsc-devices/devices.parquet");
+	for (const [tmpPath, schema, , r2Key] of OUTPUTS) {
+		const emptyPath = tmpPath.replace(/\.parquet$/, "-empty.parquet");
+		await writeParquet(emptyPath, schema, [], r2Key);
+	}
 	console.log("✓ gsc → R2 sync complete (empty — skip)");
 	process.exit(0);
 }
@@ -117,19 +205,38 @@ async function queryGsc(token, body) {
 	return res.json();
 }
 
-function metricFields(r, startDate, endDate) {
+function metricFields(r) {
 	return {
 		clicks: r.clicks || 0,
 		impressions: r.impressions || 0,
 		ctr: r.ctr || 0,
 		position: r.position || 0,
+	};
+}
+
+function windowFields(r, startDate, endDate) {
+	return {
+		...metricFields(r),
 		start_date: startDate,
 		end_date: endDate,
 	};
 }
 
+async function fetchWindowRows(token, startDate, endDate, dimensions, rowLimit) {
+	const data = await queryGsc(token, {
+		startDate,
+		endDate,
+		dimensions,
+		rowLimit,
+		dataState: DATA_STATE,
+	});
+	return data.rows || [];
+}
+
 async function main() {
-	console.log(`Fetching GSC search analytics for ${SITE}...`);
+	console.log(
+		`Fetching finalized GSC search analytics for ${SITE} (${WINDOW_DAYS}d window + ${HISTORY_DAYS}d daily history)...`
+	);
 	let token;
 	try {
 		token = await getAccessToken();
@@ -139,69 +246,130 @@ async function main() {
 		);
 	}
 
-	const end = new Date();
-	const start = new Date(end.getTime() - 90 * 86_400_000);
-	const fmt = (d) => d.toISOString().slice(0, 10);
-	const startDate = fmt(start);
-	const endDate = fmt(end);
-	const base = { startDate, endDate, dataState: "all" };
+	const endDate = finalizedEndDate();
+	const startDate = addDays(endDate, -(WINDOW_DAYS - 1));
+	const historyStartDate = addDays(endDate, -(HISTORY_DAYS - 1));
+	console.log(`  finalized window ${startDate} → ${endDate}; history ${historyStartDate} → ${endDate}`);
 
-	let keywordData;
+	let keywordRowsRaw;
 	try {
-		keywordData = await queryGsc(token, {
-			...base,
-			dimensions: ["query", "page"],
-			rowLimit: 25_000,
-		});
+		keywordRowsRaw = await fetchWindowRows(
+			token,
+			startDate,
+			endDate,
+			["query", "page"],
+			25_000
+		);
 	} catch (err) {
 		await writeEmptyAndExit(String(err?.message ?? err));
 	}
 
-	const keywordRows = (keywordData.rows || []).map((r) => ({
+	const keywordRows = keywordRowsRaw.map((r) => ({
 		query: r.keys?.[0] ?? "(unknown)",
 		page: r.keys?.[1] ?? "(unknown)",
-		...metricFields(r, startDate, endDate),
+		...windowFields(r, startDate, endDate),
 	}));
 	console.log(`  ${keywordRows.length} keyword-page rows`);
 
-	let countryRows = [];
-	try {
-		const countryData = await queryGsc(token, {
-			...base,
-			dimensions: ["country"],
-			rowLimit: 250,
-		});
-		countryRows = (countryData.rows || []).map((r) => ({
-			country: r.keys?.[0] ?? "(unknown)",
-			...metricFields(r, startDate, endDate),
-		}));
-		console.log(`  ${countryRows.length} country rows`);
-	} catch (err) {
-		console.warn(`[gsc-to-r2] country fetch failed: ${String(err?.message ?? err).slice(0, 160)}`);
+	async function optionalWindowRows(dimensions, rowLimit, label, mapRow) {
+		try {
+			const rows = await fetchWindowRows(token, startDate, endDate, dimensions, rowLimit);
+			const mapped = rows.map(mapRow);
+			console.log(`  ${mapped.length} ${label} rows`);
+			return mapped;
+		} catch (err) {
+			console.warn(`[gsc-to-r2] ${label} fetch failed: ${String(err?.message ?? err).slice(0, 160)}`);
+			return [];
+		}
 	}
 
-	let deviceRows = [];
-	try {
-		const deviceData = await queryGsc(token, {
-			...base,
-			dimensions: ["device"],
-			rowLimit: 10,
-		});
-		deviceRows = (deviceData.rows || []).map((r) => ({
-			device: r.keys?.[0] ?? "(unknown)",
-			...metricFields(r, startDate, endDate),
-		}));
-		console.log(`  ${deviceRows.length} device rows`);
-	} catch (err) {
-		console.warn(`[gsc-to-r2] device fetch failed: ${String(err?.message ?? err).slice(0, 160)}`);
+	const countryRows = await optionalWindowRows(
+		["country"],
+		250,
+		"country",
+		(r) => ({ country: r.keys?.[0] ?? "(unknown)", ...windowFields(r, startDate, endDate) })
+	);
+	const deviceRows = await optionalWindowRows(
+		["device"],
+		10,
+		"device",
+		(r) => ({ device: r.keys?.[0] ?? "(unknown)", ...windowFields(r, startDate, endDate) })
+	);
+
+	const totalsRows = await optionalWindowRows([], 1, "totals", (r) => ({
+		start_date: startDate,
+		end_date: endDate,
+		data_state: DATA_STATE,
+		...metricFields(r),
+	}));
+
+	async function optionalDailyRows(dimensions, rowLimit, label, mapRow) {
+		try {
+			const rows = await fetchWindowRows(
+				token,
+				historyStartDate,
+				endDate,
+				dimensions,
+				rowLimit
+			);
+			const mapped = rows.map(mapRow);
+			console.log(`  ${mapped.length} ${label} daily rows`);
+			return mapped;
+		} catch (err) {
+			console.warn(
+				`[gsc-to-r2] ${label} daily fetch failed: ${String(err?.message ?? err).slice(0, 160)}`
+			);
+			return [];
+		}
 	}
 
-	await writeParquet("/tmp/gsc-keywords.parquet", keywordsSchema, keywordRows, "lake/gsc-keywords/keywords.parquet");
-	await writeParquet("/tmp/gsc-countries.parquet", countrySchema, countryRows, "lake/gsc-countries/countries.parquet");
-	await writeParquet("/tmp/gsc-devices.parquet", deviceSchema, deviceRows, "lake/gsc-devices/devices.parquet");
+	const dailyRows = await optionalDailyRows(["date"], 500, "site-total", (r) => ({
+		date: r.keys?.[0] ?? "(unknown)",
+		...metricFields(r),
+	}));
+	const queryDailyRows = await optionalDailyRows(["date", "query"], 25_000, "query", (r) => ({
+		date: r.keys?.[0] ?? "(unknown)",
+		query: r.keys?.[1] ?? "(unknown)",
+		...metricFields(r),
+	}));
+	const countryDailyRows = await optionalDailyRows(
+		["date", "country"],
+		25_000,
+		"country",
+		(r) => ({
+			date: r.keys?.[0] ?? "(unknown)",
+			country: r.keys?.[1] ?? "(unknown)",
+			...metricFields(r),
+		})
+	);
+	const deviceDailyRows = await optionalDailyRows(
+		["date", "device"],
+		500,
+		"device",
+		(r) => ({
+			date: r.keys?.[0] ?? "(unknown)",
+			device: r.keys?.[1] ?? "(unknown)",
+			...metricFields(r),
+		})
+	);
+
+	const parquetRows = [
+		keywordRows,
+		countryRows,
+		deviceRows,
+		totalsRows,
+		dailyRows,
+		queryDailyRows,
+		countryDailyRows,
+		deviceDailyRows,
+	];
+	for (let i = 0; i < OUTPUTS.length; i += 1) {
+		const [tmpPath, schema, r2Key] = OUTPUTS[i];
+		await writeParquet(tmpPath, schema, parquetRows[i], r2Key);
+	}
 
 	console.log(
-		`✅ Uploaded keywords=${keywordRows.length} countries=${countryRows.length} devices=${deviceRows.length} → R2://${BUCKET}/lake/gsc-*`
+		`✅ Uploaded window=${keywordRows.length} query-page rows, totals=${totalsRows.length}, daily=${dailyRows.length}/${queryDailyRows.length}/${countryDailyRows.length}/${deviceDailyRows.length} → R2://${BUCKET}/lake/gsc-*`
 	);
 }
 

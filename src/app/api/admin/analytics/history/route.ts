@@ -12,9 +12,8 @@ export async function GET(request: NextRequest) {
   );
   const [seo, weekly] = await Promise.all([getSeoFromLake(days), getGscWeeklyGold()]);
 
-  // gsc-weekly reports are the only dated GSC series in gold (one row per
-  // parquet end_date — currently a single 90-day aggregate). ctrPct is
-  // already percent; map into the HistoryPoint contract.
+  // gsc-weekly reports are the dated GSC series in gold (7-day finalized
+  // windows from daily parquet). ctrPct is already percent.
   const history = (weekly?.reports ?? []).map((r) => ({
     date: String(r.date ?? r.id ?? ""),
     clicks: Number(r.clicks) || 0,
@@ -26,10 +25,11 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     history,
     snapshot: seo.snapshot,
+    window: seo.window,
     fetchedAt: seo.fetchedAt,
     source: seo.source,
     note: weekly?.reports?.length
-      ? "Served from gsc-weekly gold reports (one row per ETL window)."
+      ? "Served from gsc-weekly gold reports (finalized 7-day windows)."
       : "No dated GSC reports in gold yet — history fills in on the next gsc-to-r2 + materialize run.",
     error: seo.error,
     _filters: { days },

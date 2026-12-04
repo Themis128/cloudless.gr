@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     pages: (payload.rows as unknown[]).slice(0, limit),
     snapshot: payload.snapshot,
+    window: payload.window,
     fetchedAt: payload.fetchedAt,
     source: payload.source,
     note: payload.note,

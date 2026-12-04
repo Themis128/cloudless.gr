@@ -63,6 +63,7 @@ const { lakeMocks } = vi.hoisted(() => ({
   lakeMocks: {
     getSeoFromLake: vi.fn(),
     getGscWeeklyGold: vi.fn(),
+    getGscKeywordStatsFromLake: vi.fn(),
     getGscDimensionFromLake: vi.fn(),
     getCtrOpportunitiesFromLake: vi.fn(),
   },
@@ -85,6 +86,7 @@ vi.mock("jose", async () => {
 vi.mock("@/lib/datalake-serve", () => ({
   getSeoFromLake: lakeMocks.getSeoFromLake,
   getGscWeeklyGold: lakeMocks.getGscWeeklyGold,
+  getGscKeywordStatsFromLake: lakeMocks.getGscKeywordStatsFromLake,
   getGscDimensionFromLake: lakeMocks.getGscDimensionFromLake,
   getCtrOpportunitiesFromLake: lakeMocks.getCtrOpportunitiesFromLake,
 }));
@@ -415,6 +417,11 @@ describe("GET /api/admin/analytics/search-intent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lakeMocks.getSeoFromLake.mockResolvedValue(SAMPLE_SEO);
+    lakeMocks.getGscKeywordStatsFromLake.mockResolvedValue({
+      keywords: SAMPLE_SEO.keywords,
+      fetchedAt: SAMPLE_SEO.fetchedAt,
+      source: "datalake-gold",
+    });
   });
 
   it("returns 401 when not authenticated", async () => {
@@ -432,10 +439,11 @@ describe("GET /api/admin/analytics/search-intent", () => {
     expect(data.keywords).toEqual(SAMPLE_SEO.keywords);
     expect(data.source).toBe("datalake-gold");
     expect(data.note).toMatch(/no live gsc/i);
-    // heuristic intent buckets over the gold keywords — "digital agency
-    // greece" matches no brand/product/informational pattern → navigational
+    // heuristic intent buckets over uncapped gold keyword stats —
+    // "digital agency greece" is commercial investigation, not navigational
     expect(data.intent.brand).toEqual([]);
-    expect(data.intent.navigational).toEqual([
+    expect(data.intent.navigational).toEqual([]);
+    expect(data.intent.commercial).toEqual([
       { query: "digital agency greece", clicks: 45, impressions: 600, ctr: 7.5, position: 4.2 },
     ]);
   });

@@ -8,6 +8,8 @@ import {
   wantsMarkdown,
   isHtmlResponse,
   toMarkdownResponse,
+  canonicalHostRedirectUrl,
+  shouldStripPublicNoindex,
   REQUEST_HOP_BY_HOP,
   RESPONSE_HOP_BY_HOP,
   IDEMPOTENT,
@@ -71,6 +73,8 @@ describe("pi-origin-proxy: buildForwardHeaders", () => {
     expect(headers.get("Host")).toBe(ORIGIN_HOST);
     expect(headers.get("X-Forwarded-Host")).toBe("cloudless.gr");
     expect(headers.get("X-Forwarded-Proto")).toBe("https");
+    expect(headers.get("X-Cloudless-Edge-Proxy")).toBe("pi-tunnel-proxy");
+    expect(headers.get("X-Cloudless-Public-Host")).toBe("cloudless.gr");
     expect(headers.get("user-agent")).toBe("test");
   });
 
@@ -190,6 +194,47 @@ describe("pi-origin-proxy: buildResponseHeaders", () => {
 
     // Relative Location resolves against origin host → same-host → rewritten.
     expect(out.get("Location")).toBe("https://cloudless.gr/reset-password");
+  });
+});
+
+
+describe("pi-origin-proxy: canonical host + noindex response guard", () => {
+  it("redirects www to the apex host with a 308 target", () => {
+    const out = canonicalHostRedirectUrl(new URL("https://www.cloudless.gr/en/services?utm=x"));
+    expect(out).toBe("https://cloudless.gr/en/services?utm=x");
+  });
+
+  it("does not redirect apex or origin hosts", () => {
+    expect(canonicalHostRedirectUrl(new URL("https://cloudless.gr/en"))).toBeNull();
+    expect(canonicalHostRedirectUrl(new URL("https://pi-origin.cloudless.gr/en"))).toBeNull();
+  });
+
+  it("strips exact noindex/nofollow on public paths only", () => {
+    expect(shouldStripPublicNoindex("/en/services", "noindex, nofollow")).toBe(true);
+    expect(shouldStripPublicNoindex("/en/admin", "noindex, nofollow")).toBe(false);
+    expect(shouldStripPublicNoindex("/api/health", "noindex, nofollow")).toBe(false);
+    expect(shouldStripPublicNoindex("/en/services", "noindex")).toBe(false);
+    expect(shouldStripPublicNoindex("/en/services", "noindex, nofollow, max-snippet:0")).toBe(
+      false,
+    );
+  });
+
+  it("removes the origin direct-host header from public page responses", () => {
+    const upstream = new Response("<html></html>", {
+      status: 200,
+      headers: { "content-type": "text/html", "x-robots-tag": "noindex, nofollow" },
+    });
+    const out = buildResponseHeaders(upstream, new URL("https://cloudless.gr/en"), ORIGIN_HOST);
+    expect(out.get("x-robots-tag")).toBeNull();
+  });
+
+  it("preserves noindex on auth shells during public proxying", () => {
+    const upstream = new Response("<html></html>", {
+      status: 200,
+      headers: { "content-type": "text/html", "x-robots-tag": "noindex, nofollow" },
+    });
+    const out = buildResponseHeaders(upstream, new URL("https://cloudless.gr/en/admin"), ORIGIN_HOST);
+    expect(out.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 });
 

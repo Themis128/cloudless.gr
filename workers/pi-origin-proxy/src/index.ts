@@ -43,6 +43,30 @@ export const RESPONSE_HOP_BY_HOP = new Set([
 
 export const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS"]);
 
+export const EDGE_PROXY_HEADER = "X-Cloudless-Edge-Proxy";
+export const EDGE_PUBLIC_HOST_HEADER = "X-Cloudless-Public-Host";
+export const EDGE_PROXY_VALUE = "pi-tunnel-proxy";
+const CANONICAL_HOST = "cloudless.gr";
+const WWW_HOST = "www.cloudless.gr";
+const THIN_SHELL_PATH_RE = /^\/(en|el|fr|de)?\/?(auth|dashboard|admin)(\/|$)/;
+
+export function canonicalHostRedirectUrl(url: URL): string | null {
+  if (url.hostname.toLowerCase() !== WWW_HOST) return null;
+  const out = new URL(url.toString());
+  out.hostname = CANONICAL_HOST;
+  return out.toString();
+}
+
+export function shouldStripPublicNoindex(pathname: string, value: string | null): boolean {
+  if (!value) return false;
+  if (pathname.startsWith("/api/") || THIN_SHELL_PATH_RE.test(pathname)) return false;
+  const tokens = value
+    .split(",")
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  return tokens.length === 2 && tokens.includes("noindex") && tokens.includes("nofollow");
+}
+
 /**
  * Whether the client asked for `text/markdown` via Accept negotiation
  * (Markdown for Agents semantics). Only GET/HEAD are negotiable — a POST
@@ -147,6 +171,8 @@ export function buildForwardHeaders(
   headers.set("Host", host);
   headers.set("X-Forwarded-Host", url.host);
   headers.set("X-Forwarded-Proto", url.protocol.replace(":", ""));
+  headers.set(EDGE_PROXY_HEADER, EDGE_PROXY_VALUE);
+  headers.set(EDGE_PUBLIC_HOST_HEADER, url.host);
 
   const clientIp = request.headers.get("cf-connecting-ip");
   if (clientIp) {
@@ -220,6 +246,13 @@ export function buildResponseHeaders(upstream: Response, url: URL, host: string)
   for (const [k, v] of upstream.headers) {
     if (!RESPONSE_HOP_BY_HOP.has(k.toLowerCase())) out.set(k, v);
   }
+
+  // Public edge traffic must never inherit the origin's direct-host
+  // noindex header. cloudflared can rewrite X-Forwarded-Host, so the app also
+  // receives the cloudless2 marker below; this response-side guard covers
+  // older app builds during rollout.
+  const robotsTag = out.get("X-Robots-Tag");
+  if (shouldStripPublicNoindex(url.pathname, robotsTag)) out.delete("X-Robots-Tag");
 
   // Rewrite Location headers on 3xx that point at the raw origin so the
   // browser stays on the proxy hostname instead of landing on pi-origin.
@@ -306,6 +339,17 @@ export default {
     const host = (env.PI_ORIGIN_HOST || "pi-origin.cloudless.gr").replace(/^https?:\/\//, "");
     const target = new URL(url.pathname + url.search, `https://${host}`);
     const targetStr = target.toString();
+
+    const canonicalRedirect = canonicalHostRedirectUrl(url);
+    if (canonicalRedirect) {
+      return new Response(null, {
+        status: 308,
+        headers: {
+          Location: canonicalRedirect,
+          "x-served-by": "pi-tunnel-proxy",
+        },
+      });
+    }
 
     if (isWebSocketUpgrade(request)) {
       const wsHeaders = buildForwardHeaders(request, url, host, true);
