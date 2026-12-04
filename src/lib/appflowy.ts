@@ -456,13 +456,17 @@ function extractStringsFromCollab(encoded: unknown): string {
       // to the quoted pattern instead of skipping to an internal or
       // next-field colon.
       // Between a real `**Key**` and its `:` sit only binary CRDT framing
-      // bytes. Readable prose in the gap means this key occurrence is part
-      // of a sentence (e.g. the word "Title" followed by more words), not
-      // a field — skip it however far away the next colon happens to be.
+      // bytes. A gap that is mostly readable text containing spaces means
+      // this key occurrence is part of a sentence (e.g. the word "Title"
+      // followed by more words), not a field — skip it however far away
+      // the next colon happens to be. Requiring a space too keeps larger
+      // binary framings (whose coincidental printable bytes rarely include
+      // 0x20) from being dropped.
       const colonIdx = window.indexOf(":");
       if (colonIdx < 0) continue;
-      const gapPrintable = window.slice(0, colonIdx).replace(/[^\x20-\x7e]/g, "").length;
-      if (gapPrintable > 8) continue;
+      const gap = window.slice(0, colonIdx);
+      const gapPrintable = gap.replace(/[^\x20-\x7e]/g, "").length;
+      if (gapPrintable > 8 && gap.includes(" ")) continue;
       const fieldWindow = window.slice(colonIdx);
       let valueMatch: RegExpExecArray | null = null;
       if (SCALAR_CMS_KEYS.has(key)) {
@@ -606,14 +610,17 @@ function parseBlockData(data: unknown): Record<string, unknown> {
   }
 }
 
-function withCmsFieldBold(line: string): string {
+function matchCmsFieldLine(line: string): { key: string; value: string } | null {
   // Manual `Key: value` split — the bounded-charset regex form trips Sonar's
-  // super-linear-backtracking analysis; keys never contain a colon.
+  // super-linear-backtracking analysis; keys never contain a colon. The raw
+  // (untrimmed) slice must match so indented/list lines can't pose as fields.
   const colon = line.indexOf(":");
-  if (colon <= 0) return line;
-  const key = line.slice(0, colon).trim();
-  if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(key) || !CMS_FIELD_KEY_SET.has(key)) return line;
-  return `**${key}**: ${line.slice(colon + 1).trim()}`.trimEnd();
+  if (colon <= 0) return null;
+  const keyRaw = line.slice(0, colon);
+  if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyRaw)) return null;
+  const key = keyRaw.trim();
+  if (!CMS_FIELD_KEY_SET.has(key)) return null;
+  return { key, value: line.slice(colon + 1).trim() };
 }
 
 function formatCollabBlockLine(
@@ -634,14 +641,14 @@ function formatCollabBlockLine(
     return `${"#".repeat(level)} ${trimmed}`;
   }
   if (type === "quote" || type === "quote_block") return `${indent}> ${trimmed}`;
-  if (type.includes("bullet")) return `${indent}- ${withCmsFieldBold(trimmed)}`;
-  if (type.includes("numbered")) return `${indent}1. ${withCmsFieldBold(trimmed)}`;
+  if (type.includes("bullet")) return `${indent}- ${trimmed}`;
+  if (type.includes("numbered")) return `${indent}1. ${trimmed}`;
   if (type.includes("todo")) {
     const checked = data.checked === true || data.done === true ? "x" : " ";
     return `${indent}- [${checked}] ${trimmed}`;
   }
   if (type === "code" || type === "code_block") return `\`\`\`\n${text.trim()}\n\`\`\``;
-  return `${indent}${withCmsFieldBold(trimmed)}`;
+  return `${indent}${trimmed}`;
 }
 
 /**
@@ -686,7 +693,30 @@ function renderCollabJsonDocument(document: unknown): string {
   };
 
   for (const blockId of orderedRootChildren) walk(blockId, 0);
-  return lines.join("\n\n");
+
+  // CMS fields only count inside the leading metadata block — bolding a
+  // `Key: value` line that appears in body prose would let the adapters'
+  // field parsers mistake it for real metadata (and the blog parser would
+  // strip/unpublish on it). `---` fences and `_Notion…_` notes are
+  // transparent, mirroring cmsBodyStart in appflowy-blog.
+  const rendered: string[] = [];
+  let headerOpen = true;
+  for (const line of lines) {
+    if (headerOpen) {
+      if (/^-{3,}$/.test(line) || /^_(?:Notion page ID|Created|Source):/i.test(line)) {
+        rendered.push(line);
+        continue;
+      }
+      const field = matchCmsFieldLine(line);
+      if (field) {
+        rendered.push(`**${field.key}**: ${field.value}`.trimEnd());
+        continue;
+      }
+      headerOpen = false;
+    }
+    rendered.push(line);
+  }
+  return rendered.join("\n\n");
 }
 
 function collabJsonDocumentFromPayload(payload: unknown): unknown {

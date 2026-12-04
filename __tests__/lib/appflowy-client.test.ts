@@ -359,7 +359,7 @@ describe("documents + collab extraction", () => {
               q: block("q", "quote", "qT", "root"),
               b: block("b", "bulleted", "bT", "root", "bCh"),
               n: block("n", "numbered", "nT", "root"),
-              // "Note" is not a CMS field — withCmsFieldBold must pass it through.
+              // "Note" is not a CMS field — it must render unbolded.
               // (defined below via text_map)
               t1: block("t1", "todo", "t1T", "root", null, { checked: true }),
               t2: block("t2", "todo", "t2T", "root", null, "not-json"),
@@ -407,6 +407,54 @@ describe("documents + collab extraction", () => {
     expect(doc.text).toContain("---");
     expect(doc.text).toContain("  Nested para");
     expect(doc.text.indexOf("Bullet item")).toBeLessThan(doc.text.indexOf("Nested para"));
+  });
+
+  it("getDocument preferCollabJson only bolds CMS fields inside the leading metadata block", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null
+    ) => ({ id, ty, external_id, parent, children, data: "{}" });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: block("root", "page", null, "", "ch"),
+              // `---` fence + `_Notion…_` note are transparent inside the
+              // header; the field after them must still be bolded.
+              div: block("div", "divider", null, "root"),
+              note: block("note", "paragraph", "noteT", "root"),
+              name: block("name", "paragraph", "nameT", "root"),
+              body: block("body", "paragraph", "bodyT", "root"),
+              // Mid-body `Key: value` prose must NOT be bolded into a field.
+              prose: block("prose", "paragraph", "proseT", "root"),
+            },
+            meta: {
+              children_map: { ch: ["div", "note", "name", "body", "prose"] },
+              text_map: {
+                noteT: "_Notion page ID: abc123_",
+                nameT: "Name: Doc Title",
+                bodyT: "Body line.",
+                proseT: "Status: draft notes for later",
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("**Name**: Doc Title");
+    expect(doc.text).toContain("Status: draft notes for later");
+    expect(doc.text).not.toContain("**Status**");
   });
 
   it("getDocument preferCollabJson falls back to parent-ordering and tolerates odd text_map values", async () => {
