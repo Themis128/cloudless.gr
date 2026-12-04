@@ -198,10 +198,31 @@ describe("data-driven renders", () => {
   });
 
   it("InsightPanel fetches and renders the insight", async () => {
-    hoisted.routes.push(["insights", { summary: "SEO up", bullets: ["b1"], metrics_cited: [], confidence: "high", generated_at: "2026-10-12T10:00:00Z" }]);
-    render(<InsightPanel domain="seo" />);
+    hoisted.routes.push(["insights", {
+      summary: "SEO up",
+      bullets: ["b1"],
+      metrics_cited: [{ key: "stripe_revenue", value: 12 }],
+      confidence: "high",
+      generated_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    }]);
+    const first = render(<InsightPanel domain="seo" />);
     await flush(); await flush();
     expect(document.body.textContent).toContain("SEO up");
+    expect(document.body.textContent).toContain("2h ago");
+    expect(document.body.textContent).toContain("stripe revenue: 12");
+    first.unmount();
+
+    hoisted.routes.length = 0;
+    hoisted.routes.push(["insights", {
+      summary: "SEO steady",
+      bullets: [],
+      metrics_cited: [],
+      confidence: "medium",
+      generated_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    }]);
+    render(<InsightPanel domain="seo" />);
+    await flush(); await flush();
+    expect(document.body.textContent).toContain("2d ago");
   });
 
   it("AdminAiUsageCard fetches status", async () => {

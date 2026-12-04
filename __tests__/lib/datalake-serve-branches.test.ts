@@ -187,6 +187,22 @@ describe("getUnifiedFromLake", () => {
     expect(u.pipeline).toEqual({ totalDeals: 0, totalValue: 0, byStage: {} });
     expect(u.attribution).toEqual([]);
   });
+
+  it("maps stripe_revenue_daily rows into the unified daily trend", async () => {
+    dash(
+      section("stripe_revenue", [{ metric: "paid_orders", amount_eur: 3, value: 2 }]),
+      section("stripe_revenue_daily", [
+        { day: "2026-11-02", revenue_eur: "1.25", paid_orders: "2" },
+        { day: "2026-11-01", revenue_eur: 2, paid_orders: 1 },
+      ])
+    );
+    const u = await getUnifiedFromLake();
+    const stripe = u.stripe as { dailyTrend?: Array<Record<string, unknown>> };
+    expect(stripe.dailyTrend).toEqual([
+      { day: "2026-11-01", revenueMinor: 200, events: 1, processed: 1, failed: 0 },
+      { day: "2026-11-02", revenueMinor: 125, events: 2, processed: 2, failed: 0 },
+    ]);
+  });
 });
 
 describe("pipelineFromEspocrmGold", () => {

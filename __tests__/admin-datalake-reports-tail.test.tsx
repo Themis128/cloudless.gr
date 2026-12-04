@@ -81,6 +81,13 @@ describe("admin datalake", () => {
     await waitFor(() => expect(container.textContent).toContain("Failed to load"));
   });
 
+
+  it("labels an empty lake response as EMPTY", async () => {
+    fetchWithAuthMock.mockResolvedValue(okJson({ ...datalakeBody, source: "empty", sections: [] }));
+    const { container } = render(<DatalakePage />);
+    await waitFor(() => expect(container.textContent).toContain("EMPTY"));
+  });
+
   it("shows the 429 message and the HOT D1 badge, formats all column types", async () => {
     fetchWithAuthMock.mockResolvedValueOnce(new Response("x", { status: 429 }));
     const { container, unmount } = render(<DatalakePage />);

@@ -324,6 +324,60 @@ describe("documents + collab extraction", () => {
     expect(mockFetch.mock.calls.length).toBe(initialCalls + 1);
   });
 
+  it("does not cache failed document revision fetches", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/gotrue/token")) return tokenOk();
+      return jsonRes("upstream down", 500);
+    });
+    const view = {
+      view_id: "doc-failing",
+      name: "[Testimonial] Failing",
+      type: "document" as const,
+      last_edited_time: "rev-failing",
+    };
+
+    expect((await m.fetchViewMarkdownMap("w", [view])).get("doc-failing")).toBeNull();
+    const initialCalls = mockFetch.mock.calls.length;
+    expect(initialCalls).toBe(3); // token + page-view + admin fallback
+
+    expect((await m.fetchViewMarkdownMap("w", [view])).get("doc-failing")).toBeNull();
+    expect(mockFetch.mock.calls.length).toBe(initialCalls + 2);
+  });
+
+  it("evicts expired revision entries once the document cache exceeds 500 entries", async () => {
+    const m = await load(JWT_CFG);
+    const collab = Buffer.from(
+      "paragraph noisy 1234abcd This is a long readable sentence worth keeping",
+      "latin1"
+    ).toString("base64");
+    mockFetch.mockImplementation(async () =>
+      jsonRes({ data: { data: { encoded_collab: collab } } })
+    );
+    const view = (id: string) => ({
+      view_id: id,
+      name: `[Testimonial] ${id}`,
+      type: "document" as const,
+      last_edited_time: "rev-1",
+    });
+    const startMs = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(startMs);
+    try {
+      const original = Array.from({ length: 501 }, (_, i) => view(`doc-${i}`));
+      await m.fetchViewMarkdownMap("w", original);
+      expect(mockFetch.mock.calls.length).toBe(501);
+
+      nowSpy.mockReturnValue(startMs + 24 * 60 * 60 * 1000 + 1);
+      await m.fetchViewMarkdownMap("w", [view("doc-trigger")]);
+      expect(mockFetch.mock.calls.length).toBe(502);
+
+      await m.fetchViewMarkdownMap("w", [original[0]!]);
+      expect(mockFetch.mock.calls.length).toBe(503);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it("extractDocText handles text, content arrays, and garbage", async () => {
     const m = await load(JWT_CFG);
     expect(await m.extractDocText({ text: "hi" })).toBe("hi");
