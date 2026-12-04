@@ -169,7 +169,7 @@ export async function aggregateWorkspaceAnalytics(
     readPortals(),
     getCalendarItems(),
   ]);
-  const workspace = workspaces.find((w) => w.id === workspaceId) ?? null;
+  const workspace = workspacesAll.find((w) => w.id === workspaceId) ?? null;
   const out = emptyAnalytics(workspaceId);
   if (workspace) {
     out.workspace = { id: workspace.id, name: workspace.name, slug: workspace.slug };
@@ -198,7 +198,7 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
   workspaces: WorkspaceAnalytics[];
   orgWide: WorkspaceAnalytics;
 }> {
-  const [workspaces, portals, calendarAll] = await Promise.all([
+  const [workspacesAll, portals, calendarAll] = await Promise.all([
     readWorkspaces(),
     readPortals(),
     getCalendarItems(),
