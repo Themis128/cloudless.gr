@@ -189,6 +189,14 @@ describe("queryLakeParquet", () => {
     ],
     // semicolon + terminated trailing block comment → semi stripped
     ["SELECT 1; /* done */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
+    // nested leading block comment (DuckDB/PG allow nesting) must NOT bypass
+    // the cap — a shallow first-*/ scan would leave `*/ SELECT …` and skip it
+    [
+      "/* outer /* inner */ */ SELECT * FROM lake",
+      "SELECT * FROM (/* outer /* inner */ */ SELECT * FROM lake\n) AS _lake_q LIMIT 500",
+    ],
+    // semicolon + nested trailing block comment → still noise → semi stripped
+    ["SELECT 1; /* outer /* inner */ */", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
     // semicolon followed by real junk → not noise, semi NOT stripped
     ["SELECT 1; SELECT 2", "SELECT * FROM (SELECT 1; SELECT 2\n) AS _lake_q LIMIT 500"],
     // multi-line trailing comment noise after semicolon — scanner continues
@@ -206,15 +214,9 @@ describe("queryLakeParquet", () => {
       'SELECT * FROM (SELECT "it\'s" FROM lake\n) AS _lake_q LIMIT 500',
     ],
     // semicolon inside a double-quoted identifier is never touched
-    [
-      'SELECT "a;b" FROM lake;',
-      'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500',
-    ],
+    ['SELECT "a;b" FROM lake;', 'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500'],
     // doubled-quote escape inside an identifier, then trailing semis stripped
-    [
-      'SELECT "a""b" FROM lake;;',
-      'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500',
-    ],
+    ['SELECT "a""b" FROM lake;;', 'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500'],
   ])("wraps correctly: %s", async (input, expected) => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });

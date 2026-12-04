@@ -82,6 +82,23 @@ function capQueryRows(sql: string): string {
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
 }
 
+/** Index just past the `*/ ` matching the `; /*` at `i` — depth-aware because
+ * DuckDB/PostgreSQL allow nested block comments. -1 when unclosed. */
+function blockCommentEnd(s: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s.startsWith("/*", j)) {
+      depth++;
+      j++;
+    } else if (s.startsWith("*/", j)) {
+      depth--;
+      j++;
+      if (depth === 0) return j + 1;
+    }
+  }
+  return -1;
+}
+
 /** Drop leading whitespace and `--`/`/* *\/` comments so the select/with
  * test cannot be bypassed (an uncommented look would skip the row cap).
  * Linear scan — no regex, so no backtracking surface (js/redos). */
@@ -94,9 +111,9 @@ function trimLeadingComments(sql: string): string {
       if (nl === -1) return "";
       i = nl + 1;
     } else if (sql.startsWith("/*", i)) {
-      const end = sql.indexOf("*/", i + 2);
+      const end = blockCommentEnd(sql, i);
       if (end === -1) return sql.slice(i);
-      i = end + 2;
+      i = end;
     } else {
       return sql.slice(i);
     }
@@ -114,9 +131,9 @@ function noiseOnlyTail(s: string): boolean {
       if (nl === -1) return true;
       i = nl + 1;
     } else if (s.startsWith("/*", i)) {
-      const end = s.indexOf("*/", i + 2);
+      const end = blockCommentEnd(s, i);
       if (end === -1) return false;
-      i = end + 2;
+      i = end;
     } else {
       return false;
     }
@@ -157,9 +174,9 @@ function stripTrailingSemicolons(sql: string): string {
         if (nl === -1) break;
         i = nl;
       } else if (out.startsWith("/*", i)) {
-        const end = out.indexOf("*/", i + 2);
+        const end = blockCommentEnd(out, i);
         if (end === -1) break;
-        i = end + 1;
+        i = end - 1;
       } else if (ch === ";") {
         lastSemi = i;
       }
