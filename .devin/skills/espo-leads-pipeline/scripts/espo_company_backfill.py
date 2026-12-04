@@ -90,7 +90,7 @@ _PERSON_NAMES = {
     "mihal grameno",
     "rachel darden - lifestyle & health coach",
     "perfectaki able",
-    "krish & partners - digital transformation & " "productivity specialists uk-sl",
+    "krish & partners - digital transformation & productivity specialists uk-sl",
 }
 # names that are people, not companies — skip by heuristic below
 _OWNER_NAMES = {"themis baltzakis", "themistoklis baltzakis", "cloudless", "cloudless.gr"}
@@ -183,10 +183,7 @@ async def main() -> int:
         todo = list(names.values())
         if a.limit:
             todo = todo[: a.limit]
-        print(
-            f"{len(leads)} leads -> {len(names)} distinct company names"
-            f" ({len(todo)} to process)"
-        )
+        print(f"{len(leads)} leads -> {len(names)} distinct company names ({len(todo)} to process)")
 
         created = skipped = errors = 0
         for name in todo:

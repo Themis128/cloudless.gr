@@ -147,8 +147,8 @@ NOT lead accountNames. Accounts only materialize via `upsertCompany()`
 so a lead-heavy CRM shows "No companies yet" even with 500+ company-named
 leads. Verified 2026-12-04: 727 leads / 3 contacts / 0 accounts.
 
-`scripts/espo_company_backfill.py` fixes this: pages all leads, dedupes
-+ junk-filters `accountName` (placeholder/person/freelancer patterns),
+`scripts/espo_company_backfill.py` fixes this: pages all leads, dedupes +
+junk-filters `accountName` (placeholder/person/freelancer patterns),
 exact-name-checks `/Account`, creates only what's missing. Idempotent —
 re-runs create zero. Lives on host cron daily 09:20 (after the 08:50
 lifecycle sweep):
