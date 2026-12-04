@@ -126,13 +126,15 @@ function noiseOnlyTail(s: string): boolean {
 
 /** Strip trailing semicolons even when followed only by whitespace or
  * comments (`SELECT x; -- note` is invalid inside a subquery otherwise).
- * Semicolons inside string literals or comments are never touched — the
- * scan tracks `'` literals (`''` doubling escape) and both comment forms.
+ * Semicolons inside string literals, quoted identifiers, or comments are
+ * never touched — the scan tracks `'` literals and `"` identifiers (both
+ * with doubling escapes) plus both comment forms.
  * Linear scan — no regex, so no backtracking surface (js/redos). */
 function stripTrailingSemicolons(sql: string): string {
   let out = sql;
   for (;;) {
     let inString = false;
+    let inIdent = false;
     let lastSemi = -1;
     for (let i = 0; i < out.length; i++) {
       const ch = out[i];
@@ -141,8 +143,15 @@ function stripTrailingSemicolons(sql: string): string {
           if (out[i + 1] === "'") i++;
           else inString = false;
         }
+      } else if (inIdent) {
+        if (ch === '"') {
+          if (out[i + 1] === '"') i++;
+          else inIdent = false;
+        }
       } else if (ch === "'") {
         inString = true;
+      } else if (ch === '"') {
+        inIdent = true;
       } else if (out.startsWith("--", i)) {
         const nl = out.indexOf("\n", i + 2);
         if (nl === -1) break;

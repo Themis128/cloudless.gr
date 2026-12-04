@@ -199,6 +199,22 @@ describe("queryLakeParquet", () => {
       "SELECT /* inline */ 'it''s' AS x FROM lake;;;",
       "SELECT * FROM (SELECT /* inline */ 'it''s' AS x FROM lake\n) AS _lake_q LIMIT 500",
     ],
+    // apostrophe inside a double-quoted identifier must not enter string
+    // mode — the trailing semicolon is still stripped
+    [
+      'SELECT "it\'s" FROM lake;',
+      'SELECT * FROM (SELECT "it\'s" FROM lake\n) AS _lake_q LIMIT 500',
+    ],
+    // semicolon inside a double-quoted identifier is never touched
+    [
+      'SELECT "a;b" FROM lake;',
+      'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500',
+    ],
+    // doubled-quote escape inside an identifier, then trailing semis stripped
+    [
+      'SELECT "a""b" FROM lake;;',
+      'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500',
+    ],
   ])("wraps correctly: %s", async (input, expected) => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
