@@ -77,4 +77,79 @@ describe("proxy thin-shell noindex", () => {
     );
     expect(res?.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
   });
+
+  describe("with EDGE_PROXY_SECRET configured", () => {
+    const edgeHeaders = (auth?: string) => ({
+      "x-forwarded-for": "1.2.3.4",
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": "pi-origin.cloudless.gr",
+      "x-cloudless-edge-proxy": "pi-tunnel-proxy",
+      "x-cloudless-public-host": "cloudless.gr",
+      ...(auth ? { "x-cloudless-edge-auth": auth } : {}),
+    });
+
+    it("noindexes marker-spoofed direct hits missing the auth header", async () => {
+      vi.stubEnv("EDGE_PROXY_SECRET", "test-secret");
+      try {
+        mockGetToken.mockResolvedValue(null);
+        const res = await proxy(
+          new NextRequest("http://pi-origin.cloudless.gr/en/services", {
+            headers: edgeHeaders(),
+          })
+        );
+        expect(res?.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("noindexes marker-spoofed direct hits with a wrong auth header", async () => {
+      vi.stubEnv("EDGE_PROXY_SECRET", "test-secret");
+      try {
+        mockGetToken.mockResolvedValue(null);
+        const res = await proxy(
+          new NextRequest("http://pi-origin.cloudless.gr/en/services", {
+            headers: edgeHeaders("wrong-secret"),
+          })
+        );
+        expect(res?.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("noindexes spoofed x-forwarded-host without the auth header", async () => {
+      vi.stubEnv("EDGE_PROXY_SECRET", "test-secret");
+      try {
+        mockGetToken.mockResolvedValue(null);
+        const res = await proxy(
+          new NextRequest("http://pi-origin.cloudless.gr/en/services", {
+            headers: {
+              "x-forwarded-for": "1.2.3.4",
+              "x-forwarded-proto": "https",
+              "x-forwarded-host": "cloudless.gr",
+            },
+          })
+        );
+        expect(res?.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("leaves public traffic indexable with the correct auth header", async () => {
+      vi.stubEnv("EDGE_PROXY_SECRET", "test-secret");
+      try {
+        mockGetToken.mockResolvedValue(null);
+        const res = await proxy(
+          new NextRequest("http://pi-origin.cloudless.gr/en/services", {
+            headers: edgeHeaders("test-secret"),
+          })
+        );
+        expect(res?.headers.get("X-Robots-Tag")).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
 });

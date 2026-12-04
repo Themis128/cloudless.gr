@@ -133,6 +133,30 @@ describe("pi-origin-proxy: buildForwardHeaders", () => {
     expect(headers.get("X-Forwarded-For")).toBeNull();
     expect(headers.get("X-Real-IP")).toBeNull();
   });
+
+  it("sets X-Cloudless-Edge-Auth when edgeAuth is provided", () => {
+    const url = new URL("https://cloudless.gr/");
+    const req = makeRequest(url.toString());
+    const headers = buildForwardHeaders(req, url, ORIGIN_HOST, false, "s3cret");
+
+    expect(headers.get("X-Cloudless-Edge-Auth")).toBe("s3cret");
+  });
+
+  it("overwrites a client-supplied X-Cloudless-Edge-Auth", () => {
+    const url = new URL("https://cloudless.gr/");
+    const req = makeRequest(url.toString(), { "x-cloudless-edge-auth": "forged" });
+    const headers = buildForwardHeaders(req, url, ORIGIN_HOST, false, "real-secret");
+
+    expect(headers.get("X-Cloudless-Edge-Auth")).toBe("real-secret");
+  });
+
+  it("strips a client-supplied X-Cloudless-Edge-Auth when no secret is configured", () => {
+    const url = new URL("https://cloudless.gr/");
+    const req = makeRequest(url.toString(), { "x-cloudless-edge-auth": "forged" });
+    const headers = buildForwardHeaders(req, url, ORIGIN_HOST, false);
+
+    expect(headers.get("X-Cloudless-Edge-Auth")).toBeNull();
+  });
 });
 
 describe("pi-origin-proxy: buildResponseHeaders", () => {
