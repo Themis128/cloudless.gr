@@ -180,7 +180,7 @@ async function writeParquet(tmpPath, schema, rows, r2Key) {
 
 async function writeEmptyAndExit(reason) {
 	console.warn(`[gsc-to-r2] ${reason} — writing empty parquet(s) and exiting 0.`);
-	for (const [tmpPath, schema, , r2Key] of OUTPUTS) {
+	for (const [tmpPath, schema, r2Key] of OUTPUTS) {
 		const emptyPath = tmpPath.replace(/\.parquet$/, "-empty.parquet");
 		await writeParquet(emptyPath, schema, [], r2Key);
 	}
