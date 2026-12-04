@@ -19,7 +19,10 @@ const INDEXING_API = "https://indexing.googleapis.com/v3/urlNotifications:publis
 const URL_INSPECTION_API = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect";
 const TIMEOUT_MS = 15_000;
 
-const DEFAULT_SITE = process.env.GSC_SITE_URL ?? "https://cloudless.gr/";
+// Must match ssm-config.ts / gsc.ts — the domain property is the canonical
+// one; falling back to the URL-prefix property would silently read/write a
+// different GSC property (sitemaps are per-property).
+const DEFAULT_SITE = process.env.GSC_SITE_URL ?? "sc-domain:cloudless.gr";
 
 // webmasters scope covers sitemaps + URL inspection; indexing scope is separate
 const getWebmastersToken = createGoogleAuth("https://www.googleapis.com/auth/webmasters");

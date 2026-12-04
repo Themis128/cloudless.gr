@@ -17,7 +17,7 @@ const GSC_API = "https://searchconsole.googleapis.com/webmasters/v3/sites";
 const SORT_DESCENDING = "DESCENDING";
 
 /** Default GSC property — domain property covers all subdomains & protocols. */
-const DEFAULT_SITE = process.env.GSC_SITE_URL ?? "https://cloudless.gr/";
+const DEFAULT_SITE = process.env.GSC_SITE_URL ?? "sc-domain:cloudless.gr";
 
 /**
  * Rolling window ending today. `days` defaults to 28 (GSC's standard

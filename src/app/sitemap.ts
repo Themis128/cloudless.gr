@@ -158,7 +158,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         .filter((d) => d.published)
         .map((d) => ({
           url: localeUrl(`/docs/${d.slug}`),
-          lastModified: new Date(d.lastModified ?? Date.now()),
+          // Omit lastmod when AppFlowy doesn't provide one — a build-time
+          // Date.now() would emit a fresh timestamp on every ISR regen and
+          // train Google to ignore lastmod signals (same reason LAST_MODIFIED
+          // above is hand-maintained).
+          lastModified: d.lastModified ? new Date(d.lastModified) : undefined,
           changeFrequency: "weekly" as const,
           priority: 0.6,
           alternates: localeAlternates(`/docs/${d.slug}`),
