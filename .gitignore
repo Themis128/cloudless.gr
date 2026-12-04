@@ -294,3 +294,6 @@ mcp.json
 *.orig
 *.bak*
 .serena/
+
+# espo-leads-pipeline skill ETL scratch dir
+.devin/skills/espo-leads-pipeline/scripts/.etl-work/

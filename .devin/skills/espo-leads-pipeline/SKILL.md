@@ -48,6 +48,36 @@ List reads go through `readThrough` (`src/lib/espocrm-cache.ts`, D1
 1. use a distinct cache key (`espocrm:<fnName>`),
 2. be added to `invalidateEspoListCaches()` prefixes after writes.
 
+## Ops tools (`scripts/`)
+
+- **`espocrm-counts.sh [--api|--db]`** — entity counts. `--db` (default)
+  pipes SQL through `ssh omv → kubectl exec -i deploy/espocrm-mariadb`
+  (pod env already has `MARIADB_PASSWORD`; override host via `OMV_SSH`).
+  Reports live+deleted per entity, lead status/source breakdown, and the
+  `entity_email_address`+`email_address` join count (leads with email —
+  Lead has NO direct email column; the API's `emailAddress` field is a
+  resolved join). `--api` uses `?maxSize=1` totals (live rows only).
+- **`etl-local-run.mjs [--out DIR]`** — runs the REAL
+  `scripts/etl/espocrm-to-r2.mjs` against the live API with R2 writes
+  stubbed to local parquet files. Needs `ESPOCRM_BASE_URL` +
+  `ESPOCRM_API_KEY`. Output lands in `DIR/lake/espocrm-*/`.
+- **`funnel-check.mjs [--dir DIR] [--raw]`** — feeds local parquets through
+  the repo's actual `espocrmFunnel`/`espocrmEmail`/`isTestEspoContact` and
+  prints the gold JSON sections. Use after `etl-local-run` or after
+  downloading lake objects to verify what insights will see.
+
+Gotchas the tools encode:
+
+- **`__placeholder__` rows are written by the ETL itself** when an entity
+  returns 0 rows (keeps parquet schema valid) — NOT API sentinels. DB may
+  show 0 opportunities while the parquet has 1 placeholder row;
+  `espocrmFunnel`/`espocrmEmail` filter them. Don't "clean" them upstream.
+- Lead `emailAddress` via the REST API resolves the
+  `entity_email_address`/`email_address` join — only ~27 of 727 leads have
+  one; `email` is absent (not null) otherwise.
+- EspoCRM `select` takes comma-separated field names in ONE param
+  (`select=a,b,c`) — repeated params are not supported.
+
 ## Datalake path
 
 `scripts/etl/espocrm-to-r2.mjs` exports per-entity parquets:
