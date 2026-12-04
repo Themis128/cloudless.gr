@@ -24,6 +24,12 @@ function isTrackEventType(value: unknown): value is TrackEventType {
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request);
 
+  // Anti-abuse: charge one token per REQUEST before parsing, so floods of
+  // malformed JSON can't bypass the limiter. This token covers the first
+  // event; batch remainder is charged atomically below.
+  const base = rateLimit(`track:${ip}`, 30, 60_000);
+  if (!base.ok) return base.response;
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();
@@ -41,12 +47,13 @@ export async function POST(request: NextRequest) {
     typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
   const referer = request.headers.get("referer") ?? undefined;
 
-  // Rate limit: 30 events per IP per minute — charged per EVENT, not per
-  // request, so a 20-event batch consumes 20 tokens (batching must not
-  // bypass the intended throughput cap). Atomic: a batch that exceeds
-  // remaining capacity is rejected without consuming any tokens.
-  const rl = rateLimit(`track:${ip}`, 30, 60_000, rawEvents.length);
-  if (!rl.ok) return rl.response;
+  // Charge the batch remainder (events beyond the first, already covered
+  // by the per-request token above). Atomic: insufficient capacity rejects
+  // without consuming — the caller only ever loses the 1 request token.
+  if (rawEvents.length > 1) {
+    const rl = rateLimit(`track:${ip}`, 30, 60_000, rawEvents.length - 1);
+    if (!rl.ok) return rl.response;
+  }
 
   let accepted = 0;
   for (const raw of rawEvents) {
