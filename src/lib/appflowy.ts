@@ -455,16 +455,19 @@ function extractStringsFromCollab(encoded: unknown): string {
       // (the field's own delimiter) — a rejected long value falls through
       // to the quoted pattern instead of skipping to an internal or
       // next-field colon.
+      // The field's own `:` delimiter sits within a few CRDT framing bytes
+      // of the key — the scalar path already assumes ≤40. A distant or
+      // absent first colon means this occurrence is prose (e.g. the word
+      // "Title" in a sentence), not a `**Key**: value` field; skip it
+      // instead of capturing whatever `:'` pair happens to follow.
+      const colonIdx = window.indexOf(":");
+      if (colonIdx < 0 || colonIdx > 40) continue;
+      const fieldWindow = window.slice(colonIdx);
       let valueMatch: RegExpExecArray | null = null;
       if (SCALAR_CMS_KEYS.has(key)) {
-        const colon = window.indexOf(":");
-        if (colon >= 0 && colon <= 40) {
-          valueMatch = /^:\s*([^\x00-\x1f\x7f']{1,59})(?![^\x00-\x1f\x7f'])/.exec(
-            window.slice(colon)
-          );
-        }
+        valueMatch = /^:\s*([^\x00-\x1f\x7f']{1,59})(?![^\x00-\x1f\x7f'])/.exec(fieldWindow);
       }
-      valueMatch ??= /:\s*([^']{1,800})'/.exec(window);
+      valueMatch ??= /:\s*([^']{1,800})'/.exec(fieldWindow);
       if (valueMatch?.[1]) {
         const value = Buffer.from(valueMatch[1], "latin1")
           .toString("utf8")

@@ -584,6 +584,21 @@ describe("documents + collab extraction", () => {
     expect(doc.text).toContain("**Summary**: A short sum");
   });
 
+  it("getDocument does not fabricate CMS fields from prose keys with distant colons", async () => {
+    const m = await load(USER_CFG);
+    // "Title" appears in prose and the next ':' sits ~60 bytes away — too
+    // far to be a `**Key**: value` delimiter, so no field may be emitted.
+    const collab = Buffer.from(`xx Title ${"a".repeat(60)}: not a field'yy`, "latin1");
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
+      jsonRes({
+        data: { view: { view_id: "v", name: "V" }, data: { encoded_collab: Array.from(collab) } },
+      })
+    );
+    const doc = (await m.getDocument("w", "v")) as { text: string };
+    expect(doc.text).not.toContain("**Title**");
+    expect(doc.text).toContain("Title");
+  });
+
   it("getDocument falls back to printable-string extraction and the admin endpoint", async () => {
     const m = await load(USER_CFG);
     mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
