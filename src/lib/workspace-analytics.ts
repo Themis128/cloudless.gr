@@ -187,13 +187,14 @@ export async function aggregateWorkspaceAnalytics(
 
 /** Aggregate analytics for ALL workspaces in one pass + an "orgWide" bucket
  *  for portals/calendar rows that don't carry a workspaceId. */
-/** E2E/Playwright suites provision throwaway workspaces with `e2e-<name>-<ts>`
- *  slugs (13-digit epoch-ms suffix). They are junk data in the workspace
- *  config store — hide them from admin analytics rather than letting them
- *  drown real tenants. The digit-suffix requirement avoids hiding a legit
- *  workspace whose name happens to start with "E2E" (e.g. slug `e2e-consulting`). */
+/** E2E/Playwright suites provision throwaway workspaces named `e2e-<name>-<ts>`
+ *  (slugified, truncated at 40 chars, epoch-ms suffix). They are junk data in
+ *  the workspace config store — hide them from admin analytics rather than
+ *  letting them drown real tenants. Requiring a trailing digit run avoids
+ *  hiding a legit workspace whose name merely starts with "E2E"
+ *  (e.g. slug `e2e-consulting`). */
 export function isTestWorkspaceSlug(slug: string | null | undefined): boolean {
-  return typeof slug === "string" && /^e2e-[a-z0-9-]*\d{10,}$/.test(slug);
+  return typeof slug === "string" && /^e2e-[a-z0-9-]*\d{6,}$/.test(slug);
 }
 
 export async function aggregateAllWorkspaceAnalytics(): Promise<{
