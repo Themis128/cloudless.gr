@@ -63,7 +63,7 @@ const DOMAIN_HINTS = {
 // Paid-ad terminology that must never leak into organic-domain advice.
 // Prompt hints are soft; this is the hard filter.
 const PAID_AD_ADVICE_RE =
-	/\b(ad[ -]?sets?|ad[ -]?creative|ad[ -]?spend|paid[ -]?(ads?|search|campaigns?)|cost per click|cpc|roas|bids?|bidding|campaign budgets?|budgets?|google ads|meta ads|linkedin ads)\b/i;
+	/\b(ad[ -]?sets?|ad[ -]?creative|ad[ -]?spend|paid[ -]?(ads?|search|campaigns?)|cost per click|cpc|roas|bids?|bidding|(ad|campaign)[ -]?budgets?|google ads|meta ads|linkedin ads)\b/i;
 
 /**
  * Deterministic post-generation guard for organic domains: drop bullets that

@@ -204,6 +204,12 @@ describe("sanitizeInsightForDomain", () => {
     expect(out.bullets).toEqual(["Optimize titles/meta for high-impression queries."]);
   });
 
+  it("keeps legit organic phrases like 'crawl budget'", () => {
+    const bullets = ["Improve internal linking so the crawl budget reaches deep pages."];
+    const out = sanitizeInsightForDomain("seo", "Summary.", bullets);
+    expect(out.bullets).toEqual(bullets);
+  });
+
   it("leaves other domains untouched", () => {
     const bullets = ["Raise the ad set budget on winners."];
     const out = sanitizeInsightForDomain("ads", "Paid spend summary.", bullets);
