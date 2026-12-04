@@ -104,9 +104,15 @@ function normalizeMetadataKey(key: string): string {
 }
 
 function metadataKeyFromLine(line: string): string | null {
-  const match = /^(?:\*\*)?([A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(line.trim());
-  if (!match?.[1]) return null;
-  const key = normalizeMetadataKey(match[1]);
+  // Manual parse instead of a regex — a `Key:` pattern with optional **
+  // wrappers and bounded charset is ambiguous enough for Sonar's
+  // backtracking analysis, and every caller only needs the normalized key.
+  const trimmed = line.trim();
+  const colon = trimmed.indexOf(":");
+  if (colon <= 0) return null;
+  const keyPart = trimmed.slice(0, colon).replace(/^\*\*/, "").replace(/\*\*$/, "").trim();
+  if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyPart)) return null;
+  const key = normalizeMetadataKey(keyPart);
   return BLOG_METADATA_KEYS.has(key) ? key : null;
 }
 
@@ -134,8 +140,9 @@ function parseMarkdownFields(markdown: string | null | undefined): Record<string
   for (const line of lines.slice(0, cmsBodyStart(lines))) {
     const key = metadataKeyFromLine(line);
     if (!key) continue;
-    const match = /^(?:\*\*)?(?:[A-Za-z][A-Za-z0-9 ]{0,60})(?:\*\*)?:\s*(.*)$/.exec(line.trim());
-    const value = (match?.[1] ?? "").trim();
+    // metadataKeyFromLine guarantees a `Key:` prefix — value is everything
+    // after the first colon (keys never contain one).
+    const value = line.slice(line.indexOf(":") + 1).trim();
     if (!(key in fields) || value) fields[key] = value;
   }
   return fields;
@@ -179,19 +186,35 @@ function stripCmsMetadata(markdown: string | null | undefined): string {
   return lines.slice(cmsBodyStart(lines)).join("\n").trim();
 }
 
+function collapseWhitespace(text: string): string {
+  // Char-loop instead of /\s+/ — a quantified whitespace class trips Sonar's
+  // super-linear-backtracking analysis on global replaces.
+  let out = "";
+  let pendingSpace = false;
+  for (const ch of text) {
+    if (/\s/.test(ch)) {
+      pendingSpace = out.length > 0;
+      continue;
+    }
+    if (pendingSpace) out += " ";
+    pendingSpace = false;
+    out += ch;
+  }
+  return out.trim();
+}
+
 function plainTextFromMarkdown(markdown: string): string {
-  return markdown
+  const stripped = markdown
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^>\s?/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*\d+\.\s+/gm, "")
-    .replace(/[*_`~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/^#{1,6}[ \t]+/gm, "")
+    .replace(/^>[ \t]?/gm, "")
+    .replace(/^[ \t]*[-*+][ \t]+/gm, "")
+    .replace(/^[ \t]*\d+\.[ \t]+/gm, "")
+    .replace(/[*_`~]+/g, "");
+  return collapseWhitespace(stripped);
 }
 
 function deriveExcerpt(contentMarkdown: string, maxLength = 180): string {
@@ -319,7 +342,7 @@ export async function getPosts(): Promise<AppFlowyPost[]> {
  * in blog-source, which must let transient failures propagate so nothing
  * degraded is written to the Data Cache.
  */
-export async function getPostsOrThrow(): Promise<AppFlowyPost[]> {
+export function getPostsOrThrow(): Promise<AppFlowyPost[]> {
   return getPostsCached();
 }
 

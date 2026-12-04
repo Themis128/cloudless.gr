@@ -545,6 +545,14 @@ function childIds(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
+function insertToText(insert: unknown): string {
+  if (insert == null) return "";
+  // `insert` is usually a string but can nest delta shapes — recurse so an
+  // object never stringifies to "[object Object]".
+  if (typeof insert === "object") return textMapValueToPlainText(insert);
+  return String(insert);
+}
+
 function textMapValueToPlainText(value: unknown): string {
   if (typeof value === "string") {
     // Some collab builds serialize deltas as JSON strings — parse those so
@@ -564,14 +572,14 @@ function textMapValueToPlainText(value: unknown): string {
       .map((part) => {
         if (typeof part === "string") return part;
         if (part && typeof part === "object" && "insert" in part) {
-          return String((part as { insert: unknown }).insert ?? "");
+          return insertToText((part as { insert: unknown }).insert);
         }
         return "";
       })
       .join("");
   }
   if (value && typeof value === "object") {
-    if ("insert" in value) return String((value as { insert: unknown }).insert ?? "");
+    if ("insert" in value) return insertToText((value as { insert: unknown }).insert);
     if ("delta" in value) return textMapValueToPlainText((value as { delta: unknown }).delta);
   }
   return "";
@@ -593,10 +601,13 @@ function parseBlockData(data: unknown): Record<string, unknown> {
 }
 
 function withCmsFieldBold(line: string): string {
-  const match = /^([A-Za-z][A-Za-z0-9 ]{0,60}):\s*(.*)$/.exec(line);
-  const key = match?.[1]?.trim();
-  if (!key || !CMS_FIELD_KEY_SET.has(key)) return line;
-  return `**${key}**: ${match?.[2] ?? ""}`.trimEnd();
+  // Manual `Key: value` split — the bounded-charset regex form trips Sonar's
+  // super-linear-backtracking analysis; keys never contain a colon.
+  const colon = line.indexOf(":");
+  if (colon <= 0) return line;
+  const key = line.slice(0, colon).trim();
+  if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(key) || !CMS_FIELD_KEY_SET.has(key)) return line;
+  return `**${key}**: ${line.slice(colon + 1).trim()}`.trimEnd();
 }
 
 function formatCollabBlockLine(
