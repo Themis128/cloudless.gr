@@ -170,8 +170,15 @@ describe("test-workspace filtering", () => {
       { id: "ws-real", name: "Acme", slug: "acme" },
       { id: "ws-junk", name: "E2E", slug: "e2e-spec-1785972750939" },
     ]);
+    mockReadPortals.mockResolvedValue([
+      portal({ workspaceId: "ws-real" }),
+      portal({ workspaceId: "ws-junk" }),
+      portal({ workspaceId: undefined }),
+    ]);
     const out = await aggregateAllWorkspaceAnalytics();
     expect(out.workspaces.map((w) => w.workspaceId)).toEqual(["ws-real"]);
+    // Rows bound to the filtered e2e workspace drop; untagged stays orgWide.
+    expect(out.orgWide.portals.total).toBe(1);
   });
 
   it("keeps non-e2e slugs and treats null slugs as real", async () => {

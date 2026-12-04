@@ -204,6 +204,9 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
     getCalendarItems(),
   ]);
   const workspaces = workspacesAll.filter((ws) => !isTestWorkspaceSlug(ws.slug));
+  const filteredOutIds = new Set(
+    workspacesAll.filter((ws) => isTestWorkspaceSlug(ws.slug)).map((ws) => ws.id)
+  );
   const byId = new Map<string, WorkspaceAnalytics>();
   for (const ws of workspaces) {
     const a = emptyAnalytics(ws.id);
@@ -220,11 +223,11 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = portalsByWs.get(p.workspaceId) ?? [];
       list.push(p);
       portalsByWs.set(p.workspaceId, list);
-    } else if (!p.workspaceId) {
+    } else if (!p.workspaceId || !filteredOutIds.has(p.workspaceId)) {
       portalsOrgWide.push(p);
     }
-    // Rows bound to filtered-out (test) or stale workspaces are dropped —
-    // they are not org-wide data.
+    // Rows bound to filtered-out test workspaces are dropped — they are
+    // not org-wide data. Untagged + unknown-workspace rows stay orgWide.
   }
   // Partition calendar.
   const calendarByWs = new Map<string, CalendarItem[]>();
@@ -234,10 +237,11 @@ export async function aggregateAllWorkspaceAnalytics(): Promise<{
       const list = calendarByWs.get(c.workspaceId) ?? [];
       list.push(c);
       calendarByWs.set(c.workspaceId, list);
-    } else if (!c.workspaceId) {
+    } else if (!c.workspaceId || !filteredOutIds.has(c.workspaceId)) {
       calendarOrgWide.push(c);
     }
-    // Same rule: filtered-out/stale-workspace items are dropped, not org-wide.
+    // Same rule: filtered-out test-workspace items are dropped; untagged
+    // and unknown-workspace items stay orgWide.
   }
 
   for (const ws of workspaces) {
