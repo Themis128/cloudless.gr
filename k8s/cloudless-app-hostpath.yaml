@@ -27,8 +27,10 @@ data:
   # cloudless-secrets may also set NTFY_BASE_URL (secretRef wins over this ConfigMap).
   NTFY_BASE_URL: http://ntfy.ntfy.svc.cluster.local
   # Stay on Workers Free forever — do NOT upgrade to Paid for D1.
-  # Kill switch / tight caps for discretionary D1 rows_written (auth stays open).
-  D1_DISCRETIONARY_WRITES: "0"
+  # Discretionary writes ON, held by tight caps: 5% sampling + 10k rows/day
+  # soft budget (auth writes are never gated). Set to "0" as emergency kill
+  # switch if rows_written ever approaches the 100k/day free-tier limit.
+  D1_DISCRETIONARY_WRITES: "1"
   D1_DISCRETIONARY_DAILY_BUDGET: "10000"
   D1_FUNNEL_SAMPLE: "0.05"
   D1_ANALYTICS_SAMPLE: "0.05"
