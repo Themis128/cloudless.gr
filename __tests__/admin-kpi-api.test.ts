@@ -263,6 +263,22 @@ describe("GET /api/admin/kpi", () => {
     expect(data.analytics.byType).toBeUndefined();
   });
 
+  it("surfaces a D1 query failure instead of silent zeros", async () => {
+    mockGetSiteEventsRollup.mockResolvedValue({
+      bound: true,
+      eventCount: 0,
+      byType: {},
+      topPages: [],
+      error: "D1 down",
+    });
+    const { GET } = await import("@/app/api/admin/kpi/route");
+    const res = await GET(adminReq(BASE));
+    const data = await res.json();
+
+    expect(data.analytics.error).toBe("D1 down");
+    expect(data.errors).toContain("analytics_events query failed: D1 down");
+  });
+
   it("maps live AppFlowy projects into status counts", async () => {
     const { GET } = await import("@/app/api/admin/kpi/route");
     const res = await GET(adminReq(BASE));

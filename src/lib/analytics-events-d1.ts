@@ -47,6 +47,8 @@ export interface SiteEventsRollup {
   eventCount: number;
   byType: Record<string, number>;
   topPages: { page: string; count: number }[];
+  /** Set when the D1 query failed — aggregates are zeroed, not real zeros. */
+  error?: string;
 }
 
 /** 7-day site-event rollup for the admin KPI dashboard — D1 analytics_events. */
@@ -95,6 +97,6 @@ export async function getSiteEventsRollup(days = 7): Promise<SiteEventsRollup> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn("[analytics-events-d1] site events rollup failed:", msg);
-    return { bound: true, eventCount: 0, byType: {}, topPages: [] };
+    return { bound: true, eventCount: 0, byType: {}, topPages: [], error: msg };
   }
 }

@@ -192,7 +192,13 @@ describe("getSiteEventsRollup", () => {
     };
     mockGetDb.mockReturnValue(db);
     const result = await getSiteEventsRollup();
-    expect(result).toEqual({ bound: true, eventCount: 0, byType: {}, topPages: [] });
+    expect(result).toEqual({
+      bound: true,
+      eventCount: 0,
+      byType: {},
+      topPages: [],
+      error: "D1 down",
+    });
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("site events rollup failed"),
       "D1 down"

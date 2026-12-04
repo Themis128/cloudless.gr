@@ -66,6 +66,7 @@ export async function GET(request: NextRequest) {
           byType: siteEvents.byType,
           topPages: siteEvents.topPages,
           windowDays: 7,
+          ...(siteEvents.error ? { error: siteEvents.error } : {}),
         }
       : {
           note: "D1 analytics_events unavailable — AUTH_DB not bound on this runtime.",
@@ -108,7 +109,11 @@ export async function GET(request: NextRequest) {
       : null,
     errors: [
       ...(kpi.errors as string[]),
-      ...(!siteEvents.bound ? ["analytics_events: AUTH_DB unbound"] : []),
+      ...(!siteEvents.bound
+        ? ["analytics_events: AUTH_DB unbound"]
+        : siteEvents.error
+          ? [`analytics_events query failed: ${siteEvents.error.slice(0, 120)}`]
+          : []),
       ...(!appflowyReady ? ["appflowy: not configured"] : []),
       ...(appflowyDown ? ["appflowy: unreachable"] : []),
     ],
