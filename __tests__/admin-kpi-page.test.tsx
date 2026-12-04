@@ -123,6 +123,40 @@ describe("KpiDashboard", () => {
     expect(container.textContent).not.toContain("Total Events");
   });
 
+  it("renders data warnings and per-section errors", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({
+        ...FULL,
+        errors: ["appflowy: unreachable", "analytics_events: AUTH_DB unbound"],
+        projects: { ...FULL.projects, error: "appflowy unreachable" },
+        tasks: { ...FULL.tasks, error: "appflowy unreachable" },
+      })
+    );
+    const { container } = render(<KpiDashboard />);
+
+    await waitFor(() => expect(container.textContent).toContain("Data warnings"));
+    expect(container.textContent).toContain("appflowy: unreachable");
+    expect(container.textContent).toContain("analytics_events: AUTH_DB unbound");
+    // Section error replaces the KPI cards for that section.
+    expect(container.textContent).not.toContain("Total Projects");
+    expect(container.textContent).not.toContain("In Progress");
+  });
+
+  it("shows the empty state when the D1 rollup has zero events", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({
+        ...FULL,
+        analytics: { totalEvents: 0, byType: {}, topPages: [], windowDays: 7 },
+      })
+    );
+    const { container } = render(<KpiDashboard />);
+
+    await waitFor(() =>
+      expect(container.textContent).toContain("No site events recorded in the last 7 days")
+    );
+    expect(container.textContent).not.toContain("Total Events");
+  });
+
   it("shows the fetch error banner on non-OK responses", async () => {
     fetchMock.mockResolvedValue(new Response("nope", { status: 500 }));
     const { container } = render(<KpiDashboard />);
