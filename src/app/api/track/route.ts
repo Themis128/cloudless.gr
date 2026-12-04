@@ -22,10 +22,13 @@ function isTrackEventType(value: unknown): value is TrackEventType {
  * Responds 202 so callers can fire-and-forget without waiting on D1.
  */
 export async function POST(request: NextRequest) {
-  // Rate limit: 30 events per IP per minute
   const ip = getClientIp(request);
-  const rl = rateLimit(`track:${ip}`, 30, 60_000);
-  if (!rl.ok) return rl.response;
+
+  // Anti-abuse: charge one token per REQUEST before parsing, so floods of
+  // malformed JSON can't bypass the limiter. This token covers the first
+  // event; batch remainder is charged atomically below.
+  const base = rateLimit(`track:${ip}`, 30, 60_000);
+  if (!base.ok) return base.response;
 
   let body: Record<string, unknown>;
   try {
@@ -43,6 +46,14 @@ export async function POST(request: NextRequest) {
   const str = (v: unknown, max: number) =>
     typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
   const referer = request.headers.get("referer") ?? undefined;
+
+  // Charge the batch remainder (events beyond the first, already covered
+  // by the per-request token above). Atomic: insufficient capacity rejects
+  // without consuming — the caller only ever loses the 1 request token.
+  if (rawEvents.length > 1) {
+    const rl = rateLimit(`track:${ip}`, 30, 60_000, rawEvents.length - 1);
+    if (!rl.ok) return rl.response;
+  }
 
   let accepted = 0;
   for (const raw of rawEvents) {

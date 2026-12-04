@@ -56,6 +56,39 @@ describe("rateLimit", () => {
   });
 });
 
+describe("rateLimit — cost parameter", () => {
+  beforeEach(() => {
+    resetRateLimitStore();
+  });
+
+  it("charges multiple tokens atomically", () => {
+    const result = rateLimit("cost-key", 5, 60_000, 3);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.remaining).toBe(2);
+  });
+
+  it("rejects when cost exceeds remaining capacity WITHOUT consuming tokens", () => {
+    rateLimit("cost-cap", 5, 60_000, 4); // 1 remaining
+    const rejected = rateLimit("cost-cap", 5, 60_000, 2);
+    expect(rejected.ok).toBe(false);
+    // The rejected batch must not have consumed the last token —
+    // a cost-1 request still fits.
+    const single = rateLimit("cost-cap", 5, 60_000, 1);
+    expect(single.ok).toBe(true);
+  });
+
+  it("rejects cost larger than the limit outright", () => {
+    const result = rateLimit("cost-big", 3, 60_000, 10);
+    expect(result.ok).toBe(false);
+  });
+
+  it("treats cost < 1 as 1", () => {
+    const result = rateLimit("cost-zero", 3, 60_000, 0);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.remaining).toBe(2);
+  });
+});
+
 describe("getClientIp", () => {
   it("extracts first IP from X-Forwarded-For", () => {
     const req = new Request("http://localhost/", {
