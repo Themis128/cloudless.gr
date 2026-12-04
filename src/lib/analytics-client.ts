@@ -80,11 +80,25 @@ function capQueryRows(sql: string): string {
   // (from-first `FROM t`, `TABLE t`, `VALUES …`, `PIVOT …`) and parenthesized
   // queries — anything else passes through uncapped (SHOW/DESCRIBE/EXPLAIN
   // are not valid subqueries and their output is inherently small).
-  if (!/^(select|with|from|table|values|pivot)\b/i.test(uncommented) && !uncommented.startsWith("("))
+  if (
+    !/^(select|with|from|table|values|pivot)\b/i.test(uncommented) &&
+    !uncommented.startsWith("(")
+  )
     return trimmed;
   // Newline before the close paren: a trailing `--` line comment in the
   // user's SQL would otherwise comment out `) AS _lake_q LIMIT …`.
   return `SELECT * FROM (${trimmed}\n) AS _lake_q LIMIT ${MAX_RESULT_ROWS}`;
+}
+
+/** Index of the first `\r` or `\n` at/after `from`, -1 when neither exists.
+ * Isolated `\r` line endings must terminate `--` comments too — otherwise
+ * tail noise after them is misparsed (fail-closed, but confusing errors). */
+function lineBreakIndex(s: string, from: number): number {
+  const r = s.indexOf("\r", from);
+  const n = s.indexOf("\n", from);
+  if (r === -1) return n;
+  if (n === -1) return r;
+  return Math.min(r, n);
 }
 
 /** Index just past the close of the block comment starting at `i` — depth-aware because
@@ -115,7 +129,7 @@ function trimLeadingComments(sql: string): string {
   for (;;) {
     while (i < sql.length && /\s/.test(sql[i])) i++;
     if (sql.startsWith("--", i)) {
-      const nl = sql.indexOf("\n", i + 2);
+      const nl = lineBreakIndex(sql, i + 2);
       if (nl === -1) return "";
       i = nl + 1;
     } else if (sql.startsWith("/*", i)) {
@@ -135,7 +149,7 @@ function noiseOnlyTail(s: string): boolean {
     if (/\s/.test(s[i])) {
       i++;
     } else if (s.startsWith("--", i)) {
-      const nl = s.indexOf("\n", i + 2);
+      const nl = lineBreakIndex(s, i + 2);
       if (nl === -1) return true;
       i = nl + 1;
     } else if (s.startsWith("/*", i)) {
@@ -167,7 +181,7 @@ function skippableEnd(s: string, i: number): number {
   const ch = s[i];
   if (ch === "'" || ch === '"') return quotedEnd(s, i, ch);
   if (s.startsWith("--", i)) {
-    const nl = s.indexOf("\n", i + 2);
+    const nl = lineBreakIndex(s, i + 2);
     return nl === -1 ? s.length : nl + 1;
   }
   if (s.startsWith("/*", i)) {

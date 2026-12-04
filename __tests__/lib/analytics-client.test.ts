@@ -225,6 +225,12 @@ describe("queryLakeParquet", () => {
     ['SELECT "a;b" FROM lake;', 'SELECT * FROM (SELECT "a;b" FROM lake\n) AS _lake_q LIMIT 500'],
     // doubled-quote escape inside an identifier, then trailing semis stripped
     ['SELECT "a""b" FROM lake;;', 'SELECT * FROM (SELECT "a""b" FROM lake\n) AS _lake_q LIMIT 500'],
+    // isolated \r line ending terminates a -- comment (classic-Mac style)
+    ["SELECT 1; -- note\rstuff", "SELECT * FROM (SELECT 1\n) AS _lake_q LIMIT 500"],
+    // \r after leading comment does not hide the SELECT from the cap
+    ["-- head\rSELECT x FROM lake", "SELECT * FROM (SELECT x FROM lake\n) AS _lake_q LIMIT 500"],
+    // CRLF still behaves exactly as before
+    ["-- head\r\nSELECT x FROM lake;", "SELECT * FROM (SELECT x FROM lake\n) AS _lake_q LIMIT 500"],
   ])("wraps correctly: %s", async (input, expected) => {
     vi.stubGlobal("Worker", FakeWorker);
     vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:fake") });
