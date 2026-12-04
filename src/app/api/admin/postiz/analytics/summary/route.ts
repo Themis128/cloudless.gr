@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import {
-  getIntegrationAnalytics,
-  listPostizIntegrations,
-  listPosts,
-  getPostStats,
-  PostizNotConfiguredError,
-} from "@/lib/postiz";
+  getChannelAnalytics,
+  getPostMetrics,
+  getTopPosts,
+  isSocialAutoConfigured,
+  listAccounts,
+  saErrorToResponse,
+} from "@/lib/socialauto";
 
 export const dynamic = "force-dynamic";
 
@@ -27,93 +28,92 @@ interface PostPerformance {
   comments: number;
   impressions: number;
   engagement: number;
+  /** Present only when per-post target metrics resolved — nulls render as "—". */
+  engagementRate?: number | null;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
   const url = new URL(req.url);
-  const lookback = Math.min(Number(url.searchParams.get("days") || "30"), 90) as
-    7 | 14 | 30 | 60 | 90;
+  const lookback = Math.min(Math.max(Number(url.searchParams.get("days") || "30") || 30, 1), 90);
 
   try {
-    const integrations = await listPostizIntegrations();
-    if (!integrations.length) {
-      return NextResponse.json({ channels: [], topPosts: [], totals: {} });
+    if (!(await isSocialAutoConfigured())) {
+      return NextResponse.json({ error: "socialauto_not_configured" }, { status: 503 });
     }
+
+    const accounts = await listAccounts();
+    const active = accounts.filter((a) => a.status === "active");
 
     const channels: ChannelSummary[] = [];
     const totals: Record<string, number> = {};
 
-    for (const integ of integrations) {
-      if (integ.disabled) continue;
-      try {
-        const metrics = await getIntegrationAnalytics(integ.id, lookback);
-        const channelMetrics: Record<string, number> = {};
-        const channelChanges: Record<string, number> = {};
-        for (const m of metrics) {
-          const latest = m.data.at(-1);
-          const val = Number(latest?.total ?? 0);
-          channelMetrics[m.label] = val;
-          channelChanges[m.label] = m.percentageChange;
-          totals[m.label] = (totals[m.label] ?? 0) + val;
-        }
-        channels.push({
-          id: integ.id,
-          name: integ.name ?? "",
-          platform: integ.identifier ?? "",
-          metrics: channelMetrics,
-          percentageChanges: channelChanges,
-        });
-      } catch {
-        // skip channels that don't expose analytics
-      }
-    }
-
-    const since = new Date(Date.now() - lookback * 86400_000).toISOString();
-    const until = new Date(Date.now() + 86400_000).toISOString();
-    let topPosts: PostPerformance[] = [];
-
-    try {
-      const posts = await listPosts(since, until);
-      const published = posts.filter((p) => p.state === "PUBLISHED" || p.releaseId);
-      const withStats: PostPerformance[] = [];
-
-      for (const post of published.slice(0, 20)) {
+    await Promise.all(
+      active.map(async (acct) => {
         try {
-          const stats = await getPostStats(post.id, lookback <= 14 ? 14 : 30);
-          const metricMap: Record<string, number> = {};
-          for (const s of stats) {
-            const latest = s.data.at(-1);
-            metricMap[s.label.toLowerCase()] = Number(latest?.total ?? 0);
+          const metrics = await getChannelAnalytics(acct.id, lookback);
+          const channelMetrics: Record<string, number> = {};
+          const channelChanges: Record<string, number> = {};
+          for (const m of metrics) {
+            const latest = m.data.at(-1);
+            const val = Number(latest?.total ?? 0);
+            channelMetrics[m.label] = val;
+            channelChanges[m.label] = m.percentageChange;
+            totals[m.label] = (totals[m.label] ?? 0) + val;
           }
-          withStats.push({
-            id: post.id,
-            platform: post.integration?.providerIdentifier ?? post.integration?.identifier ?? "",
-            content: (post.content ?? "").slice(0, 120),
-            publishDate: post.publishDate ?? "",
-            likes: metricMap.likes ?? metricMap.reactions ?? 0,
-            comments: metricMap.comments ?? metricMap.replies ?? 0,
-            impressions: metricMap.impressions ?? metricMap.views ?? 0,
-            engagement:
-              (metricMap.likes ?? 0) + (metricMap.comments ?? 0) + (metricMap.shares ?? 0),
+          channels.push({
+            id: acct.id,
+            name: acct.display_name || acct.username || `${acct.platform} account`,
+            platform: acct.platform,
+            metrics: channelMetrics,
+            percentageChanges: channelChanges,
           });
         } catch {
-          // skip posts without analytics
+          // skip accounts that don't expose analytics
         }
-      }
+      })
+    );
+    channels.sort((a, b) => a.name.localeCompare(b.name));
 
-      topPosts = withStats.sort((a, b) => b.engagement - a.engagement).slice(0, 10);
+    let topPosts: PostPerformance[] = [];
+    try {
+      const posts = await getTopPosts(lookback, 10);
+      topPosts = await Promise.all(
+        posts.map(async (p) => {
+          // Per-target likes/comments only exist for real SocialAuto post rows;
+          // snapshot-only posts 404 and keep the aggregate engagement numbers.
+          const detail = UUID_RE.test(p.post_id)
+            ? await getPostMetrics(p.post_id).catch(() => [])
+            : [];
+          const likes = detail.reduce((n, m) => n + (m.likes ?? 0), 0);
+          const comments = detail.reduce((n, m) => n + (m.comments ?? 0), 0);
+          const impressions =
+            detail.length > 0
+              ? detail.reduce((n, m) => n + (m.impressions ?? 0), 0)
+              : (p.impressions ?? 0);
+          return {
+            id: p.post_id,
+            platform: p.platform,
+            content: (p.content_text ?? "").slice(0, 120),
+            publishDate: p.published_at ?? "",
+            likes,
+            comments,
+            impressions,
+            engagement: p.engagement ?? 0,
+            engagementRate: detail.length > 0 ? detail[0].engagement_rate : p.engagement_rate,
+          };
+        })
+      );
     } catch {
-      // posts listing failed
+      // top-posts listing failed — channels still render
     }
 
     return NextResponse.json({ channels, topPosts, totals, lookbackDays: lookback });
   } catch (err) {
-    if (err instanceof PostizNotConfiguredError) {
-      return NextResponse.json({ error: "postiz_not_configured" }, { status: 503 });
-    }
-    throw err;
+    return saErrorToResponse(err);
   }
 }
