@@ -136,6 +136,91 @@ describe("admin cost", () => {
     const { container } = render(<CostPage />);
     await waitFor(() => expect(container.textContent).toContain("No cost snapshot"));
   });
+
+  it("renders the live Cloudflare billing section when configured", async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      okJson({
+        total_30d: 0,
+        yesterday: 0,
+        topServices: [],
+        dailyTrend: [],
+        lastEtlAt: null,
+        cloudflare: {
+          configured: true,
+          error: null,
+          covered: true,
+          accountId: "acct1",
+          currentPeriod: {
+            start: "2026-11-15",
+            end: "2026-12-14",
+            total: 12.5,
+            currency: "USD",
+          },
+          total_30d: 9.75,
+          yesterday: 0.4,
+          topServices: [{ service: "Workers AI", total: 8 }],
+          dailyTrend: [{ cost_date: "2026-12-10", total: 0.4 }],
+          subscriptions: [
+            {
+              id: "sub1",
+              name: "Pro Plan",
+              ratePlan: "pro",
+              price: 20,
+              currency: "USD",
+              periodEnd: "2026-12-14T23:59:59Z",
+              frequency: "monthly",
+            },
+          ],
+          recentCharges: [
+            {
+              description: "December invoice",
+              amount: 25,
+              amountToPay: 0,
+              currency: "USD",
+              occurredAt: "2026-12-01T00:00:00Z",
+              status: "paid",
+            },
+          ],
+        },
+      })
+    );
+    const { container } = render(<CostPage />);
+    await waitFor(() => expect(container.textContent).toContain("CLOUDFLARE · LIVE BILLING"));
+    expect(container.textContent).toContain("Pro Plan");
+    expect(container.textContent).toContain("$20.00/mo");
+    expect(container.textContent).toContain("Workers AI");
+    expect(container.textContent).toContain("December invoice");
+    expect(container.textContent).toContain("2026-11-15 → 2026-12-14");
+  });
+
+  it("shows the billing-API error banner and not-configured fallback", async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      okJson({
+        total_30d: 0,
+        yesterday: 0,
+        topServices: [],
+        dailyTrend: [],
+        lastEtlAt: null,
+        cloudflare: {
+          configured: true,
+          error: "partial: billing/history failed",
+          covered: null,
+          accountId: "acct1",
+          currentPeriod: null,
+          total_30d: 0,
+          yesterday: 0,
+          topServices: [],
+          dailyTrend: [],
+          subscriptions: [],
+          recentCharges: [],
+        },
+      })
+    );
+    const { container } = render(<CostPage />);
+    await waitFor(() => expect(container.textContent).toContain("partial: billing/history failed"));
+    expect(container.textContent).toContain("Usage data unavailable");
+    expect(container.textContent).toContain("Billing history unavailable.");
+  });
 });
 
 // ── appflowy submissions ────────────────────────────────────────────────────
