@@ -11,8 +11,8 @@ const { mockGetIntegrations } = vi.hoisted(() => ({ mockGetIntegrations: vi.fn()
 vi.mock("@/lib/integrations", () => ({ getIntegrationsAsync: mockGetIntegrations }));
 vi.mock("@/lib/espocrm-cache", () => ({
   ESPO_CACHE_TTL: { list: 60, contact: 60, pipeline: 60 },
-  invalidateEspoContactCaches: vi.fn(),
-  invalidateEspoListCaches: vi.fn(),
+  invalidateEspoContactCaches: vi.fn(async () => {}),
+  invalidateEspoListCaches: vi.fn(async () => {}),
   readThrough: async (_k: string, _p: unknown, fn: () => Promise<unknown>) => ({
     value: await fn(),
   }),
@@ -50,28 +50,28 @@ beforeEach(() => {
 
 describe("espoFetch retries", () => {
   it("honours Retry-After on 429 then succeeds", async () => {
-    const { listContacts } = await lib();
+    const { listLeads } = await lib();
     mockFetch
       .mockResolvedValueOnce(json({}, 429, { "Retry-After": "1" }))
       .mockResolvedValueOnce(listResp([{ id: "c1" }]));
-    const out = await listContacts(5);
+    const out = await listLeads(5);
     expect(out).toEqual([{ id: "c1" }]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
   }, 15_000);
 
   it("skips the sleep for out-of-range Retry-After values", async () => {
-    const { listContacts } = await lib();
+    const { listLeads } = await lib();
     mockFetch
       .mockResolvedValueOnce(json({}, 429, { "Retry-After": "999" }))
       .mockResolvedValueOnce(listResp([{ id: "c1" }]));
-    expect(await listContacts(5)).toEqual([{ id: "c1" }]);
+    expect(await listLeads(5)).toEqual([{ id: "c1" }]);
   });
 
   it("throws the last error after MAX_RETRIES on persistent failures", async () => {
-    const { listContacts } = await lib();
+    const { listLeads } = await lib();
     mockFetch.mockRejectedValue(new Error("conn dead"));
     // 3 attempts → returns [] via caller's catch
-    expect(await listContacts(5)).toEqual([]);
+    expect(await listLeads(5)).toEqual([]);
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 });
@@ -294,5 +294,28 @@ describe("misc error branches", () => {
     expect(await createLead({ emailAddress: "l@x" })).toBeNull();
     expect(err).toHaveBeenCalledWith(expect.stringContaining("createLead failed"), 400);
     err.mockRestore();
+  });
+});
+
+describe("deleteContact", () => {
+  it("DELETEs the contact and returns true on success", async () => {
+    const { deleteContact } = await lib();
+    mockFetch.mockResolvedValueOnce(json({}, 200));
+    expect(await deleteContact("abc123def45678901")).toBe(true);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe("https://espo.example/api/v1/Contact/abc123def45678901");
+    expect(init.method).toBe("DELETE");
+  });
+
+  it("returns false on 404", async () => {
+    const { deleteContact } = await lib();
+    mockFetch.mockResolvedValueOnce(json({}, 404));
+    expect(await deleteContact("abc123def45678901")).toBe(false);
+  });
+
+  it("returns false when the request keeps failing", async () => {
+    const { deleteContact } = await lib();
+    mockFetch.mockRejectedValue(new Error("conn dead"));
+    expect(await deleteContact("abc123def45678901")).toBe(false);
   });
 });

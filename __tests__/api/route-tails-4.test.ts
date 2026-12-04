@@ -44,7 +44,6 @@ vi.mock("@/lib/api-auth", () => ({
 const espo = vi.hoisted(() => ({
   isEspoCRMConfigured: vi.fn(),
   searchContacts: vi.fn(),
-  listContacts: vi.fn(),
   listAllContacts: vi.fn(),
 }));
 vi.mock("@/lib/espocrm", () => espo);

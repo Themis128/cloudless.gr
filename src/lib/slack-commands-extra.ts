@@ -129,7 +129,7 @@ export async function buildLeadsBlocks(userId: string): Promise<unknown[]> {
       lastName?: string;
       createdAt?: string;
     }
-    // Full set (newest first) — listContacts caps at 100 unordered rows.
+    // Full set (newest first) — a single-page read caps at 100 unordered rows.
     const contacts = (await listAllContacts()).slice(0, 10) as EspoLeadRow[];
     const results = contacts.filter(
       (c) =>

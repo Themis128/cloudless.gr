@@ -637,9 +637,9 @@ export async function listAllLeads(): Promise<unknown[]> {
 }
 
 /**
- * Every Contact record, newest first. listContacts caps at MAX_LIMIT (100)
- * with no ordering — once the table outgrows that, callers silently see an
- * arbitrary subset. Admin surfaces and counts need the full set.
+ * Every Contact record, newest first — single-page callers silently lose
+ * rows once the table outgrows the maxSize cap. Admin surfaces and counts
+ * need the full set.
  */
 export async function listAllContacts(): Promise<unknown[]> {
   const { value } = await readThrough(
@@ -648,25 +648,6 @@ export async function listAllContacts(): Promise<unknown[]> {
     async () => {
       try {
         return await espoListAll("Contact", { orderBy: "createdAt", order: "desc" });
-      } catch {
-        return [];
-      }
-    },
-    { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
-  );
-  return value;
-}
-
-export async function listContacts(limit = 10): Promise<unknown[]> {
-  const clamped = clampLimit(limit, 10);
-  const { value } = await readThrough(
-    "espocrm:listContacts",
-    { limit: clamped },
-    async () => {
-      try {
-        const res = await espoFetch(`/Contact?maxSize=${clamped}`);
-        if (!res.ok) return [];
-        return (((await res.json()) as { list: unknown[] }).list ?? []) as unknown[];
       } catch {
         return [];
       }
@@ -695,6 +676,26 @@ export async function getContact(id: string): Promise<Record<string, unknown> | 
   return value;
 }
 
+/**
+ * Delete a Contact record (`DELETE /Contact/{id}` — EspoCRM returns `true`).
+ * Returns false for invalid ids, non-ok responses, or transport errors.
+ * Clears the contact + list caches so admin surfaces reflect the removal.
+ */
+export async function deleteContact(id: string): Promise<boolean> {
+  if (!isEspoRecordId(id)) return false;
+  try {
+    const res = await espoFetch(`/Contact/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) {
+      console.warn("[EspoCRM] deleteContact failed for", safeLog(id), res.status);
+      return false;
+    }
+    await invalidateEspoContactCaches(id).catch(() => {});
+    return true;
+  } catch (err) {
+    console.error("[EspoCRM] deleteContact error:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
 async function listContactLink(contactId: string, link: string): Promise<unknown[]> {
   if (!isEspoRecordId(contactId)) return [];
   const pk =

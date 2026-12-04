@@ -7,7 +7,6 @@ mockGetCfg.mockResolvedValue({ ESPOCRM_BASE_URL: "", ESPOCRM_API_KEY: "" });
 
 import {
   isEspoCRMConfigured,
-  listContacts,
   listLeads,
   listTickets,
   listDeals,
@@ -21,10 +20,6 @@ import {
 describe("espocrm (not configured)", () => {
   it("isEspoCRMConfigured returns false when URL and key are empty", async () => {
     expect(await isEspoCRMConfigured()).toBe(false);
-  });
-
-  it("listContacts returns [] when not configured", async () => {
-    expect(await listContacts()).toEqual([]);
   });
 
   it("listLeads returns [] when not configured", async () => {

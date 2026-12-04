@@ -28,7 +28,6 @@ vi.mock("@/lib/integrations", () => ({
   },
 }));
 vi.mock("@/lib/espocrm", () => ({
-  listContacts: mockListContacts,
   listAllContacts: mockListContacts,
   listAllLeads: mockListAllLeads,
   pingEspoCRM: mockPingEspoCRM,

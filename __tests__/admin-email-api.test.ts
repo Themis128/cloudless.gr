@@ -44,7 +44,6 @@ vi.mock("@/lib/espocrm", () => ({
   // listContacts (lib/espocrm) after the EspoCRM decom. Mock both so the
   // route's `try { … }` branch resolves instead of throwing → 500.
   searchContacts: mockSearchContacts,
-  listContacts: mockListContacts,
   listAllContacts: mockListContacts,
 }));
 
