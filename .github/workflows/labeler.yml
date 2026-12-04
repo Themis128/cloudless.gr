@@ -22,6 +22,9 @@ concurrency:
 jobs:
   label:
     name: Auto-label
+    # Fork PRs get a read-only GITHUB_TOKEN under pull_request — skip them
+    # instead of failing the job with a 403 on the label write.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
