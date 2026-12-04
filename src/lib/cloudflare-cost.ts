@@ -35,6 +35,8 @@ export interface CfSubscription {
   price: number | null;
   currency: string | null;
   periodEnd: string | null;
+  /** Billing frequency from the API: weekly | monthly | quarterly | yearly. */
+  frequency: string | null;
 }
 
 export interface CfCharge {
@@ -78,6 +80,7 @@ interface FocusUsageRow {
 
 interface CfSubscriptionRaw {
   id?: string;
+  frequency?: string | null;
   rate_plan?: { id?: string; public_name?: string | null; name?: string | null } | null;
   component_values?: { display_name?: string; price?: number; value?: number }[] | null;
   currency?: string | null;
@@ -177,6 +180,7 @@ function mapSubscriptions(raw: CfSubscriptionRaw[]): CfSubscription[] {
         price,
         currency: s.currency ?? null,
         periodEnd: s.current_period_end ?? null,
+        frequency: s.frequency ?? null,
       };
     });
 }

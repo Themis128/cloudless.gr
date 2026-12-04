@@ -77,6 +77,7 @@ describe("getCloudflareCostSummary", () => {
             component_values: [{ price: 20, value: 1 }],
             currency: "USD",
             current_period_end: "2026-12-14T23:59:59Z",
+            frequency: "monthly",
           },
         ]);
       if (url.includes("/billing/history"))
@@ -176,6 +177,7 @@ describe("getCloudflareCostSummary", () => {
         price: 20,
         currency: "USD",
         periodEnd: "2026-12-14T23:59:59Z",
+        frequency: "monthly",
       },
     ]);
     expect(out.recentCharges).toEqual([

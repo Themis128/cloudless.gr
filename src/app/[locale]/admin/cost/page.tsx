@@ -44,6 +44,7 @@ interface CfCost {
     price: number | null;
     currency: string | null;
     periodEnd: string | null;
+    frequency: string | null;
   }[];
   recentCharges: {
     description: string | null;
@@ -280,6 +281,13 @@ function CfSection({ cf }: Readonly<{ cf?: CfCost }>) {
   // billing APIs can return "", "EURO", or mixed case; fall back to USD.
   const safeCurrency = (c?: string | null) =>
     c && /^[A-Za-z]{3}$/.test(c) ? c.toUpperCase() : "USD";
+  const FREQ_SUFFIX: Record<string, string> = {
+    weekly: "/wk",
+    monthly: "/mo",
+    quarterly: "/qtr",
+    yearly: "/yr",
+  };
+  const priceSuffix = (f?: string | null) => (f ? (FREQ_SUFFIX[f] ?? "") : "");
   const fmtCf = (n: number, currency = "USD") =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -334,7 +342,9 @@ function CfSection({ cf }: Readonly<{ cf?: CfCost }>) {
             {cf.subscriptions.slice(0, 3).map((s) => (
               <div key={s.id} className="truncate" title={s.name}>
                 {s.name}
-                {s.price != null ? ` · ${fmtCf(s.price, s.currency ?? "USD")}/mo` : ""}
+                {s.price != null
+                  ? ` · ${fmtCf(s.price, s.currency ?? "USD")}${priceSuffix(s.frequency)}`
+                  : ""}
               </div>
             ))}
           </div>
@@ -366,7 +376,11 @@ function CfSection({ cf }: Readonly<{ cf?: CfCost }>) {
               </div>
             ))}
             {cf.topServices.length === 0 && (
-              <p className="font-mono text-xs text-slate-500">No billable usage in 30 days.</p>
+              <p className="font-mono text-xs text-slate-500">
+                {cf.error
+                  ? "Usage data unavailable — see error above."
+                  : "No billable usage in 30 days."}
+              </p>
             )}
           </div>
         </div>
@@ -387,7 +401,9 @@ function CfSection({ cf }: Readonly<{ cf?: CfCost }>) {
               </div>
             ))}
             {cf.recentCharges.length === 0 && (
-              <p className="font-mono text-xs text-slate-500">No billing history yet.</p>
+              <p className="font-mono text-xs text-slate-500">
+                {cf.error ? "Billing history unavailable." : "No billing history yet."}
+              </p>
             )}
           </div>
         </div>
