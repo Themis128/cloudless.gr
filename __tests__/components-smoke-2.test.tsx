@@ -209,7 +209,7 @@ describe("data-driven renders", () => {
     await flush(); await flush();
     expect(document.body.textContent).toContain("SEO up");
     expect(document.body.textContent).toContain("2h ago");
-    expect(document.body.textContent).toContain("stripe revenue: 12");
+    expect(document.body.textContent).toContain("Stripe revenue: 12");
     first.unmount();
 
     hoisted.routes.length = 0;
