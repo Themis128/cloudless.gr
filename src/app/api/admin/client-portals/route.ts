@@ -431,10 +431,19 @@ export async function DELETE(request: NextRequest) {
 
   // Bulk housekeeping: drop every portal whose token TTL has lapsed. Dead
   // tokens are already refused by findPortalByToken, so this only removes
-  // inert rows — live portals are never touched.
+  // inert rows — live portals are never touched. Scope matches GET: only
+  // the active workspace's portals are pruned (`?all=1` for the global
+  // sweep), so an admin can't drop rows belonging to another workspace.
   if (body.pruneExpired === true) {
-    const { active: kept, expired } = partitionPortalsByExpiry(portals);
-    const writeErr = await persistPortals(kept);
+    const showAll = new URL(request.url).searchParams.get("all") === "1";
+    const workspaceId = showAll ? null : await getActiveWorkspaceId(request);
+    const visible = filterPortalsByWorkspace(portals, workspaceId);
+    const { active: kept, expired } = partitionPortalsByExpiry(visible);
+    const inScope = new Set(visible);
+    const writeErr = await persistPortals([
+      ...portals.filter((p) => !inScope.has(p)),
+      ...kept,
+    ]);
     if (writeErr) return writeErr;
     return NextResponse.json({ ok: true, removed: expired.length });
   }
