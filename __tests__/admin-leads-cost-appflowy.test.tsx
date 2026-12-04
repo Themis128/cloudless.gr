@@ -70,6 +70,35 @@ describe("admin leads", () => {
     expect(container.textContent).toContain("Alice");
   });
 
+  it("renders warnings, hidden-test count, and combined CRM+portal status", async () => {
+    fetchWithAuthMock.mockImplementation(async () =>
+      okJson({
+        leads,
+        warnings: ["EspoCRM unreachable — contact/lead lists may be empty"],
+        testLeadsHidden: 3,
+      })
+    );
+    const { container, getByText } = render(<LeadsPage />);
+    await waitFor(() => expect(container.textContent).toContain("Alice"));
+    expect(getByText("Data warnings")).toBeTruthy();
+    expect(container.textContent).toContain("EspoCRM unreachable");
+    expect(container.textContent).toContain("(3 hidden)");
+    // Alice has status "new" + portalStatus "active" → both shown.
+    expect(container.textContent).toContain("new · portal: active");
+  });
+
+  it("refetches with includeTest=1 when the test-leads toggle is checked", async () => {
+    fetchWithAuthMock.mockImplementation(async () => okJson({ leads }));
+    const { container, getByLabelText } = render(<LeadsPage />);
+    await waitFor(() => expect(container.textContent).toContain("Alice"));
+    await act(async () => {
+      fireEvent.click(getByLabelText(/show test leads/i));
+    });
+    await waitFor(() =>
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining("includeTest=1"))
+    );
+  });
+
   it("shows the error state when the leads fetch fails", async () => {
     fetchWithAuthMock.mockResolvedValue(new Response("x", { status: 500 }));
     const { container } = render(<LeadsPage />);
@@ -105,9 +134,7 @@ describe("admin cost", () => {
   it("shows the unavailable state on non-OK", async () => {
     fetchWithAuthMock.mockResolvedValue(new Response("x", { status: 503 }));
     const { container } = render(<CostPage />);
-    await waitFor(() =>
-      expect(container.textContent).toContain("No cost snapshot")
-    );
+    await waitFor(() => expect(container.textContent).toContain("No cost snapshot"));
   });
 });
 
@@ -155,14 +182,10 @@ describe("admin appflowy submissions", () => {
 
     // change status via the per-row select
     const select = container.querySelector("select")!;
-    await act(async () =>
-      fireEvent.change(select, { target: { value: "Done" } })
-    );
+    await act(async () => fireEvent.change(select, { target: { value: "Done" } }));
     await waitFor(() =>
       expect(
-        fetchWithAuthMock.mock.calls.some(
-          ([, i]) => (i as RequestInit)?.method === "PATCH"
-        )
+        fetchWithAuthMock.mock.calls.some(([, i]) => (i as RequestInit)?.method === "PATCH")
       ).toBe(true)
     );
     const patch = fetchWithAuthMock.mock.calls.find(
@@ -216,8 +239,6 @@ describe("admin leads tails", () => {
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     const n = fetchWithAuthMock.mock.calls.length;
     await act(async () => fireEvent.click(getByText("Refresh")));
-    await waitFor(() =>
-      expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(n)
-    );
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(n));
   });
 });

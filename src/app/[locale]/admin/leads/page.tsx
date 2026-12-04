@@ -19,8 +19,16 @@ interface UnifiedLead {
   createdAt?: string;
 }
 
+interface LeadsResponse {
+  leads: UnifiedLead[];
+  fetchedAt?: string;
+  warnings?: string[];
+  testLeadsHidden?: number;
+}
+
 const SOURCE_BADGE: Record<string, string> = {
   espocrm: "bg-orange-500/10 text-orange-300 border-orange-500/30",
+  "espocrm-lead": "bg-purple-500/10 text-purple-300 border-purple-500/30",
   portal: "bg-cyan-500/10 text-cyan-300 border-cyan-500/30",
 };
 
@@ -39,26 +47,36 @@ export default function AdminLeadsPage() {
   const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [hiddenTestCount, setHiddenTestCount] = useState(0);
+  const [showTest, setShowTest] = useState(false);
 
-  const fetchLeads = useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      const res = await fetchWithAuth("/api/admin/leads?limit=100");
-      if (!res.ok) {
-        if (res.status === 503) throw new Error("No lead source configured");
-        throw new Error(`HTTP ${res.status}`);
+  const fetchLeads = useCallback(
+    async (isManual = false) => {
+      if (isManual) setRefreshing(true);
+      try {
+        const res = await fetchWithAuth(
+          `/api/admin/leads?limit=100${showTest ? "&includeTest=1" : ""}`
+        );
+        if (!res.ok) {
+          if (res.status === 503) throw new Error("No lead source configured");
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data: LeadsResponse = await res.json();
+        setLeads(data.leads ?? []);
+        setFetchedAt(data.fetchedAt ?? new Date().toISOString());
+        setWarnings(data.warnings ?? []);
+        setHiddenTestCount(data.testLeadsHidden ?? 0);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load leads");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      const data: { leads: UnifiedLead[]; fetchedAt?: string } = await res.json();
-      setLeads(data.leads ?? []);
-      setFetchedAt(data.fetchedAt ?? new Date().toISOString());
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load leads");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [showTest]
+  );
 
   useEffect(() => {
     void (async () => {
@@ -123,13 +141,42 @@ export default function AdminLeadsPage() {
 
       <InsightPanel domain="crm_funnel" />
 
-      <input
-        type="search"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search by name, email, company, or interest…"
-        className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 font-mono text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-500/60"
-      />
+      {warnings.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+          <p className="mb-1 font-mono text-[10px] tracking-widest text-amber-400/80 uppercase">
+            Data warnings
+          </p>
+          <ul className="space-y-0.5">
+            {warnings.map((w) => (
+              <li key={w} className="font-mono text-xs text-amber-200/80">
+                {w}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-4">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by name, email, company, or interest…"
+          className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 font-mono text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-500/60"
+        />
+        <label className="flex cursor-pointer items-center gap-2 font-mono text-xs text-slate-400">
+          <input
+            type="checkbox"
+            checked={showTest}
+            onChange={(e) => setShowTest(e.target.checked)}
+            className="accent-cyan-400"
+          />
+          Show test leads
+          {!showTest && hiddenTestCount > 0 && (
+            <span className="text-slate-500">({hiddenTestCount} hidden)</span>
+          )}
+        </label>
+      </div>
 
       {error && (
         <p
@@ -187,7 +234,11 @@ export default function AdminLeadsPage() {
                       </div>
                     </td>
                     <td className={`${TD_CLASS} font-mono text-xs text-slate-400`}>
-                      {lead.portalStatus ?? lead.status ?? "—"}
+                      {lead.status || lead.portalStatus
+                        ? [lead.status, lead.portalStatus ? `portal: ${lead.portalStatus}` : null]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : "—"}
                     </td>
                     <td className={`${TD_CLASS} font-mono text-xs text-slate-400`}>
                       {formatDate(lead.createdAt)}

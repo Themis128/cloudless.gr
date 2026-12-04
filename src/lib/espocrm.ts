@@ -565,6 +565,20 @@ function clampLimit(limit: number, fallback = 20): number {
   return Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), MAX_LIMIT) : fallback;
 }
 
+/**
+ * Cheap liveness probe — GET /App/user returns the API-key's user record.
+ * listContacts/listLeads swallow fetch errors and return [], so callers that
+ * need to distinguish "empty" from "down" should ping first.
+ */
+export async function pingEspoCRM(): Promise<boolean> {
+  try {
+    const res = await espoFetch("/App/user");
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function listLeads(limit = 20): Promise<unknown[]> {
   const clamped = clampLimit(limit);
   const { value } = await readThrough(
