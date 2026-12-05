@@ -556,6 +556,15 @@ export interface GetDocumentOptions {
 
 const CMS_FIELD_KEY_SET = new Set<string>(CMS_FIELD_KEYS);
 
+// Normalized (lowercase, space/underscore/hyphen-stripped) → canonical key.
+// Collab docs aren't guaranteed to use canonical casing/spacing (`status:`,
+// `SEOTitle:`); matching loosely here and emitting the canonical `**Key**`
+// keeps the blog parser's normalizeMetadataKey symmetric with the renderer.
+const CMS_FIELD_KEY_LOOKUP = new Map<string, string>();
+for (const cmsKey of CMS_FIELD_KEYS) {
+  CMS_FIELD_KEY_LOOKUP.set(cmsKey.toLowerCase().replace(/[\s_-]+/g, ""), cmsKey);
+}
+
 function childIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
@@ -639,8 +648,11 @@ function matchCmsFieldLine(line: string): { key: string; value: string } | null 
   if (colon <= 0) return null;
   const keyRaw = line.slice(0, colon);
   if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyRaw)) return null;
-  const key = keyRaw.trim();
-  if (!CMS_FIELD_KEY_SET.has(key)) return null;
+  const keyTrimmed = keyRaw.trim();
+  const key = CMS_FIELD_KEY_SET.has(keyTrimmed)
+    ? keyTrimmed
+    : CMS_FIELD_KEY_LOOKUP.get(keyTrimmed.toLowerCase().replace(/[\s_-]+/g, ""));
+  if (!key) return null;
   return { key, value: line.slice(colon + 1).trim() };
 }
 

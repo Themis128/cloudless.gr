@@ -430,6 +430,9 @@ describe("documents + collab extraction", () => {
               head: block("head", "heading", "headT", "root"),
               div: block("div", "divider", null, "root"),
               note: block("note", "paragraph", "noteT", "root"),
+              // Non-canonical casing still bolds — emitted with the
+              // canonical key so the parser's normalizeMetadataKey matches.
+              lc: block("lc", "paragraph", "lcT", "root"),
               name: block("name", "paragraph", "nameT", "root"),
               // A heading AFTER a field closes the header — a `Key: value`
               // line beyond it is body prose, not metadata.
@@ -443,13 +446,14 @@ describe("documents + collab extraction", () => {
             },
             meta: {
               children_map: {
-                ch: ["head", "div", "note", "name", "sect", "late", "body", "prose", "weird"],
+                ch: ["head", "div", "note", "lc", "name", "sect", "late", "body", "prose", "weird"],
               },
               text_map: {
                 headT: "Doc Heading",
                 sectT: "Section",
                 lateT: "Status: Published",
                 noteT: "_Notion page ID: abc123_",
+                lcT: "excerpt: Short summary",
                 nameT: "Name: Doc Title",
                 bodyT: "Body line.",
                 proseT: "Status: draft notes for later",
@@ -465,6 +469,7 @@ describe("documents + collab extraction", () => {
     const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
       text: string;
     };
+    expect(doc.text).toContain("**Excerpt**: Short summary");
     expect(doc.text).toContain("**Name**: Doc Title");
     expect(doc.text).toContain("Status: Published");
     expect(doc.text).toContain("Status: draft notes for later");
