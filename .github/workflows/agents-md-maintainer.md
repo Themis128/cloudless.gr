@@ -48,8 +48,8 @@ safe-outputs:
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: claude
-      model: copilot/claude-haiku-4.5
+      id: gemini
+      model: gemini-2.5-flash-lite
 ---
 
 # AGENTS.md Maintainer
