@@ -19,15 +19,19 @@ vi.mock("next/cache", () => ({
       fn(...args),
 }));
 
-vi.mock("@/lib/appflowy", () => ({
-  isAppFlowyConfigured: m.isAppFlowyConfigured,
-  listAllWorkspaces: m.listAllWorkspaces,
-  listAllViewsDeep: m.listAllViewsDeep,
-  getDocument: m.getDocument,
-  extractDocText: m.extractDocText,
-  markdownToHtml: m.markdownToHtml,
-  fetchViewMarkdownMap: m.fetchViewMarkdownMap,
-}));
+vi.mock("@/lib/appflowy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/appflowy")>();
+  return {
+    ...actual,
+    isAppFlowyConfigured: m.isAppFlowyConfigured,
+    listAllWorkspaces: m.listAllWorkspaces,
+    listAllViewsDeep: m.listAllViewsDeep,
+    getDocument: m.getDocument,
+    extractDocText: m.extractDocText,
+    markdownToHtml: m.markdownToHtml,
+    fetchViewMarkdownMap: m.fetchViewMarkdownMap,
+  };
+});
 
 import * as blog from "@/lib/appflowy-blog";
 import * as docs from "@/lib/appflowy-docs";
@@ -108,6 +112,142 @@ describe("appflowy-blog", () => {
     expect(posts[1].html).toBe("");
   });
 
+  it("uses CMS metadata for slugs, dates, taxonomy, read time, flags, SEO, and draft state", async () => {
+    configured([
+      view("[Blog] Published View Title", "published", "2026-08-13T23:32:06Z"),
+      view("[Blog] Draft View Title", "draft", "2026-08-13T23:32:00Z"),
+    ]);
+    const publishedMarkdown = [
+      "**Title**: Metadata Title",
+      // Non-blog CMS fields must not end the header — later blog fields
+      // (Slug, Status, …) still have to parse.
+      "**Summary**: Internal summary",
+      "**Slug**: custom-slug",
+      "**Excerpt**: Explicit excerpt",
+      "**Date**: 2026-03-28",
+      "**Author**: Editorial Team",
+      "**Category**: Serverless",
+      "**Tags**: alpha, beta",
+      "**Published**: ✅",
+      "**Featured**: ✅",
+      "**Cover Image**: https://images.example/cover.png",
+      "**Read Time**: 6 min read",
+      "**SEO Title**: SEO override",
+      "**SEO Description**: SEO description",
+      "**Status**: Published",
+      "",
+      "---",
+      "",
+      "Intro paragraph.",
+      "",
+      "## Body heading",
+    ].join("\n");
+    const draftMarkdown = [
+      "**Title**: Draft Metadata Title",
+      "**Slug**: draft-slug",
+      "**Date**: ",
+      "**Category**: Cloud",
+      "**Published**: ☐",
+      "**ReadTime**: 11 min read",
+      "**Status**: Draft",
+      "",
+      "Draft body.",
+    ].join("\n");
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        ["published", publishedMarkdown],
+        ["draft", draftMarkdown],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+
+    const posts = await blog.getPosts();
+    const published = posts.find((post) => post.id === "published");
+    expect(published).toMatchObject({
+      slug: "custom-slug",
+      title: "Metadata Title",
+      excerpt: "Explicit excerpt",
+      date: "2026-03-28",
+      author: "Editorial Team",
+      category: "Serverless",
+      tags: ["alpha", "beta"],
+      published: true,
+      featured: true,
+      coverImage: "https://images.example/cover.png",
+      readTime: "6 min read",
+      seoTitle: "SEO override",
+      seoDescription: "SEO description",
+    });
+    expect(published?.html).toContain("Intro paragraph.");
+    expect(published?.html).not.toContain("**Date**");
+    expect(published?.html).not.toContain("SEO override");
+    // Non-blog CMS header fields are consumed as metadata, not body text.
+    expect(published?.html).not.toContain("Internal summary");
+
+    const draft = posts.find((post) => post.id === "draft");
+    expect(draft).toMatchObject({
+      slug: "draft-slug",
+      title: "Draft Metadata Title",
+      date: "2026-08-13T23:32:00Z",
+      category: "Cloud",
+      published: false,
+      featured: false,
+      readTime: "11 min read",
+    });
+  });
+
+  it("keeps [Draft]/[Archived] unpublished despite stale body metadata, and preserves metadata-like lines inside code fences", async () => {
+    configured([
+      view("[Draft] Stale Meta", "v1"),
+      view("[Blog] Coder", "v2"),
+      view("[Blog] Longread", "v3", "not-a-date"),
+    ]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          [
+            "_Notion page ID: abc123_",
+            "**Title**: Stale",
+            "**Status**: Published",
+            "**Published**: ☐",
+            "",
+            "Body.",
+          ].join("\n"),
+        ],
+        [
+          "v2",
+          ["**Title**: Coder", "", "```", "Status: not metadata", "```", "", "Real body."].join(
+            "\n"
+          ),
+        ],
+        [
+          "v3",
+          [
+            "**Title**: Longread",
+            "**Date**: not-a-real-date",
+            "**Published**: maybe",
+            "",
+            "word ".repeat(80).trim(),
+          ].join("\n"),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+
+    const posts = await blog.getPosts();
+    expect(await blog.getPostsOrThrow()).toHaveLength(posts.length);
+    expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
+    expect(posts.find((p) => p.id === "v1")?.html).not.toContain("Notion page ID");
+    const coder = posts.find((p) => p.id === "v2");
+    expect(coder?.published).toBe(true);
+    expect(coder?.html).toContain("Status: not metadata");
+    expect(coder?.html).not.toContain("**Title**");
+    const longread = posts.find((p) => p.id === "v3");
+    expect(longread?.excerpt.endsWith("…")).toBe(true);
+    expect(longread?.readTime).toBe("1 min read");
+  });
+
   it("treats ALL document fetches failing as an outage — degrades to []", async () => {
     configured([view("[Blog] First Post!", "v1"), view("[Blog] Second Post", "v2")]);
     // Views list fine but every document fetch fails: partial AppFlowy outage.
@@ -134,6 +274,78 @@ describe("appflowy-blog", () => {
     expect(await blog.getPostsByTag("x")).toEqual([]);
     expect(await blog.searchPosts("alpha")).toHaveLength(1);
     expect((await blog.getRelatedPosts((await blog.getPosts())[0])).length).toBe(1);
+  });
+
+  it("getPostBySlug prefers the published post when a newer draft shares the slug", async () => {
+    configured([
+      view("[Blog] Shadowed Post", "pub", "2026-01-01T00:00:00.000Z"),
+      view("[Draft] Shadowed Post", "draft", "2026-02-01T00:00:00.000Z"),
+    ]);
+    const post = await blog.getPostBySlug("shadowed-post");
+    expect(post?.id).toBe("pub");
+    expect(post?.published).toBe(true);
+  });
+
+  it("does not treat unbolded leading Key: lines as CMS metadata", async () => {
+    configured([view("[Blog] Prose First", "v1")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          ["Status: still drafting", "Published: not yet", "", "Real opening line."].join("\n"),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    const post = posts.find((p) => p.id === "v1");
+    // Unbolded lines are prose: they stay in the body and cannot flip state.
+    expect(post?.published).toBe(true);
+    expect(post?.html).toContain("Status: still drafting");
+    expect(post?.html).toContain("Real opening line.");
+  });
+
+  it("parses metadata after a leading heading but preserves headings when no fields follow", async () => {
+    configured([view("[Blog] Headed", "v1"), view("[Blog] Plain Head", "v2")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          [
+            "# Display Title",
+            "**Name**: Field Title",
+            "**Status**: Published",
+            "",
+            "Body copy.",
+          ].join("\n"),
+        ],
+        ["v2", ["# Solo Heading", "", "Just body text."].join("\n")],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    const headed = posts.find((p) => p.id === "v1");
+    expect(headed?.title).toBe("Field Title");
+    expect(headed?.html).not.toContain("Display Title");
+    expect(headed?.html).toContain("Body copy.");
+    const plain = posts.find((p) => p.id === "v2");
+    expect(plain?.html).toContain("# Solo Heading");
+    expect(plain?.html).toContain("Just body text.");
+  });
+
+  it("negative checkbox glyphs beat positive keywords in Published metadata", async () => {
+    configured([view("[Blog] Glyph Post", "v1")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          ["**Title**: Glyph Post", "**Published**: ☐ not yet published", "", "Body."].join("\n"),
+        ],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    expect(posts.find((p) => p.id === "v1")?.published).toBe(false);
   });
 });
 

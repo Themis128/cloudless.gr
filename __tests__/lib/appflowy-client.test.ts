@@ -228,6 +228,427 @@ describe("workspaces / users / views", () => {
 });
 
 describe("documents + collab extraction", () => {
+  it("getDocument preferCollabJson reads ordered structured blocks and CMS metadata", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: { id: "root", ty: "page", children: "rootChildren", parent: "" },
+              dateBlock: {
+                id: "dateBlock",
+                ty: "paragraph",
+                children: "dateChildren",
+                external_id: "dateText",
+                parent: "root",
+                data: "{}",
+              },
+              bodyBlock: {
+                id: "bodyBlock",
+                ty: "paragraph",
+                children: "bodyChildren",
+                external_id: "bodyText",
+                parent: "root",
+                data: "{}",
+              },
+            },
+            meta: {
+              children_map: {
+                rootChildren: ["dateBlock", "bodyBlock"],
+                dateChildren: [],
+                bodyChildren: [],
+              },
+              text_map: {
+                dateText: "Date: 2026-03-28",
+                bodyText: "Body text with a complete apostrophe sentence.",
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as { text: string };
+    expect(String(mockFetch.mock.calls[1]![0])).toContain(
+      "/api/workspace/v1/w/collab/v/json?collab_type=0"
+    );
+    expect(doc.text).toContain("**Date**: 2026-03-28");
+    expect(doc.text).toContain("Body text with a complete apostrophe sentence.");
+    expect(doc.text.indexOf("**Date**")).toBeLessThan(doc.text.indexOf("Body text"));
+  });
+
+  it("getDocument preferCollabJson falls back to page-view when the collab document renders empty", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("**Name**: Fallback Doc'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(jsonRes({ data: { collab: { document: "malformed" } } }))
+      .mockResolvedValueOnce(
+        jsonRes({
+          data: {
+            view: { view_id: "v", name: "V" },
+            data: { encoded_collab: Array.from(collab) },
+          },
+        })
+      );
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Fallback Doc");
+  });
+
+  it("getDocument preferCollabJson parses JSON-serialized text_map deltas", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: { id: "root", ty: "page", children: "rootChildren", parent: "" },
+              bodyBlock: {
+                id: "bodyBlock",
+                ty: "paragraph",
+                children: "bodyChildren",
+                external_id: "bodyText",
+                parent: "root",
+                data: "{}",
+              },
+            },
+            meta: {
+              children_map: { rootChildren: ["bodyBlock"], bodyChildren: [] },
+              text_map: {
+                bodyText: JSON.stringify([{ insert: "Delta body text." }]),
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Delta body text.");
+    expect(doc.text).not.toContain('"insert"');
+  });
+
+  it("getDocument preferCollabJson renders all block types, nesting, and text_map shapes", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null,
+      data: unknown = "{}"
+    ) => ({ id, ty, external_id, parent, children, data });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: block("root", "page", null, "", "rootCh"),
+              h: block("h", "heading", "hT", "root", null, { level: 1 }),
+              q: block("q", "quote", "qT", "root"),
+              b: block("b", "bulleted", "bT", "root", "bCh"),
+              n: block("n", "numbered", "nT", "root"),
+              // "Note" is not a CMS field — it must render unbolded.
+              // (defined below via text_map)
+              t1: block("t1", "todo", "t1T", "root", null, { checked: true }),
+              t2: block("t2", "todo", "t2T", "root", null, "not-json"),
+              c: block("c", "code", "cT", "root"),
+              d: block("d", "divider", null, "root"),
+              empty: block("empty", "paragraph", null, "root", null, ""),
+              z: block("z", "paragraph", "zT", "root"),
+              p: block("p", "paragraph", "pT", "b", null, '{"x":1}'),
+            },
+            meta: {
+              children_map: {
+                // "ghost" resolves to no block; "q" repeats to hit `seen`.
+                rootCh: ["h", "q", "b", "n", "t1", "t2", "c", "d", "empty", "z", "ghost", "q"],
+                bCh: ["p"],
+              },
+              text_map: {
+                hT: "Title Heading",
+                qT: [{ insert: "Quote text" }],
+                bT: { insert: "Bullet item" },
+                nT: { delta: [{ insert: "Note: numbered item" }] },
+                t1T: "Done task",
+                t2T: "Open task",
+                cT: "code line",
+                pT: JSON.stringify([{ insert: "Nested para" }]),
+                // Object without insert/delta keys — renders as empty text.
+                zT: { foo: 1 },
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("# Title Heading");
+    expect(doc.text).toContain("> Quote text");
+    expect(doc.text).toContain("- Bullet item");
+    expect(doc.text).toContain("1. Note: numbered item");
+    expect(doc.text).toContain("- [x] Done task");
+    expect(doc.text).toContain("- [ ] Open task");
+    expect(doc.text).toContain("```\ncode line\n```");
+    expect(doc.text).toContain("---");
+    expect(doc.text).toContain("  Nested para");
+    expect(doc.text.indexOf("Bullet item")).toBeLessThan(doc.text.indexOf("Nested para"));
+  });
+
+  it("getDocument preferCollabJson only bolds CMS fields inside the leading metadata block", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null
+    ) => ({ id, ty, external_id, parent, children, data: "{}" });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            page_id: "root",
+            blocks: {
+              root: block("root", "page", null, "", "ch"),
+              // Leading heading + `---` fence + `_Notion…_` note are all
+              // transparent inside the header; fields after them bold.
+              head: block("head", "heading", "headT", "root"),
+              div: block("div", "divider", null, "root"),
+              note: block("note", "paragraph", "noteT", "root"),
+              // Non-canonical casing still bolds — emitted with the
+              // canonical key so the parser's normalizeMetadataKey matches.
+              lc: block("lc", "paragraph", "lcT", "root"),
+              name: block("name", "paragraph", "nameT", "root"),
+              // A heading AFTER a field closes the header — a `Key: value`
+              // line beyond it is body prose, not metadata.
+              sect: block("sect", "heading", "sectT", "root"),
+              late: block("late", "paragraph", "lateT", "root"),
+              body: block("body", "paragraph", "bodyT", "root"),
+              // Mid-body `Key: value` prose must NOT be bolded into a field.
+              prose: block("prose", "paragraph", "proseT", "root"),
+              // Literal JSON-looking strings that aren't deltas must survive.
+              weird: block("weird", "paragraph", "weirdT", "root"),
+            },
+            meta: {
+              children_map: {
+                ch: ["head", "div", "note", "lc", "name", "sect", "late", "body", "prose", "weird"],
+              },
+              text_map: {
+                headT: "Doc Heading",
+                sectT: "Section",
+                lateT: "Status: Published",
+                noteT: "_Notion page ID: abc123_",
+                lcT: "excerpt: Short summary",
+                // Soft break inside one block — each visual line is a field.
+                nameT: "Name: Doc Title\nSlug: soft-slug",
+                bodyT: "Body line.",
+                proseT: "Status: draft notes for later",
+                weirdT: "[]",
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("**Excerpt**: Short summary");
+    expect(doc.text).toContain("**Name**: Doc Title");
+    expect(doc.text).toContain("**Slug**: soft-slug");
+    expect(doc.text).toContain("Status: Published");
+    expect(doc.text).toContain("Status: draft notes for later");
+    expect(doc.text).not.toContain("**Status**");
+    // "[]" is valid JSON but not a delta — it must render literally.
+    expect(doc.text).toContain("[]");
+  });
+
+  it("getDocument preferCollabJson falls back to parent-ordering and tolerates odd text_map values", async () => {
+    const m = await load(USER_CFG);
+    const block = (
+      id: string,
+      ty: string,
+      external_id: string | null,
+      parent: string,
+      children: string | null = null,
+      data: unknown = "{}"
+    ) => ({ id, ty, external_id, parent, children, data });
+    const payload = {
+      data: {
+        collab: {
+          document: {
+            // No page_id and no root children key — exercises the
+            // find-by-type + parent-filter ordering fallbacks.
+            blocks: {
+              pg: block("pg", "page", null, "", "pgCh"),
+              a: block("a", "paragraph", "aT", "pg"),
+              b2: block("b2", "paragraph", "bT", "pg"),
+            },
+            meta: {
+              // Non-array children_map value → childIds early return, then
+              // the parent-filter ordering fallback takes over.
+              children_map: { pgCh: "not-an-array" },
+              text_map: {
+                aT: "[unclosed json",
+                bT: [{ insert: { insert: "deep" } }, " tail", 42, { insert: null }],
+              },
+            },
+          },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("[unclosed json");
+    expect(doc.text).toContain("deep");
+    expect(doc.text).toContain("tail");
+    expect(doc.text.indexOf("[unclosed")).toBeLessThan(doc.text.indexOf("deep"));
+  });
+
+  it("getDocument preferCollabJson accepts a document at data.document without the collab wrapper", async () => {
+    const m = await load(USER_CFG);
+    const payload = {
+      data: {
+        document: {
+          page_id: "root",
+          blocks: {
+            root: { id: "root", ty: "page", children: "c", parent: "" },
+            p: {
+              id: "p",
+              ty: "paragraph",
+              children: null,
+              external_id: "t",
+              parent: "root",
+              data: "{}",
+            },
+          },
+          meta: { children_map: { c: ["p"] }, text_map: { t: "Flat doc body." } },
+        },
+      },
+    };
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes(payload));
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("Flat doc body.");
+  });
+
+  it("getDocument preferCollabJson falls back when the payload has no document at all", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("**Name**: NoDoc'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(jsonRes({ data: {} }))
+      .mockResolvedValueOnce(
+        jsonRes({
+          data: {
+            view: { view_id: "v", name: "V" },
+            data: { encoded_collab: Array.from(collab) },
+          },
+        })
+      );
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("NoDoc");
+  });
+
+  it.each([
+    ["a null payload", null],
+    ["a payload without data", {}],
+    [
+      "a document with no root block",
+      {
+        data: {
+          collab: {
+            document: {
+              page_id: "missing",
+              blocks: {
+                p: { id: "p", ty: "paragraph", children: null, parent: "" },
+              },
+              meta: { children_map: {}, text_map: {} },
+            },
+          },
+        },
+      },
+    ],
+  ])("getDocument preferCollabJson falls back to page-view for %s", async (_label, payload) => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("**Name**: ShapeDoc'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(jsonRes(payload))
+      .mockResolvedValueOnce(
+        jsonRes({
+          data: {
+            view: { view_id: "v", name: "V" },
+            data: { encoded_collab: Array.from(collab) },
+          },
+        })
+      );
+    const doc = (await m.getDocument("w", "v", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("ShapeDoc");
+  });
+
+  it("getDocument rethrows AppFlowyNotConfiguredError from the collab-json path", async () => {
+    const m = await load({});
+    await expect(m.getDocument("w", "v", { preferCollabJson: true })).rejects.toThrow(
+      m.AppFlowyNotConfiguredError
+    );
+  });
+
+  it("getDocument rethrows AppFlowyNotConfiguredError from the page-view path", async () => {
+    const m = await load({});
+    await expect(m.getDocument("w", "v")).rejects.toThrow(m.AppFlowyNotConfiguredError);
+  });
+
+  it("getDocument preferCollabJson falls back to page-view extraction on older AppFlowy builds", async () => {
+    const m = await load(USER_CFG);
+    const collab = Buffer.from("\x00binary**Name**: Legacy Guide'junk", "latin1");
+    mockFetch
+      .mockResolvedValueOnce(tokenOk())
+      .mockResolvedValueOnce(jsonRes("missing", 404))
+      .mockResolvedValueOnce(jsonRes({ data: { data: { encoded_collab: Array.from(collab) } } }));
+
+    const doc = (await m.getDocument("w", "legacy", { preferCollabJson: true })) as {
+      text: string;
+    };
+    expect(doc.text).toContain("**Name**: Legacy Guide");
+  });
+
+  it("getDocument preferCollabJson does NOT fall back on transient collab-json failures", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes("boom", 500));
+    // A 5xx must propagate — falling back to the page-view heuristic could
+    // cache a degraded metadata-only document for 24h.
+    await expect(m.getDocument("w", "v", { preferCollabJson: true })).rejects.toThrow(
+      m.AppFlowyApiError
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("getDocument extracts CMS fields from encoded_collab bytes", async () => {
     const m = await load(USER_CFG);
     // CRDT dump shape: **Key**: value' — the value runs until a ' terminator.
@@ -243,6 +664,21 @@ describe("documents + collab extraction", () => {
     const doc = (await m.getDocument("w", "v")) as { text: string };
     expect(doc.text).toContain("**Name**: Cloud Guide");
     expect(doc.text).toContain("**Summary**: A short sum");
+  });
+
+  it("getDocument does not fabricate CMS fields from prose keys with distant colons", async () => {
+    const m = await load(USER_CFG);
+    // "Title" appears in prose followed by a readable gap before the next
+    // ':' — the extractor must not fabricate a `**Title**` field from it.
+    const collab = Buffer.from(`xx Title ${"a".repeat(60)}: not a field'yy`, "latin1");
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
+      jsonRes({
+        data: { view: { view_id: "v", name: "V" }, data: { encoded_collab: Array.from(collab) } },
+      })
+    );
+    const doc = (await m.getDocument("w", "v")) as { text: string };
+    expect(doc.text).not.toContain("**Title**");
+    expect(doc.text).toContain("Title");
   });
 
   it("getDocument falls back to printable-string extraction and the admin endpoint", async () => {

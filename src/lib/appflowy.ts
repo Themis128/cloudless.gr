@@ -358,11 +358,18 @@ export async function listAllViewsDeep(workspaceId: string): Promise<AppFlowyVie
 
 /** Keys adapters parse from CMS page bodies (longest-first to avoid Price⊂StripePriceId). */
 const CMS_FIELD_KEYS = [
+  "SEO Description",
   "StripePriceId",
+  "PublishedAt",
+  "Cover Image",
   "Description",
   "CoverImage",
+  "GeneratedBy",
+  "SEO Title",
+  "Read Time",
   "Challenge",
   "Solution",
+  "ReadTime",
   "Results",
   "Category",
   "Features",
@@ -372,10 +379,13 @@ const CMS_FIELD_KEYS = [
   "Service",
   "Featured",
   "Published",
+  "Excerpt",
   "Locale",
   "Answer",
+  "Author",
   "Client",
   "Rating",
+  "Status",
   "Quote",
   "Price",
   "Order",
@@ -385,6 +395,7 @@ const CMS_FIELD_KEYS = [
   "Role",
   "Tags",
   "Date",
+  "Title",
   "CTA",
 ] as const;
 
@@ -393,6 +404,7 @@ const CMS_FIELD_KEYS = [
 const SCALAR_CMS_KEYS = new Set<string>([
   "Featured",
   "Published",
+  "Status",
   "Rating",
   "Price",
   "Order",
@@ -424,6 +436,17 @@ function extractStringsFromCollab(encoded: unknown): string {
     const keyRe = new RegExp(`(?:^|[^A-Za-z])${key}(?![A-Za-z])`, "g");
     let match: RegExpExecArray | null;
     while ((match = keyRe.exec(latin)) !== null) {
+      // Reject keys embedded in a longer key name — e.g. "Description" inside
+      // "SEO Description": the boundary char is a space but the char before
+      // it is still a letter, so this isn't a standalone key occurrence.
+      // Only apply when the boundary is a literal space: in binary CRDT
+      // framing the byte before a non-space boundary can coincidentally be
+      // an ASCII letter and would wrongly drop a real field.
+      const boundaryChar = latin[match.index];
+      const beforeBoundary = match.index === 0 ? "" : latin[match.index - 1];
+      if (boundaryChar === " " && beforeBoundary && /[A-Za-z]/.test(beforeBoundary)) {
+        continue;
+      }
       const window = latin.slice(
         match.index + match[0].length,
         match.index + match[0].length + 900
@@ -438,16 +461,24 @@ function extractStringsFromCollab(encoded: unknown): string {
       // (the field's own delimiter) — a rejected long value falls through
       // to the quoted pattern instead of skipping to an internal or
       // next-field colon.
+      // Between a real `**Key**` and its `:` sit only binary CRDT framing
+      // bytes. A gap that is mostly readable text containing spaces means
+      // this key occurrence is part of a sentence (e.g. the word "Title"
+      // followed by more words), not a field — skip it however far away
+      // the next colon happens to be. Requiring a space too keeps larger
+      // binary framings (whose coincidental printable bytes rarely include
+      // 0x20) from being dropped.
+      const colonIdx = window.indexOf(":");
+      if (colonIdx < 0) continue;
+      const gap = window.slice(0, colonIdx);
+      const gapPrintable = gap.replace(/[^\x20-\x7e]/g, "").length;
+      if (gapPrintable > 8 && gap.includes(" ")) continue;
+      const fieldWindow = window.slice(colonIdx);
       let valueMatch: RegExpExecArray | null = null;
       if (SCALAR_CMS_KEYS.has(key)) {
-        const colon = window.indexOf(":");
-        if (colon >= 0 && colon <= 40) {
-          valueMatch = /^:\s*([^\x00-\x1f\x7f']{1,59})(?![^\x00-\x1f\x7f'])/.exec(
-            window.slice(colon)
-          );
-        }
+        valueMatch = /^:\s*([^\x00-\x1f\x7f']{1,59})(?![^\x00-\x1f\x7f'])/.exec(fieldWindow);
       }
-      valueMatch ??= /:\s*([^']{1,800})'/.exec(window);
+      valueMatch ??= /:\s*([^']{1,800})'/.exec(fieldWindow);
       if (valueMatch?.[1]) {
         const value = Buffer.from(valueMatch[1], "latin1")
           .toString("utf8")
@@ -499,7 +530,322 @@ function extractStringsFromCollab(encoded: unknown): string {
     .join("\n");
 }
 
-export async function getDocument(workspaceId: string, viewId: string): Promise<unknown> {
+type AppFlowyCollabJsonBlock = {
+  id?: string;
+  ty?: string;
+  data?: unknown;
+  external_id?: string | null;
+  external_type?: string | null;
+  parent?: string | null;
+  children?: string | null;
+};
+
+type AppFlowyCollabJsonDocument = {
+  page_id?: string;
+  blocks?: Record<string, AppFlowyCollabJsonBlock>;
+  meta?: {
+    children_map?: Record<string, unknown>;
+    text_map?: Record<string, unknown>;
+  };
+};
+
+export interface GetDocumentOptions {
+  /** Prefer the structured collab JSON endpoint (AppFlowy Cloud >=0.19). */
+  preferCollabJson?: boolean;
+}
+
+const CMS_FIELD_KEY_SET = new Set<string>(CMS_FIELD_KEYS);
+
+// Normalized (lowercase, space/underscore/hyphen-stripped) → canonical key.
+// Collab docs aren't guaranteed to use canonical casing/spacing (`status:`,
+// `SEOTitle:`); matching loosely here and emitting the canonical `**Key**`
+// keeps the blog parser's normalizeMetadataKey symmetric with the renderer.
+const CMS_FIELD_KEY_LOOKUP = new Map<string, string>();
+for (const cmsKey of CMS_FIELD_KEYS) {
+  CMS_FIELD_KEY_LOOKUP.set(cmsKey.toLowerCase().replace(/[\s_-]+/g, ""), cmsKey);
+}
+
+/** True when `key` (any casing/spacing) names a known CMS field — used by
+ *  adapters to skip non-blog CMS fields in a leading metadata block. */
+export function isCmsMetadataKey(key: string): boolean {
+  return CMS_FIELD_KEY_LOOKUP.has(key.toLowerCase().replace(/[\s_-]+/g, ""));
+}
+
+function childIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.length > 0);
+}
+
+function insertToText(insert: unknown): string {
+  if (insert == null) return "";
+  // `insert` is usually a string but can nest delta shapes — recurse so an
+  // object never stringifies to "[object Object]".
+  if (typeof insert === "object") return textMapValueToPlainText(insert);
+  return String(insert);
+}
+
+function looksLikeDelta(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(
+      (part) =>
+        part !== null &&
+        typeof part === "object" &&
+        ("insert" in part || "delete" in part || "retain" in part)
+    );
+  }
+  return value !== null && typeof value === "object" && ("insert" in value || "delta" in value);
+}
+
+function textMapValueToPlainText(value: unknown): string {
+  if (typeof value === "string") {
+    // Some collab builds serialize deltas as JSON strings — parse those so
+    // raw `[{"insert":...}]` payloads don't leak into rendered documents.
+    // Only recurse when the parsed value is actually a delta shape, so a
+    // literal `"[]"`/`"[1]"` string isn't silently dropped.
+    const trimmed = value.trim();
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (looksLikeDelta(parsed)) return textMapValueToPlainText(parsed);
+      } catch {
+        // Not JSON — fall through and return verbatim.
+      }
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "insert" in part) {
+          return insertToText((part as { insert: unknown }).insert);
+        }
+        return "";
+      })
+      .join("");
+  }
+  if (value && typeof value === "object") {
+    if ("insert" in value) return insertToText((value as { insert: unknown }).insert);
+    if ("delta" in value) return textMapValueToPlainText((value as { delta: unknown }).delta);
+  }
+  return "";
+}
+
+function parseBlockData(data: unknown): Record<string, unknown> {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return data as Record<string, unknown>;
+  }
+  if (typeof data !== "string" || !data.trim()) return {};
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function matchCmsFieldLine(line: string): { key: string; value: string } | null {
+  // Manual `Key: value` split — the bounded-charset regex form trips Sonar's
+  // super-linear-backtracking analysis; keys never contain a colon. The raw
+  // (untrimmed) slice must match so indented/list lines can't pose as fields.
+  const colon = line.indexOf(":");
+  if (colon <= 0) return null;
+  const keyRaw = line.slice(0, colon);
+  if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyRaw)) return null;
+  const keyTrimmed = keyRaw.trim();
+  const key = CMS_FIELD_KEY_SET.has(keyTrimmed)
+    ? keyTrimmed
+    : CMS_FIELD_KEY_LOOKUP.get(keyTrimmed.toLowerCase().replace(/[\s_-]+/g, ""));
+  if (!key) return null;
+  return { key, value: line.slice(colon + 1).trim() };
+}
+
+function formatCollabBlockLine(
+  block: AppFlowyCollabJsonBlock,
+  text: string,
+  depth: number
+): string {
+  const type = (block.ty ?? "").toLowerCase();
+  const data = parseBlockData(block.data);
+  const indent = depth > 0 ? "  ".repeat(depth) : "";
+  const trimmed = text.trim();
+
+  if (type === "divider") return "---";
+  if (!trimmed) return "";
+  if (type === "heading") {
+    const rawLevel = Number(data.level);
+    const level = Number.isFinite(rawLevel) ? Math.min(6, Math.max(1, Math.round(rawLevel))) : 2;
+    return `${"#".repeat(level)} ${trimmed}`;
+  }
+  if (type === "quote" || type === "quote_block") return `${indent}> ${trimmed}`;
+  if (type.includes("bullet")) return `${indent}- ${trimmed}`;
+  if (type.includes("numbered")) return `${indent}1. ${trimmed}`;
+  if (type.includes("todo")) {
+    const checked = data.checked === true || data.done === true ? "x" : " ";
+    return `${indent}- [${checked}] ${trimmed}`;
+  }
+  if (type === "code" || type === "code_block") return `\`\`\`\n${text.trim()}\n\`\`\``;
+  return `${indent}${trimmed}`;
+}
+
+/** Prefix for lines after a soft break inside one block — keeps list/quote
+ *  formatting intact instead of letting continuations render as paragraphs. */
+function collabContinuationPrefix(type: string, depth: number): string {
+  const indent = depth > 0 ? "  ".repeat(depth) : "";
+  if (type === "quote" || type === "quote_block") return `${indent}> `;
+  if (type.includes("bullet")) return `${indent}  `;
+  if (type.includes("numbered")) return `${indent}   `;
+  if (type.includes("todo")) return `${indent}      `;
+  return indent;
+}
+
+/**
+ * Render the AppFlowy collab JSON tree into the same markdown-ish text shape
+ * the CMS adapters already consume. The JSON endpoint exposes ordered blocks
+ * and plain text, unlike the byte-level heuristic fallback below.
+ */
+function renderCollabJsonDocument(document: unknown): string {
+  if (!document || typeof document !== "object") return "";
+  const doc = document as AppFlowyCollabJsonDocument;
+  const blocks = doc.blocks && typeof doc.blocks === "object" ? doc.blocks : {};
+  const childrenMap = doc.meta?.children_map ?? {};
+  const textMap = doc.meta?.text_map ?? {};
+  const pageId = typeof doc.page_id === "string" ? doc.page_id : "";
+  const root =
+    (pageId ? blocks[pageId] : undefined) ??
+    Object.values(blocks).find((block) => block.ty === "page");
+  if (!root) return "";
+
+  const rootId = root.id ?? pageId;
+  const rootChildren = root.children ? childIds(childrenMap[root.children]) : [];
+  const orderedRootChildren =
+    rootChildren.length > 0
+      ? rootChildren
+      : Object.values(blocks)
+          .filter((block) => block.parent === rootId && typeof block.id === "string")
+          .map((block) => block.id as string);
+
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const walk = (blockId: string, depth: number) => {
+    if (seen.has(blockId)) return;
+    seen.add(blockId);
+    const block = blocks[blockId];
+    if (!block) return;
+    const externalId = typeof block.external_id === "string" ? block.external_id : "";
+    const text = externalId ? textMapValueToPlainText(textMap[externalId]) : "";
+    const type = (block.ty ?? "").toLowerCase();
+    const isCode = type === "code" || type === "code_block";
+    // Soft breaks (Shift+Enter) put `\n` inside a single block's text — CMS
+    // fields stacked that way (`Date: x\nStatus: Draft`) must still parse
+    // line-by-line. Code blocks keep their newlines as content; other types
+    // get continuation markers so list/quote formatting survives the split.
+    const segments = isCode ? [text] : text.split("\n");
+    const firstLine = formatCollabBlockLine(block, segments[0] ?? "", depth);
+    if (firstLine) lines.push(firstLine);
+    if (!isCode) {
+      for (const seg of segments.slice(1)) {
+        const trimmedSeg = seg.trim();
+        if (trimmedSeg) {
+          lines.push(`${collabContinuationPrefix(type, depth)}${trimmedSeg}`);
+        }
+      }
+    }
+    const nested = block.children ? childIds(childrenMap[block.children]) : [];
+    for (const childId of nested) walk(childId, depth + 1);
+  };
+
+  for (const blockId of orderedRootChildren) walk(blockId, 0);
+
+  // CMS fields only count inside the leading metadata block — bolding a
+  // `Key: value` line that appears in body prose would let the adapters'
+  // field parsers mistake it for real metadata (and the blog parser would
+  // strip/unpublish on it). `---` fences and `_Notion…_` notes are
+  // transparent throughout the header; headings are transparent only
+  // BEFORE the first field — mirroring cmsBodyStart in appflowy-blog.
+  const rendered: string[] = [];
+  let headerOpen = true;
+  let sawField = false;
+  for (const line of lines) {
+    if (headerOpen) {
+      if (/^-{3,}$/.test(line) || /^_(?:Notion page ID|Created|Source):/i.test(line)) {
+        rendered.push(line);
+        continue;
+      }
+      if (!sawField && /^#{1,6} /.test(line)) {
+        rendered.push(line);
+        continue;
+      }
+      const field = matchCmsFieldLine(line);
+      if (field) {
+        sawField = true;
+        rendered.push(`**${field.key}**: ${field.value}`.trimEnd());
+        continue;
+      }
+      headerOpen = false;
+    }
+    rendered.push(line);
+  }
+  return rendered.join("\n\n");
+}
+
+function collabJsonDocumentFromPayload(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") return null;
+  const data = (payload as { data?: unknown }).data;
+  if (!data || typeof data !== "object") return null;
+  const collab = (data as { collab?: unknown }).collab;
+  if (collab && typeof collab === "object" && "document" in collab) {
+    return (collab as { document?: unknown }).document ?? null;
+  }
+  if ("document" in data) return (data as { document?: unknown }).document ?? null;
+  return null;
+}
+
+/** The collab JSON endpoint answered but the payload/document shape isn't
+ *  recognized — older self-hosted builds may differ, so callers may fall
+ *  back to the page-view heuristic for these (unlike transient failures). */
+class CollabJsonShapeError extends Error {}
+
+async function getDocumentFromCollabJson(workspaceId: string, viewId: string): Promise<unknown> {
+  const response = await callThrowing<unknown>(
+    `/workspace/v1/${encodeURIComponent(workspaceId)}/collab/${encodeURIComponent(viewId)}/json?collab_type=0`,
+    { timeoutMs: 15_000 }
+  );
+  const document = collabJsonDocumentFromPayload(response);
+  if (!document) throw new CollabJsonShapeError("appflowy collab json response missing document");
+  const text = renderCollabJsonDocument(document);
+  // A malformed/unexpected document shape renders as "" — treat that as a
+  // fetch failure so callers fall back to the page-view endpoint instead of
+  // caching an empty body.
+  if (!text.trim()) {
+    throw new CollabJsonShapeError("appflowy collab json rendered empty document");
+  }
+  return { text, content: [text], raw: response };
+}
+
+export async function getDocument(
+  workspaceId: string,
+  viewId: string,
+  options: GetDocumentOptions = {}
+): Promise<unknown> {
+  if (options.preferCollabJson) {
+    try {
+      return await getDocumentFromCollabJson(workspaceId, viewId);
+    } catch (e) {
+      if (e instanceof AppFlowyNotConfiguredError) throw e;
+      // Fall back to the page-view byte heuristic ONLY when the collab JSON
+      // endpoint is genuinely absent (older/self-hosted builds: 4xx) or
+      // returns an unrecognized shape. Transient failures (5xx, timeouts,
+      // network) must propagate — degrading to the heuristic can cache a
+      // metadata-only document for 24h via getDocumentAtRevision.
+      const endpointMissing =
+        e instanceof AppFlowyApiError && [400, 404, 405, 501].includes(e.status);
+      if (!endpointMissing && !(e instanceof CollabJsonShapeError)) throw e;
+    }
+  }
+
   try {
     const r = await callThrowing<{
       data?: {
@@ -545,14 +891,16 @@ const cachedDocumentsByRevision = new Map<
 async function getDocumentAtRevision(
   workspaceId: string,
   viewId: string,
-  revision: string
+  revision: string,
+  options: GetDocumentOptions = {}
 ): Promise<unknown> {
-  const key = `${workspaceId}:${viewId}:${revision}`;
+  const extractionMode = options.preferCollabJson ? "collab-json" : "page-view";
+  const key = `${workspaceId}:${viewId}:${revision}:${extractionMode}`;
   const now = Date.now();
   const cached = cachedDocumentsByRevision.get(key);
   if (cached && cached.expiresAtMs > now) return cached.value;
 
-  const value = getDocument(workspaceId, viewId)
+  const value = getDocument(workspaceId, viewId, options)
     .then(async (doc) => {
       if (!(await extractDocText(doc)).trim()) cachedDocumentsByRevision.delete(key);
       return doc;
@@ -600,14 +948,15 @@ export async function extractDocText(doc: unknown): Promise<string> {
  */
 export async function fetchViewMarkdownMap(
   workspaceId: string,
-  views: AppFlowyView[]
+  views: AppFlowyView[],
+  options: GetDocumentOptions = {}
 ): Promise<Map<string, string | null>> {
   const entries = await Promise.all(
     views.map(async (view) => {
       try {
         const doc = view.last_edited_time
-          ? await getDocumentAtRevision(workspaceId, view.view_id, view.last_edited_time)
-          : await getDocument(workspaceId, view.view_id);
+          ? await getDocumentAtRevision(workspaceId, view.view_id, view.last_edited_time, options)
+          : await getDocument(workspaceId, view.view_id, options);
         return [view.view_id, await extractDocText(doc)] as const;
       } catch {
         return [view.view_id, null] as const;
