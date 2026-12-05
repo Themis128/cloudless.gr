@@ -697,13 +697,18 @@ function renderCollabJsonDocument(document: unknown): string {
   // CMS fields only count inside the leading metadata block — bolding a
   // `Key: value` line that appears in body prose would let the adapters'
   // field parsers mistake it for real metadata (and the blog parser would
-  // strip/unpublish on it). `---` fences and `_Notion…_` notes are
-  // transparent, mirroring cmsBodyStart in appflowy-blog.
+  // strip/unpublish on it). `---` fences, `_Notion…_` notes, and leading
+  // headings are transparent — CMS pages commonly open with a title
+  // heading before the field block — mirroring cmsBodyStart's skips.
   const rendered: string[] = [];
   let headerOpen = true;
   for (const line of lines) {
     if (headerOpen) {
-      if (/^-{3,}$/.test(line) || /^_(?:Notion page ID|Created|Source):/i.test(line)) {
+      if (
+        /^-{3,}$/.test(line) ||
+        /^_(?:Notion page ID|Created|Source):/i.test(line) ||
+        /^#{1,6} /.test(line)
+      ) {
         rendered.push(line);
         continue;
       }

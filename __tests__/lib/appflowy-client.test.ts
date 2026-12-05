@@ -425,8 +425,9 @@ describe("documents + collab extraction", () => {
             page_id: "root",
             blocks: {
               root: block("root", "page", null, "", "ch"),
-              // `---` fence + `_Notion…_` note are transparent inside the
-              // header; the field after them must still be bolded.
+              // Leading heading + `---` fence + `_Notion…_` note are all
+              // transparent inside the header; fields after them bold.
+              head: block("head", "heading", "headT", "root"),
               div: block("div", "divider", null, "root"),
               note: block("note", "paragraph", "noteT", "root"),
               name: block("name", "paragraph", "nameT", "root"),
@@ -435,8 +436,9 @@ describe("documents + collab extraction", () => {
               prose: block("prose", "paragraph", "proseT", "root"),
             },
             meta: {
-              children_map: { ch: ["div", "note", "name", "body", "prose"] },
+              children_map: { ch: ["head", "div", "note", "name", "body", "prose"] },
               text_map: {
+                headT: "Doc Heading",
                 noteT: "_Notion page ID: abc123_",
                 nameT: "Name: Doc Title",
                 bodyT: "Body line.",
