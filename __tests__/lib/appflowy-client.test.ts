@@ -438,10 +438,12 @@ describe("documents + collab extraction", () => {
               body: block("body", "paragraph", "bodyT", "root"),
               // Mid-body `Key: value` prose must NOT be bolded into a field.
               prose: block("prose", "paragraph", "proseT", "root"),
+              // Literal JSON-looking strings that aren't deltas must survive.
+              weird: block("weird", "paragraph", "weirdT", "root"),
             },
             meta: {
               children_map: {
-                ch: ["head", "div", "note", "name", "sect", "late", "body", "prose"],
+                ch: ["head", "div", "note", "name", "sect", "late", "body", "prose", "weird"],
               },
               text_map: {
                 headT: "Doc Heading",
@@ -451,6 +453,7 @@ describe("documents + collab extraction", () => {
                 nameT: "Name: Doc Title",
                 bodyT: "Body line.",
                 proseT: "Status: draft notes for later",
+                weirdT: "[]",
               },
             },
           },
@@ -466,6 +469,8 @@ describe("documents + collab extraction", () => {
     expect(doc.text).toContain("Status: Published");
     expect(doc.text).toContain("Status: draft notes for later");
     expect(doc.text).not.toContain("**Status**");
+    // "[]" is valid JSON but not a delta — it must render literally.
+    expect(doc.text).toContain("[]");
   });
 
   it("getDocument preferCollabJson falls back to parent-ordering and tolerates odd text_map values", async () => {

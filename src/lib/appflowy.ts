@@ -563,14 +563,29 @@ function insertToText(insert: unknown): string {
   return String(insert);
 }
 
+function looksLikeDelta(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(
+      (part) =>
+        part !== null &&
+        typeof part === "object" &&
+        ("insert" in part || "delete" in part || "retain" in part)
+    );
+  }
+  return value !== null && typeof value === "object" && ("insert" in value || "delta" in value);
+}
+
 function textMapValueToPlainText(value: unknown): string {
   if (typeof value === "string") {
     // Some collab builds serialize deltas as JSON strings — parse those so
     // raw `[{"insert":...}]` payloads don't leak into rendered documents.
+    // Only recurse when the parsed value is actually a delta shape, so a
+    // literal `"[]"`/`"[1]"` string isn't silently dropped.
     const trimmed = value.trim();
     if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
       try {
-        return textMapValueToPlainText(JSON.parse(trimmed));
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (looksLikeDelta(parsed)) return textMapValueToPlainText(parsed);
       } catch {
         // Not JSON — fall through and return verbatim.
       }
