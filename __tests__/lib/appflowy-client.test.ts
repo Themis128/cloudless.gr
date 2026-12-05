@@ -431,14 +431,22 @@ describe("documents + collab extraction", () => {
               div: block("div", "divider", null, "root"),
               note: block("note", "paragraph", "noteT", "root"),
               name: block("name", "paragraph", "nameT", "root"),
+              // A heading AFTER a field closes the header — a `Key: value`
+              // line beyond it is body prose, not metadata.
+              sect: block("sect", "heading", "sectT", "root"),
+              late: block("late", "paragraph", "lateT", "root"),
               body: block("body", "paragraph", "bodyT", "root"),
               // Mid-body `Key: value` prose must NOT be bolded into a field.
               prose: block("prose", "paragraph", "proseT", "root"),
             },
             meta: {
-              children_map: { ch: ["head", "div", "note", "name", "body", "prose"] },
+              children_map: {
+                ch: ["head", "div", "note", "name", "sect", "late", "body", "prose"],
+              },
               text_map: {
                 headT: "Doc Heading",
+                sectT: "Section",
+                lateT: "Status: Published",
                 noteT: "_Notion page ID: abc123_",
                 nameT: "Name: Doc Title",
                 bodyT: "Body line.",
@@ -455,6 +463,7 @@ describe("documents + collab extraction", () => {
       text: string;
     };
     expect(doc.text).toContain("**Name**: Doc Title");
+    expect(doc.text).toContain("Status: Published");
     expect(doc.text).toContain("Status: draft notes for later");
     expect(doc.text).not.toContain("**Status**");
   });
