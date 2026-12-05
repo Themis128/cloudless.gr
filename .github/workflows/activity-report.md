@@ -15,7 +15,7 @@ permissions:
   copilot-requests: write
 strict: false
 engine: gemini
-model: gemini-2.5-pro
+model: gemini-3.8-flash
 # Bound runaway turns — the same 429-quota starvation pattern that hit
 # documentation-updater (2026-09-27). Account-level Copilot quota is shared
 # with IDE usage, so cap each run before retries burn the window.
