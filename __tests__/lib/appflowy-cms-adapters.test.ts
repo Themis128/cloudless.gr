@@ -296,6 +296,34 @@ describe("appflowy-blog", () => {
     expect(post?.html).toContain("Real opening line.");
   });
 
+  it("parses metadata after a leading heading but preserves headings when no fields follow", async () => {
+    configured([view("[Blog] Headed", "v1"), view("[Blog] Plain Head", "v2")]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "v1",
+          [
+            "# Display Title",
+            "**Name**: Field Title",
+            "**Status**: Published",
+            "",
+            "Body copy.",
+          ].join("\n"),
+        ],
+        ["v2", ["# Solo Heading", "", "Just body text."].join("\n")],
+      ])
+    );
+    m.markdownToHtml.mockImplementation(async (markdown: string) => `<p>${markdown}</p>`);
+    const posts = await blog.getPosts();
+    const headed = posts.find((p) => p.id === "v1");
+    expect(headed?.title).toBe("Field Title");
+    expect(headed?.html).not.toContain("Display Title");
+    expect(headed?.html).toContain("Body copy.");
+    const plain = posts.find((p) => p.id === "v2");
+    expect(plain?.html).toContain("# Solo Heading");
+    expect(plain?.html).toContain("Just body text.");
+  });
+
   it("negative checkbox glyphs beat positive keywords in Published metadata", async () => {
     configured([view("[Blog] Glyph Post", "v1")]);
     m.fetchViewMarkdownMap.mockResolvedValue(

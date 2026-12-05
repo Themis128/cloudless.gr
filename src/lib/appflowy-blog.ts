@@ -127,16 +127,36 @@ const CMS_RULE_LINE = /^-{3,}\s*$/;
 const CMS_NOTE_LINE = /^_(?:Notion page ID|Created|Source):/i;
 
 /** CMS metadata lives in a leading block of `**Key**: value` lines, optionally
- *  fenced by `---` rules and `_Notion…_` notes. Returns the index of the first
- *  real body line — anything after it (including fenced code) is content. */
+ *  fenced by `---` rules, `_Notion…_` notes, and a leading title heading.
+ *  Returns the index of the first real body line — anything after it
+ *  (including fenced code) is content. */
 function cmsBodyStart(lines: string[]): number {
-  for (let i = 0; i < lines.length; i++) {
+  let i = 0;
+  let sawMetadata = false;
+  let firstReal = -1;
+  while (i < lines.length) {
     const trimmed = lines[i].trim();
-    if (!trimmed || CMS_RULE_LINE.test(trimmed) || CMS_NOTE_LINE.test(trimmed)) continue;
-    if (metadataKeyFromLine(trimmed)) continue;
-    return i;
+    if (!trimmed || CMS_RULE_LINE.test(trimmed) || CMS_NOTE_LINE.test(trimmed)) {
+      i++;
+      continue;
+    }
+    if (firstReal < 0) firstReal = i;
+    // Headings are transparent only before the first metadata field — CMS
+    // pages may open with a title heading, but a heading with no fields
+    // after it (or after fields have started) is content and must survive.
+    if (!sawMetadata && /^#{1,6} /.test(trimmed)) {
+      i++;
+      continue;
+    }
+    if (metadataKeyFromLine(trimmed)) {
+      sawMetadata = true;
+      i++;
+      continue;
+    }
+    break;
   }
-  return lines.length;
+  if (!sawMetadata) return firstReal < 0 ? lines.length : firstReal;
+  return i;
 }
 
 /** Parse CMS metadata lines in either `**Key**: value` or `Key: value` form. */
