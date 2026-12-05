@@ -15,7 +15,7 @@ strict: false
 # Copilot premium quota exhausted 2026-11 — route inference through the
 # Anthropic API key (ANTHROPIC_API_KEY repo secret) instead of copilot-requests.
 engine: claude
-model: copilot/claude-sonnet-5
+model: copilot/claude-sonnet-5.5
 models:
   default-ai-credits-pricing:
     input: 0.10

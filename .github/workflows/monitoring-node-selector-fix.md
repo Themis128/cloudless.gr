@@ -15,7 +15,7 @@ permissions:
 strict: false
 engine: claude
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: copilot/claude-sonnet-5
+model: copilot/claude-sonnet-5.5
 models:
   default-ai-credits-pricing:
     input: 0.10
