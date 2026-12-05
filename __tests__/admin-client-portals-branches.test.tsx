@@ -452,9 +452,9 @@ describe("client-portals admin — branch coverage", () => {
     let resolveDelete: ((r: Response) => void) | null = null;
     override = (u, method) => {
       if (!u.includes("client-portals") || method !== "DELETE") return undefined;
-      return new Promise<Response>((res) => {
-        resolveDelete = res;
-      });
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      resolveDelete = resolve;
+      return promise;
     };
     const c = await renderPage();
     const btn = screen.getByRole("button", { name: "Prune expired" });
