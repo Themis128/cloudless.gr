@@ -15,7 +15,7 @@ strict: false
 # Copilot premium quota exhausted 2026-11 — route inference through the
 # Anthropic API key (ANTHROPIC_API_KEY repo secret) instead of copilot-requests.
 engine: claude
-model: sonnet
+model: copilot/claude-sonnet-4.6
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -49,7 +49,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: claude
-      model: haiku
+      model: copilot/claude-haiku-4.5
 ---
 
 # AGENTS.md Maintainer

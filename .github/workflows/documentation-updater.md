@@ -13,7 +13,7 @@ permissions:
   copilot-requests: write
 strict: false
 engine: claude
-model: sonnet
+model: copilot/claude-sonnet-4.6
 # Bound runaway turns — a 908k-token partial-execution loop on 2026-09-27
 # hit the Copilot API rate limit (429) and starved later scheduled agents.
 max-turns: 60
@@ -51,7 +51,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: claude
-      model: haiku
+      model: copilot/claude-haiku-4.5
 ---
 
 # Documentation Updater

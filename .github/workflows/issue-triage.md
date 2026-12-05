@@ -12,7 +12,7 @@ permissions:
 strict: false
 engine: claude
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: sonnet
+model: copilot/claude-sonnet-4.6
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -44,7 +44,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: claude
-      model: haiku
+      model: copilot/claude-haiku-4.5
 ---
 
 # Issue Triage
