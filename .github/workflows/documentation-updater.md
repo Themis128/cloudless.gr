@@ -13,7 +13,7 @@ permissions:
   copilot-requests: write
 strict: false
 engine: claude
-model: copilot/claude-sonnet-4.6
+model: copilot/claude-sonnet-5
 # Bound runaway turns — a 908k-token partial-execution loop on 2026-09-27
 # hit the Copilot API rate limit (429) and starved later scheduled agents.
 max-turns: 60
