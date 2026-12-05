@@ -454,7 +454,8 @@ describe("documents + collab extraction", () => {
                 lateT: "Status: Published",
                 noteT: "_Notion page ID: abc123_",
                 lcT: "excerpt: Short summary",
-                nameT: "Name: Doc Title",
+                // Soft break inside one block — each visual line is a field.
+                nameT: "Name: Doc Title\nSlug: soft-slug",
                 bodyT: "Body line.",
                 proseT: "Status: draft notes for later",
                 weirdT: "[]",
@@ -471,6 +472,7 @@ describe("documents + collab extraction", () => {
     };
     expect(doc.text).toContain("**Excerpt**: Short summary");
     expect(doc.text).toContain("**Name**: Doc Title");
+    expect(doc.text).toContain("**Slug**: soft-slug");
     expect(doc.text).toContain("Status: Published");
     expect(doc.text).toContain("Status: draft notes for later");
     expect(doc.text).not.toContain("**Status**");

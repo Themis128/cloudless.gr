@@ -726,7 +726,19 @@ function renderCollabJsonDocument(document: unknown): string {
     const externalId = typeof block.external_id === "string" ? block.external_id : "";
     const text = externalId ? textMapValueToPlainText(textMap[externalId]) : "";
     const line = formatCollabBlockLine(block, text, depth);
-    if (line) lines.push(line);
+    if (line) {
+      // Soft breaks (Shift+Enter) put `\n` inside a single block's text — CMS
+      // fields stacked that way (`Date: x\nStatus: Draft`) must still parse
+      // line-by-line. Code blocks keep their newlines as content.
+      const type = (block.ty ?? "").toLowerCase();
+      if (type !== "code" && type !== "code_block" && line.includes("\n")) {
+        for (const part of line.split("\n")) {
+          if (part) lines.push(part);
+        }
+      } else {
+        lines.push(line);
+      }
+    }
     const nested = block.children ? childIds(childrenMap[block.children]) : [];
     for (const childId of nested) walk(childId, depth + 1);
   };
