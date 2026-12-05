@@ -26,6 +26,12 @@ def wifi_connect(timeout_s=15):
 
 
 def client_loop(cl, u):
+    # keepalive so a dead peer is eventually detected even when the UART
+    # is idle and no write ever fails
+    try:
+        cl.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except OSError:
+        pass
     cl.settimeout(0.05)
     try:
         while True:
@@ -34,8 +40,11 @@ def client_loop(cl, u):
                 if not d:
                     return
                 u.write(d)
-            except OSError:
-                pass
+            except OSError as e:
+                # only swallow read-timeout (EAGAIN/ETIMEDOUT); a real
+                # error (ECONNRESET etc.) means the client is gone
+                if e.errno not in (11, 110):
+                    return
             r = u.read()
             if r:
                 try:
