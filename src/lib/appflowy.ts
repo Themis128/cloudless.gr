@@ -565,6 +565,12 @@ for (const cmsKey of CMS_FIELD_KEYS) {
   CMS_FIELD_KEY_LOOKUP.set(cmsKey.toLowerCase().replace(/[\s_-]+/g, ""), cmsKey);
 }
 
+/** True when `key` (any casing/spacing) names a known CMS field — used by
+ *  adapters to skip non-blog CMS fields in a leading metadata block. */
+export function isCmsMetadataKey(key: string): boolean {
+  return CMS_FIELD_KEY_LOOKUP.has(key.toLowerCase().replace(/[\s_-]+/g, ""));
+}
+
 function childIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);

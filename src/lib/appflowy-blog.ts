@@ -11,6 +11,7 @@
 
 import { unstable_cache } from "next/cache";
 import {
+  isCmsMetadataKey,
   listAllWorkspaces,
   listAllViewsDeep,
   markdownToHtml,
@@ -103,7 +104,7 @@ function normalizeMetadataKey(key: string): string {
   return key.toLowerCase().replace(/[\s_-]+/g, "");
 }
 
-function metadataKeyFromLine(line: string): string | null {
+function boldKeyFromLine(line: string): string | null {
   // Manual parse instead of a regex — a `Key:` pattern with optional **
   // wrappers and bounded charset is ambiguous enough for Sonar's
   // backtracking analysis, and every caller only needs the normalized key.
@@ -119,8 +120,12 @@ function metadataKeyFromLine(line: string): string | null {
   if (!keyRaw.endsWith("**")) return null;
   const keyPart = keyRaw.slice(2, -2).trim();
   if (!/^[A-Za-z][A-Za-z0-9 ]{0,60}$/.test(keyPart)) return null;
-  const key = normalizeMetadataKey(keyPart);
-  return BLOG_METADATA_KEYS.has(key) ? key : null;
+  return normalizeMetadataKey(keyPart);
+}
+
+function metadataKeyFromLine(line: string): string | null {
+  const key = boldKeyFromLine(line);
+  return key && BLOG_METADATA_KEYS.has(key) ? key : null;
 }
 
 const CMS_RULE_LINE = /^-{3,}\s*$/;
@@ -148,7 +153,12 @@ function cmsBodyStart(lines: string[]): number {
       i++;
       continue;
     }
-    if (metadataKeyFromLine(trimmed)) {
+    // Any bold `**Key**:` line naming a CMS field stays inside the header —
+    // the collab renderer bolds the full CMS_FIELD_KEYS set (Summary,
+    // Description, …), not just blog keys. Stopping at a non-blog CMS field
+    // would strand later blog fields in the body and leak the header.
+    const key = boldKeyFromLine(trimmed);
+    if (key && (BLOG_METADATA_KEYS.has(key) || isCmsMetadataKey(key))) {
       sawMetadata = true;
       i++;
       continue;

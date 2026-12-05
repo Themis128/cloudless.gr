@@ -19,15 +19,19 @@ vi.mock("next/cache", () => ({
       fn(...args),
 }));
 
-vi.mock("@/lib/appflowy", () => ({
-  isAppFlowyConfigured: m.isAppFlowyConfigured,
-  listAllWorkspaces: m.listAllWorkspaces,
-  listAllViewsDeep: m.listAllViewsDeep,
-  getDocument: m.getDocument,
-  extractDocText: m.extractDocText,
-  markdownToHtml: m.markdownToHtml,
-  fetchViewMarkdownMap: m.fetchViewMarkdownMap,
-}));
+vi.mock("@/lib/appflowy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/appflowy")>();
+  return {
+    ...actual,
+    isAppFlowyConfigured: m.isAppFlowyConfigured,
+    listAllWorkspaces: m.listAllWorkspaces,
+    listAllViewsDeep: m.listAllViewsDeep,
+    getDocument: m.getDocument,
+    extractDocText: m.extractDocText,
+    markdownToHtml: m.markdownToHtml,
+    fetchViewMarkdownMap: m.fetchViewMarkdownMap,
+  };
+});
 
 import * as blog from "@/lib/appflowy-blog";
 import * as docs from "@/lib/appflowy-docs";
@@ -115,6 +119,9 @@ describe("appflowy-blog", () => {
     ]);
     const publishedMarkdown = [
       "**Title**: Metadata Title",
+      // Non-blog CMS fields must not end the header — later blog fields
+      // (Slug, Status, …) still have to parse.
+      "**Summary**: Internal summary",
       "**Slug**: custom-slug",
       "**Excerpt**: Explicit excerpt",
       "**Date**: 2026-03-28",
@@ -174,6 +181,8 @@ describe("appflowy-blog", () => {
     expect(published?.html).toContain("Intro paragraph.");
     expect(published?.html).not.toContain("**Date**");
     expect(published?.html).not.toContain("SEO override");
+    // Non-blog CMS header fields are consumed as metadata, not body text.
+    expect(published?.html).not.toContain("Internal summary");
 
     const draft = posts.find((post) => post.id === "draft");
     expect(draft).toMatchObject({
