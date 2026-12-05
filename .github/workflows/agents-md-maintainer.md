@@ -12,10 +12,10 @@ permissions:
   issues: read
   copilot-requests: write
 strict: false
-# Copilot premium quota exhausted 2026-11 — route inference through the
-# Anthropic API key (ANTHROPIC_API_KEY repo secret) instead of copilot-requests.
-engine: claude
-model: copilot/claude-sonnet-5.5
+# 2026-12: ANTHROPIC_API_KEY dead + COPILOT_GITHUB_TOKEN revoked + CAPI outage —
+# route inference through GEMINI_API_KEY (verified live) on the gemini engine.
+engine: gemini
+model: gemini-2.5-flash
 models:
   default-ai-credits-pricing:
     input: 0.10

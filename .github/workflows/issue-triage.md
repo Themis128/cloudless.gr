@@ -10,9 +10,9 @@ permissions:
   contents: read
   copilot-requests: write
 strict: false
-engine: claude
+engine: gemini
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: copilot/claude-sonnet-5.5
+model: gemini-2.5-flash-lite
 models:
   default-ai-credits-pricing:
     input: 0.10
