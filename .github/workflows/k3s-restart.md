@@ -12,9 +12,9 @@ permissions:
   pull-requests: read
   copilot-requests: write
 strict: false
-engine: claude
+engine: gemini
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: copilot/claude-sonnet-5.5
+model: gemini-2.5-flash-lite
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -43,8 +43,8 @@ safe-outputs:
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: claude
-      model: copilot/claude-haiku-4.5
+      id: gemini
+      model: gemini-2.5-flash-lite
 ---
 
 # k3s Restart

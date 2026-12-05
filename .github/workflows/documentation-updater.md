@@ -12,8 +12,8 @@ permissions:
   issues: read
   copilot-requests: write
 strict: false
-engine: claude
-model: copilot/claude-sonnet-5.5
+engine: gemini
+model: gemini-2.5-flash
 # Bound runaway turns — a 908k-token partial-execution loop on 2026-09-27
 # hit the Copilot API rate limit (429) and starved later scheduled agents.
 max-turns: 60
@@ -50,8 +50,8 @@ safe-outputs:
     # Gemini free-tier 503s left detection with nothing to parse, which is
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
-      id: claude
-      model: copilot/claude-haiku-4.5
+      id: gemini
+      model: gemini-2.5-flash-lite
 ---
 
 # Documentation Updater
