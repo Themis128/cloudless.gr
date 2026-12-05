@@ -638,6 +638,17 @@ describe("documents + collab extraction", () => {
     expect(doc.text).toContain("**Name**: Legacy Guide");
   });
 
+  it("getDocument preferCollabJson does NOT fall back on transient collab-json failures", async () => {
+    const m = await load(USER_CFG);
+    mockFetch.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(jsonRes("boom", 500));
+    // A 5xx must propagate — falling back to the page-view heuristic could
+    // cache a degraded metadata-only document for 24h.
+    await expect(m.getDocument("w", "v", { preferCollabJson: true })).rejects.toThrow(
+      m.AppFlowyApiError
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("getDocument extracts CMS fields from encoded_collab bytes", async () => {
     const m = await load(USER_CFG);
     // CRDT dump shape: **Key**: value' — the value runs until a ' terminator.

@@ -803,18 +803,25 @@ function collabJsonDocumentFromPayload(payload: unknown): unknown {
   return null;
 }
 
+/** The collab JSON endpoint answered but the payload/document shape isn't
+ *  recognized — older self-hosted builds may differ, so callers may fall
+ *  back to the page-view heuristic for these (unlike transient failures). */
+class CollabJsonShapeError extends Error {}
+
 async function getDocumentFromCollabJson(workspaceId: string, viewId: string): Promise<unknown> {
   const response = await callThrowing<unknown>(
     `/workspace/v1/${encodeURIComponent(workspaceId)}/collab/${encodeURIComponent(viewId)}/json?collab_type=0`,
     { timeoutMs: 15_000 }
   );
   const document = collabJsonDocumentFromPayload(response);
-  if (!document) throw new Error("appflowy collab json response missing document");
+  if (!document) throw new CollabJsonShapeError("appflowy collab json response missing document");
   const text = renderCollabJsonDocument(document);
   // A malformed/unexpected document shape renders as "" — treat that as a
   // fetch failure so callers fall back to the page-view endpoint instead of
   // caching an empty body.
-  if (!text.trim()) throw new Error("appflowy collab json rendered empty document");
+  if (!text.trim()) {
+    throw new CollabJsonShapeError("appflowy collab json rendered empty document");
+  }
   return { text, content: [text], raw: response };
 }
 
@@ -828,8 +835,14 @@ export async function getDocument(
       return await getDocumentFromCollabJson(workspaceId, viewId);
     } catch (e) {
       if (e instanceof AppFlowyNotConfiguredError) throw e;
-      // Older/self-hosted AppFlowy builds may not expose the JSON endpoint;
-      // fall back to the page-view byte heuristic below.
+      // Fall back to the page-view byte heuristic ONLY when the collab JSON
+      // endpoint is genuinely absent (older/self-hosted builds: 4xx) or
+      // returns an unrecognized shape. Transient failures (5xx, timeouts,
+      // network) must propagate — degrading to the heuristic can cache a
+      // metadata-only document for 24h via getDocumentAtRevision.
+      const endpointMissing =
+        e instanceof AppFlowyApiError && [400, 404, 405, 501].includes(e.status);
+      if (!endpointMissing && !(e instanceof CollabJsonShapeError)) throw e;
     }
   }
 
