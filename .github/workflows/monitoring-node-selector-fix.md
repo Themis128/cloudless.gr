@@ -14,8 +14,8 @@ permissions:
   copilot-requests: write
 strict: false
 engine: gemini
-# flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: gemini-2.5-flash-lite
+# gemini-2.5-flash-lite is retired for new API keys ("no longer available to new users"); use the proven gemini-2.5-flash pin.
+model: gemini-2.5-flash
 models:
   default-ai-credits-pricing:
     input: 0.10
