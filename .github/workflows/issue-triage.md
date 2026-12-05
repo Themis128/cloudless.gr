@@ -12,7 +12,7 @@ permissions:
 strict: false
 engine: gemini
 # flash-lite = separate free-tier quota from gemini-2.5-flash (avoids #1485 parse_error).
-model: gemini-2.5-flash-lite
+model: gemini-3.5-flash-lite
 models:
   default-ai-credits-pricing:
     input: 0.10
@@ -44,7 +44,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: gemini
-      model: gemini-2.5-flash-lite
+      model: gemini-3.5-flash-lite
 ---
 
 # Issue Triage

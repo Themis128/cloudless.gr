@@ -52,7 +52,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: gemini
-      model: gemini-2.5-flash-lite
+      model: gemini-3.5-flash-lite
 ---
 
 # Activity Report
