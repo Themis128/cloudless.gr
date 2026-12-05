@@ -12,7 +12,6 @@ permissions:
   issues: read
   pull-requests: read
   actions: read
-  copilot-requests: write
 strict: false
 engine: copilot
 model: gpt-5.3-codex
