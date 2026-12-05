@@ -690,6 +690,17 @@ function formatCollabBlockLine(
   return `${indent}${trimmed}`;
 }
 
+/** Prefix for lines after a soft break inside one block — keeps list/quote
+ *  formatting intact instead of letting continuations render as paragraphs. */
+function collabContinuationPrefix(type: string, depth: number): string {
+  const indent = depth > 0 ? "  ".repeat(depth) : "";
+  if (type === "quote" || type === "quote_block") return `${indent}> `;
+  if (type.includes("bullet")) return `${indent}  `;
+  if (type.includes("numbered")) return `${indent}   `;
+  if (type.includes("todo")) return `${indent}      `;
+  return indent;
+}
+
 /**
  * Render the AppFlowy collab JSON tree into the same markdown-ish text shape
  * the CMS adapters already consume. The JSON endpoint exposes ordered blocks
@@ -725,18 +736,21 @@ function renderCollabJsonDocument(document: unknown): string {
     if (!block) return;
     const externalId = typeof block.external_id === "string" ? block.external_id : "";
     const text = externalId ? textMapValueToPlainText(textMap[externalId]) : "";
-    const line = formatCollabBlockLine(block, text, depth);
-    if (line) {
-      // Soft breaks (Shift+Enter) put `\n` inside a single block's text — CMS
-      // fields stacked that way (`Date: x\nStatus: Draft`) must still parse
-      // line-by-line. Code blocks keep their newlines as content.
-      const type = (block.ty ?? "").toLowerCase();
-      if (type !== "code" && type !== "code_block" && line.includes("\n")) {
-        for (const part of line.split("\n")) {
-          if (part) lines.push(part);
+    const type = (block.ty ?? "").toLowerCase();
+    const isCode = type === "code" || type === "code_block";
+    // Soft breaks (Shift+Enter) put `\n` inside a single block's text — CMS
+    // fields stacked that way (`Date: x\nStatus: Draft`) must still parse
+    // line-by-line. Code blocks keep their newlines as content; other types
+    // get continuation markers so list/quote formatting survives the split.
+    const segments = isCode ? [text] : text.split("\n");
+    const firstLine = formatCollabBlockLine(block, segments[0] ?? "", depth);
+    if (firstLine) lines.push(firstLine);
+    if (!isCode) {
+      for (const seg of segments.slice(1)) {
+        const trimmedSeg = seg.trim();
+        if (trimmedSeg) {
+          lines.push(`${collabContinuationPrefix(type, depth)}${trimmedSeg}`);
         }
-      } else {
-        lines.push(line);
       }
     }
     const nested = block.children ? childIds(childrenMap[block.children]) : [];
