@@ -15,7 +15,7 @@ permissions:
   copilot-requests: write
 strict: false
 engine: claude
-model: sonnet
+model: copilot/claude-sonnet-4.6
 # Bound runaway turns — the same 429-quota starvation pattern that hit
 # documentation-updater (2026-09-27). Account-level Copilot quota is shared
 # with IDE usage, so cap each run before retries burn the window.
@@ -52,7 +52,7 @@ safe-outputs:
     # what produced the "Threat Detection Engine Failure" noise issues.
     engine:
       id: claude
-      model: haiku
+      model: copilot/claude-haiku-4.5
 ---
 
 # Activity Report
