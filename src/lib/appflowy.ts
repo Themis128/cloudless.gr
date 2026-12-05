@@ -439,8 +439,14 @@ function extractStringsFromCollab(encoded: unknown): string {
       // Reject keys embedded in a longer key name — e.g. "Description" inside
       // "SEO Description": the boundary char is a space but the char before
       // it is still a letter, so this isn't a standalone key occurrence.
+      // Only apply when the boundary is a literal space: in binary CRDT
+      // framing the byte before a non-space boundary can coincidentally be
+      // an ASCII letter and would wrongly drop a real field.
+      const boundaryChar = latin[match.index];
       const beforeBoundary = match.index === 0 ? "" : latin[match.index - 1];
-      if (beforeBoundary && /[A-Za-z]/.test(beforeBoundary)) continue;
+      if (boundaryChar === " " && beforeBoundary && /[A-Za-z]/.test(beforeBoundary)) {
+        continue;
+      }
       const window = latin.slice(
         match.index + match[0].length,
         match.index + match[0].length + 900
