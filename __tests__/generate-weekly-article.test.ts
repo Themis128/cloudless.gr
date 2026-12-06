@@ -13,7 +13,9 @@ import {
   CATEGORIES,
   pickLruCategory,
   markdownToAppFlowyBlocks,
+  buildMetadataMarkdown,
   flattenFolderViews,
+  type GeneratedArticle,
   type RecentPost,
 } from "../scripts/generate-weekly-article";
 
@@ -222,5 +224,40 @@ describe("flattenFolderViews", () => {
   it("returns an empty array for nullish input", () => {
     expect(flattenFolderViews(null)).toEqual([]);
     expect(flattenFolderViews(undefined)).toEqual([]);
+  });
+});
+
+describe("buildMetadataMarkdown", () => {
+  const article: GeneratedArticle = {
+    title: "Test Post",
+    slug: "test-post",
+    excerpt: "An excerpt.",
+    readTime: "5 min read",
+    content: "Body",
+  };
+
+  it("emits each CMS field as its own paragraph block", () => {
+    // The CMS header parser reads leading `Key: value` lines — fields joined
+    // by a bare \n collapse into one paragraph block and every field is lost
+    // (Seer/HIGH on #2573).
+    const blocks = markdownToAppFlowyBlocks(buildMetadataMarkdown(article, "AI Marketing"));
+    expect(blocks.length).toBe(8);
+    expect(blocks[0]).toMatchObject({
+      type: "paragraph",
+      data: { delta: [{ insert: "Slug: test-post" }] },
+    });
+    const keys = blocks.map(
+      (b) => String((b.data.delta as Array<{ insert: string }>)[0].insert).split(":")[0]
+    );
+    expect(keys).toEqual([
+      "Slug",
+      "Excerpt",
+      "Author",
+      "Category",
+      "Read Time",
+      "Locale",
+      "Tags",
+      "GeneratedBy",
+    ]);
   });
 });

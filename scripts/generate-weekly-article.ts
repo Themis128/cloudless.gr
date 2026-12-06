@@ -226,7 +226,7 @@ export function pickLruCategory(recent: RecentPost[]): Category {
   )[0];
 }
 
-interface GeneratedArticle {
+export interface GeneratedArticle {
   title: string;
   slug: string;
   excerpt: string;
@@ -634,7 +634,7 @@ export function markdownToAppFlowyBlocks(md: string): AppFlowyBlock[] {
  * the publish rename to [Blog] and keeps the post hidden — that's the stuck
  * state we hit with the Aug-14 draft. Date falls back to last_edited_time.
  */
-function buildMetadataMarkdown(article: GeneratedArticle, category: Category): string {
+export function buildMetadataMarkdown(article: GeneratedArticle, category: Category): string {
   const tags = category
     .toLowerCase()
     .split(" ")
@@ -648,7 +648,10 @@ function buildMetadataMarkdown(article: GeneratedArticle, category: Category): s
     `Locale: en`,
     `Tags: ${tags}`,
     `GeneratedBy: weekly-article-draft`,
-  ].join("\n");
+  // Blank-line separated: markdownToAppFlowyBlocks joins consecutive lines
+  // into ONE paragraph block, and the site's CMS field parser only reads
+  // leading `Key: value` lines — each field must be its own block.
+  ].join("\n\n");
 }
 
 async function createDraftPage(
