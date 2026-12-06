@@ -35,9 +35,9 @@ export const staticFaqs: Faq[] = [
   },
   {
     id: "f2",
-    question: "Do you work with other cloud providers besides AWS?",
+    question: "Which cloud providers and platforms do you work with?",
     answer:
-      "Our core expertise is AWS, but we can advise on GCP and Azure architectures. Most engagements involve AWS as the primary cloud, often alongside Cloudflare for edge and CDN.",
+      "We're cloud-agnostic — AWS, GCP, and Azure architectures alike, plus Cloudflare for edge and CDN, and owned-hardware or hybrid fleets when that's the right answer. Our own production stack runs zero-cloud on owned hardware, so we recommend whatever fits your workload, never a default cloud.",
     category: "technical",
     locales: [],
   },
@@ -142,7 +142,7 @@ export const staticServices: CloudlessService[] = [
     slug: "cloud-audit",
     name: "Cloud Audit",
     description:
-      "A deep-dive into your AWS infrastructure to uncover hidden costs, security gaps, and performance bottlenecks. Delivered within 5 business days.",
+      "A deep-dive into your infrastructure — cloud, hybrid, or self-hosted — to uncover hidden costs, security gaps, and performance bottlenecks. Delivered within 5 business days.",
     price: "From €1,500",
     category: "audit",
     icon: "🔍",
@@ -160,7 +160,7 @@ export const staticServices: CloudlessService[] = [
     slug: "architecture-review",
     name: "Architecture Review",
     description:
-      "Expert evaluation of your system design against AWS Well-Architected Framework pillars: reliability, security, performance, and cost.",
+      "Expert evaluation of your system design against well-architected pillars: reliability, security, performance, and cost.",
     price: "From €2,000",
     category: "consulting",
     icon: "🏗️",
@@ -196,7 +196,7 @@ export const staticServices: CloudlessService[] = [
     slug: "monthly-retainer",
     name: "Monthly Retainer",
     description:
-      "A senior AWS-certified cloud architect on your team — available for design reviews, incident response, and ongoing cost optimisation.",
+      "A senior cloud architect on your team — available for design reviews, incident response, and ongoing cost optimisation across any platform.",
     price: "€1,500/mo",
     category: "consulting",
     icon: "🤝",
