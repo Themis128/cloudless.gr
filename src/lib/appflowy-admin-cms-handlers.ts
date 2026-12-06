@@ -8,10 +8,7 @@ type ListResult = Record<string, unknown>;
 /** Optional real write implementations; absent → the 501 stub stays. */
 export interface AppFlowyAdminWrites {
   create: (body: Record<string, unknown>) => Promise<{ view_id?: string } | null>;
-  update: (
-    pageId: string,
-    body: Record<string, unknown>
-  ) => Promise<{ view_id?: string } | null>;
+  update: (pageId: string, body: Record<string, unknown>) => Promise<{ view_id?: string } | null>;
   archive: (pageId: string) => Promise<boolean>;
 }
 
@@ -76,12 +73,18 @@ export function createAppFlowyAdminHandlers(opts: {
     try {
       const created = await writes.create(body);
       if (!created?.view_id) {
-        return NextResponse.json({ error: `Failed to create ${surface.toLowerCase()}` }, { status: 502 });
+        return NextResponse.json(
+          { error: `Failed to create ${surface.toLowerCase()}` },
+          { status: 502 }
+        );
       }
       return NextResponse.json({ view_id: created.view_id }, { status: 201 });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] POST failed`);
-      return NextResponse.json({ error: `Failed to create ${surface.toLowerCase()}` }, { status: 502 });
+      return NextResponse.json(
+        { error: `Failed to create ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 
@@ -113,7 +116,10 @@ export function createAppFlowyAdminHandlers(opts: {
       return NextResponse.json({ view_id: updated.view_id });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] PATCH failed`);
-      return NextResponse.json({ error: `Failed to update ${surface.toLowerCase()}` }, { status: 502 });
+      return NextResponse.json(
+        { error: `Failed to update ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 
@@ -135,7 +141,10 @@ export function createAppFlowyAdminHandlers(opts: {
       return NextResponse.json({ archived: true });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] DELETE failed`);
-      return NextResponse.json({ error: `Failed to archive ${surface.toLowerCase()}` }, { status: 502 });
+      return NextResponse.json(
+        { error: `Failed to archive ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 
