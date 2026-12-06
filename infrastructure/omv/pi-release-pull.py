@@ -391,23 +391,45 @@ run("sudo", "chown", "-h", f"{OWNER}:users", STANDALONE)
 
 KUBECTL = ["sudo", "k3s", "kubectl"]
 APP_VER = f"{SHA}-f{MARKER_ID}" if FORCE else SHA
-run(
-    *KUBECTL,
-    "set",
-    "env",
-    f"deployment/{DEP}",
-    "-n",
-    NS,
-    f"APP_VERSION={APP_VER}",
-    f"NEXT_PUBLIC_APP_VERSION={SHA}",
-    "NEXT_PUBLIC_AUTH_PROVIDER=d1",
-    "SSM_DISABLED=1",
-)
-run(*KUBECTL, "rollout", "restart", f"deployment/{DEP}", "-n", NS)
-run(*KUBECTL, "rollout", "status", f"deployment/{DEP}", "-n", NS, "--timeout=300s")
+# The symlink already targets NEW_REL, so a failed rollout must NOT abort via
+# run()'s sys.exit: that would leave the link on the new SHA while the pod
+# still serves the old one, and every later timer tick would then see
+# CURRENT == SHA12 and noop_already_live forever (e.g. k3s API 127.0.0.1:6443
+# refused under load). Fall through to the rollback path instead, which
+# restores PREV so the next tick retries the promote.
+rollout_ok = True
+for step in (
+    (
+        *KUBECTL,
+        "set",
+        "env",
+        f"deployment/{DEP}",
+        "-n",
+        NS,
+        f"APP_VERSION={APP_VER}",
+        f"NEXT_PUBLIC_APP_VERSION={SHA}",
+        "NEXT_PUBLIC_AUTH_PROVIDER=d1",
+        "SSM_DISABLED=1",
+    ),
+    (*KUBECTL, "rollout", "restart", f"deployment/{DEP}", "-n", NS),
+    (*KUBECTL, "rollout", "status", f"deployment/{DEP}", "-n", NS, "--timeout=300s"),
+):
+    r = run(*step, check=False)
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip().splitlines()
+        track(
+            event="error",
+            reason="rollout_failed",
+            sha12=SHA12,
+            rc=str(r.returncode),
+            cmd=" ".join(step)[:200],
+            stderr=(err[-1] if err else "")[:300],
+        )
+        rollout_ok = False
+        break
 
 health_ok = False
-for _ in range(8):
+for _ in range(8 if rollout_ok else 0):
     code, resp_body = http_get("http://127.0.0.1:30300/api/health", 8)
     try:
         d = json.loads(resp_body)

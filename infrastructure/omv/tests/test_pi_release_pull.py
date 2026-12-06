@@ -128,12 +128,34 @@ class PiReleasePullDryRun(unittest.TestCase):
         self.env["STUB_K3S_FAIL"] = "rollout"
         r = self._run()
         self.assertNotEqual(r.returncode, 0, r.stdout)
-        self.assertIn("reason=cmd_failed", r.stdout)
+        self.assertIn("reason=rollout_failed", r.stdout)
         self.assertIn("rollout restart", r.stdout)
         self.assertNotIn("promote_ok", r.stdout)
+        self.assertIn("event=rollback", r.stdout)
+        # No previous release to restore, so the link stays on NEW_REL.
         self.assertTrue(self.standalone.is_symlink())
         calls = Path(self.env["STUB_LOG"]).read_text().splitlines()
         self.assertEqual(len(calls), 2, calls)  # set env ok, rollout restart failed, stop
+
+    def test_rollout_failure_restores_prev_symlink(self) -> None:
+        # k3s API refused after the symlink flip: the link must go back to
+        # PREV, otherwise every later tick would noop_already_live while the
+        # pod still serves the old SHA.
+        releases = self.standalone.parent / "cloudless-releases"
+        prev = releases / "0123456789ab"
+        prev.mkdir(parents=True)
+        self.standalone.symlink_to("cloudless-releases/0123456789ab")
+        self.env["STUB_K3S_FAIL"] = "set"
+        r = self._run()
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("reason=rollout_failed", r.stdout)
+        self.assertIn("event=rollback", r.stdout)
+        self.assertNotIn("promote_ok", r.stdout)
+        self.assertEqual(os.readlink(self.standalone), "cloudless-releases/0123456789ab")
+        # Next tick must retry the promote, not noop.
+        r2 = self._run()
+        self.assertNotIn("noop_already_live", r2.stdout)
+        self.assertIn("pull_start", r2.stdout)
 
 
 if __name__ == "__main__":
