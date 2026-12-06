@@ -104,7 +104,7 @@ Run this loop quarterly — not once. Cloud environments drift back toward waste
 
 Internal teams can handle the first two steps. Bring in IT cost optimization services when you need architectural changes — workload migration, edge caching strategy, or a re-platform to serverless — where the savings are largest but the execution risk is real.
 
-A good engagement is short and measurable: a spend audit, a prioritized savings roadmap, and implementation support for the top items. We helped [TechFlow reduce their AWS bill by 42%](/case-studies/techflow-aws-cost-reduction) in 8 weeks using exactly this approach.
+A good engagement is short and measurable: a spend audit, a prioritized savings roadmap, and implementation support for the top items. We run our own automation fleet on exactly this approach — see the [zero-cloud case study](/case-studies/zero-cloud-automation-fleet).
 
 ## The fix is simpler than you think
 
