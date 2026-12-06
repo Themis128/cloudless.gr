@@ -45,20 +45,14 @@ async function readStore(): Promise<Report[]> {
 
 async function writeStore(reports: Report[]): Promise<void> {
   const sorted = [...reports].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
-  await writeJsonConfig(
-    CONFIG_KEY,
-    sorted.slice(0, MAX_STORED_REPORTS),
-    "Client reports store",
-  );
+  await writeJsonConfig(CONFIG_KEY, sorted.slice(0, MAX_STORED_REPORTS), "Client reports store");
 }
 
 export async function listReports(): Promise<Report[]> {
   const reports = await readStore();
-  return reports.sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
+  return reports.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 export async function getReport(id: string): Promise<Report | null> {
