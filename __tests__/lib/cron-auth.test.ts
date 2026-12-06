@@ -106,6 +106,15 @@ describe("internalWebhookAuthorized", () => {
     expect(await internalWebhookAuthorized(reqWith("content-sec"), HDR)).toBe(true);
   });
 
+  it("accepts CONTENT_WEBHOOK_SECRET even when ADMIN_ALERT_SECRET is also set", async () => {
+    mockGetConfig.mockResolvedValue({
+      ADMIN_ALERT_SECRET: "admin-sec",
+      CONTENT_WEBHOOK_SECRET: "content-sec",
+    });
+    expect(await internalWebhookAuthorized(reqWith("content-sec"), HDR)).toBe(true);
+    expect(await internalWebhookAuthorized(reqWith("admin-sec"), HDR)).toBe(true);
+  });
+
   it("accepts the deprecated NOTION_WEBHOOK_SECRET env value during transition", async () => {
     mockGetConfig.mockResolvedValue({ ADMIN_ALERT_SECRET: "admin-sec" });
     process.env.NOTION_WEBHOOK_SECRET = "legacy-sec";

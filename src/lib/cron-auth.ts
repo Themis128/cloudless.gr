@@ -45,9 +45,11 @@ export function internalWebhookSecrets(cfg: {
   ADMIN_ALERT_SECRET?: string;
   CONTENT_WEBHOOK_SECRET?: string;
 }): string[] {
-  return [internalWebhookSecret(cfg), process.env.NOTION_WEBHOOK_SECRET].filter((s): s is string =>
-    Boolean(s)
-  );
+  return [
+    cfg.ADMIN_ALERT_SECRET,
+    cfg.CONTENT_WEBHOOK_SECRET,
+    process.env.NOTION_WEBHOOK_SECRET,
+  ].filter((s): s is string => Boolean(s));
 }
 
 /**
