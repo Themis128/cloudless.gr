@@ -23,6 +23,8 @@ ALL_SECRETS = [
     "POSTIZ_API_KEY",
     "ADMIN_ALERT_SECRET",
     "CONTENT_WEBHOOK_SECRET",
+    # DEPRECATED: pre-rename name kept so senders still presenting it verify.
+    "NOTION_WEBHOOK_SECRET",
     "ESPOCRM_API_KEY",
     "ESPOCRM_BASE_URL",
     "ANTHROPIC_API_KEY",

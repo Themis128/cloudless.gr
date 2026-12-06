@@ -45,8 +45,12 @@ export async function internalWebhookAuthorized(
   headerName: string
 ): Promise<boolean> {
   const cfg = await getConfig();
-  const expected = internalWebhookSecret(cfg);
   const got = req.headers.get(headerName);
-  if (!expected || !got) return false;
-  return safeEqual(got, expected);
+  if (!got) return false;
+  // DEPRECATED: legacy senders may still present the pre-rename
+  // NOTION_WEBHOOK_SECRET value; accepted until senders rotate to canonical.
+  const candidates = [internalWebhookSecret(cfg), process.env.NOTION_WEBHOOK_SECRET].filter(
+    (s): s is string => Boolean(s)
+  );
+  return candidates.some((expected) => safeEqual(got, expected));
 }

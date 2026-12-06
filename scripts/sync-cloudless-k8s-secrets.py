@@ -18,6 +18,9 @@ SECRET_KEYS = [
     "CRON_SECRET",
     "ADMIN_ALERT_SECRET",
     "CONTENT_WEBHOOK_SECRET",
+    # DEPRECATED: pre-rename name kept in the payload so senders that still
+    # secretKeyRef it (and the receiver's transition fallback) keep working.
+    "NOTION_WEBHOOK_SECRET",
     "STRIPE_SECRET_KEY",
     "STRIPE_PUBLISHABLE_KEY",
     "STRIPE_WEBHOOK_SECRET",

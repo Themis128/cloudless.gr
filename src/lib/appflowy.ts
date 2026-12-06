@@ -961,13 +961,11 @@ async function shouldDropCachedDocument(
 // Lines written into every page by the Notion→AppFlowy migration. They are
 // metadata noise for readers and must not render on public surfaces.
 const MIGRATION_FOOTER_RE =
-  /^[*_]*\s*(Notion page ID:|Source:\s*https?:\/\/[^\s]*notion\.|Created:\s*\d{4}-\d{2}-\d{2}T).*$/gim;
+  /^_(?:Notion page ID:|Source:\s*https?:\/\/[^\s]*notion\.|Created:\s*\d{4}-\d{2}-\d{2}T)[^\n]*_\s*$/gim;
 
 function stripMigrationFooters(markdown: string): string {
-  return markdown
-    .replace(MIGRATION_FOOTER_RE, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const stripped = markdown.replace(MIGRATION_FOOTER_RE, "");
+  return (stripped === markdown ? stripped : stripped.replace(/\n{3,}/g, "\n\n")).trim();
 }
 
 export async function extractDocText(doc: unknown): Promise<string> {
