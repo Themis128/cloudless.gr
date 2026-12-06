@@ -204,9 +204,17 @@ describe("PATCH handler", () => {
 
   it("delegates to appflowyWriteNotImplemented when pageId is present", async () => {
     mockRequireAdmin.mockResolvedValue(makeAdminOk());
-    const res = await handlers.PATCH(makeReq("PATCH", { pageId: "p-1", title: "New" }));
+    const res = await handlers.PATCH(makeReq("PATCH", { pageId: "p-1", name: "New" }));
     expect(mockWriteNotImplemented).toHaveBeenCalledWith("Widgets");
     expect(res.status).toBe(501);
+  });
+
+  it("returns 400 when the required field is missing on PATCH", async () => {
+    mockRequireAdmin.mockResolvedValue(makeAdminOk());
+    const res = await handlers.PATCH(makeReq("PATCH", { pageId: "p-1", title: "New" }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("name is required");
   });
 });
 
@@ -233,5 +241,95 @@ describe("DELETE handler", () => {
     const res = await handlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
     expect(mockWriteNotImplemented).toHaveBeenCalledWith("Widgets");
     expect(res.status).toBe(501);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Writes-enabled handlers (real implementations injected via opts.writes)
+// ---------------------------------------------------------------------------
+describe("writes-enabled handlers", () => {
+  const mockWrites = {
+    create: vi.fn(),
+    update: vi.fn(),
+    archive: vi.fn(),
+  };
+  let writeHandlers: ReturnType<typeof createAppFlowyAdminHandlers>;
+
+  beforeEach(() => {
+    mockWrites.create.mockReset();
+    mockWrites.update.mockReset();
+    mockWrites.archive.mockReset();
+    writeHandlers = createAppFlowyAdminHandlers({ ...OPTS, writes: mockWrites });
+    mockRequireAdmin.mockResolvedValue(makeAdminOk());
+    mockIsConfigured.mockResolvedValue(true);
+  });
+
+  it("POST returns 201 with view_id on success", async () => {
+    mockWrites.create.mockResolvedValue({ view_id: "v-new" });
+    const res = await writeHandlers.POST(makeReq("POST", { name: "W" }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ view_id: "v-new" });
+    expect(mockWrites.create).toHaveBeenCalledWith({ name: "W" });
+  });
+
+  it("POST returns 502 when create yields no view_id", async () => {
+    mockWrites.create.mockResolvedValue(null);
+    const res = await writeHandlers.POST(makeReq("POST", { name: "W" }));
+    expect(res.status).toBe(502);
+  });
+
+  it("POST returns 502 when create throws", async () => {
+    mockWrites.create.mockRejectedValue(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await writeHandlers.POST(makeReq("POST", { name: "W" }));
+    expect(res.status).toBe(502);
+  });
+
+  it("PATCH returns 200 with view_id on success", async () => {
+    mockWrites.update.mockResolvedValue({ view_id: "v-new" });
+    const res = await writeHandlers.PATCH(
+      makeReq("PATCH", { pageId: "p-1", name: "New" })
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ view_id: "v-new" });
+    expect(mockWrites.update).toHaveBeenCalledWith("p-1", { pageId: "p-1", name: "New" });
+  });
+
+  it("PATCH returns 404 when update yields no view_id", async () => {
+    mockWrites.update.mockResolvedValue(null);
+    const res = await writeHandlers.PATCH(
+      makeReq("PATCH", { pageId: "missing", name: "New" })
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("PATCH returns 502 when update throws", async () => {
+    mockWrites.update.mockRejectedValue(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await writeHandlers.PATCH(
+      makeReq("PATCH", { pageId: "p-1", name: "New" })
+    );
+    expect(res.status).toBe(502);
+  });
+
+  it("DELETE returns 200 {archived:true} on success", async () => {
+    mockWrites.archive.mockResolvedValue(true);
+    const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ archived: true });
+    expect(mockWrites.archive).toHaveBeenCalledWith("p-1");
+  });
+
+  it("DELETE returns 404 when archive returns false", async () => {
+    mockWrites.archive.mockResolvedValue(false);
+    const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(404);
+  });
+
+  it("DELETE returns 502 when archive throws", async () => {
+    mockWrites.archive.mockRejectedValue(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(502);
   });
 });

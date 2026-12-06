@@ -1,0 +1,181 @@
+/**
+ * AppFlowy FAQ admin writes — POST/PATCH/DELETE backing for
+ * /api/admin/appflowy/faqs.
+ *
+ * AppFlowy-Cloud's REST surface cannot edit document content in place
+ * (content syncs over the collab websocket), so "edit" is implemented as
+ * create-replacement + archive-original: the new `[FAQ] <question>` page is
+ * created with the full field set, then the old page is moved to trash
+ * (recoverable) — falling back to an `[Archived] ` name prefix when the
+ * move-to-trash route is unavailable on older builds.
+ *
+ * Page body convention (parsed by mapMarkdownToFaq in appflowy-faqs.ts):
+ *   **Answer**: ...
+ *   **Category**: general|pricing|technical|process
+ *   **Locale**: en, el, fr   (comma-separated, optional)
+ *   **Published**: true|false
+ *   **Order**: number        (optional)
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  listAllWorkspaces,
+  listAllViewsDeep,
+  createPage,
+  movePageToTrash,
+  updateViewName,
+  isAppFlowyConfigured,
+  type AppFlowyBlock,
+  type AppFlowyView,
+} from "./appflowy";
+const FAQ_PREFIX = "[FAQ]";
+const ARCHIVED_PREFIX = "[Archived]";
+
+interface FaqWriteInput {
+  question: string;
+  answer?: string;
+  category?: string;
+  locales?: string[];
+  published?: boolean;
+  order?: number;
+}
+
+function normalizeInput(body: Record<string, unknown>): FaqWriteInput | null {
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (!question) return null;
+  const locales = Array.isArray(body.locales)
+    ? body.locales.filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+    : typeof body.locales === "string"
+      ? body.locales.split(",").map((l) => l.trim()).filter(Boolean)
+      : [];
+  return {
+    question,
+    answer: typeof body.answer === "string" ? body.answer : "",
+    category: typeof body.category === "string" ? body.category : "general",
+    locales,
+    published: body.published === true,
+    order: typeof body.order === "number" && Number.isFinite(body.order) ? body.order : undefined,
+  };
+}
+
+/** Field lines + answer body → AppFlowy paragraph blocks (literal `**Key**:` text). */
+function faqToBlocks(input: FaqWriteInput): AppFlowyBlock[] {
+  const lines: string[] = [];
+  const answer = (input.answer ?? "").trim();
+  if (answer) {
+    const [first, ...rest] = answer.split(/\r?\n/);
+    lines.push(`**Answer**: ${first.trim()}`);
+    for (const extra of rest) {
+      const t = extra.trim();
+      if (t) lines.push(t);
+    }
+  }
+  lines.push(`**Category**: ${input.category || "general"}`);
+  if (input.locales && input.locales.length > 0) {
+    lines.push(`**Locale**: ${input.locales.join(", ")}`);
+  }
+  lines.push(`**Published**: ${input.published ? "true" : "false"}`);
+  if (input.order !== undefined) {
+    lines.push(`**Order**: ${input.order}`);
+  }
+  return lines.map((line) => ({
+    type: "paragraph",
+    data: { delta: [{ insert: line }] },
+  }));
+}
+
+async function getWorkspaceAndViews(): Promise<{
+  workspaceId: string;
+  views: AppFlowyView[];
+} | null> {
+  if (!(await isAppFlowyConfigured())) return null;
+  const workspaces = await listAllWorkspaces();
+  const workspaceId = workspaces[0]?.workspace_id;
+  if (!workspaceId) return null;
+  const views = await listAllViewsDeep(workspaceId);
+  return { workspaceId, views };
+}
+
+/** Parent folder for FAQ pages: reuse an existing FAQ's parent, else a folder
+ *  named like "faq", else the workspace root (accepted as parent_view_id). */
+function resolveFaqParent(workspaceId: string, views: AppFlowyView[]): string {
+  const existing = views.find((v) => /^\[FAQ\]\s/i.test(v.name));
+  if (existing?.parent_view_id) return existing.parent_view_id;
+  const folder = views.find((v) => v.type === "folder" && /faq/i.test(v.name));
+  if (folder) return folder.view_id;
+  return workspaceId;
+}
+
+async function findView(
+  workspaceId: string,
+  views: AppFlowyView[],
+  pageId: string
+): Promise<AppFlowyView | null> {
+  return views.find((v) => v.view_id === pageId) ?? null;
+}
+
+/** Remove a page from the CMS listing: trash it, else prefix-rename as archived. */
+async function archiveView(workspaceId: string, view: AppFlowyView): Promise<boolean> {
+  if (await movePageToTrash(workspaceId, view.view_id)) return true;
+  const name = view.name.startsWith(ARCHIVED_PREFIX)
+    ? view.name
+    : `${ARCHIVED_PREFIX} ${view.name}`;
+  return updateViewName(workspaceId, view.view_id, name);
+}
+
+export async function createFaq(body: Record<string, unknown>): Promise<{
+  view_id?: string;
+} | null> {
+  const input = normalizeInput(body);
+  if (!input) return null;
+  const ctx = await getWorkspaceAndViews();
+  if (!ctx) return null;
+  const parentViewId = resolveFaqParent(ctx.workspaceId, ctx.views);
+  const viewId = randomUUID();
+  const page = await createPage(ctx.workspaceId, {
+    parent_view_id: parentViewId,
+    layout: 0,
+    name: `${FAQ_PREFIX} ${input.question}`,
+    page_data: { type: "page", children: faqToBlocks(input) },
+    view_id: viewId,
+    collab_id: viewId,
+  });
+  return page?.view_id ? { view_id: page.view_id } : null;
+}
+
+export async function updateFaq(
+  pageId: string,
+  body: Record<string, unknown>
+): Promise<{ view_id?: string } | null> {
+  const input = normalizeInput(body);
+  if (!input) return null;
+  const ctx = await getWorkspaceAndViews();
+  if (!ctx) return null;
+  const old = await findView(ctx.workspaceId, ctx.views, pageId);
+  if (!old) return null;
+  const parentViewId = old.parent_view_id ?? resolveFaqParent(ctx.workspaceId, ctx.views);
+  const viewId = randomUUID();
+  const page = await createPage(ctx.workspaceId, {
+    parent_view_id: parentViewId,
+    layout: 0,
+    name: `${FAQ_PREFIX} ${input.question}`,
+    page_data: { type: "page", children: faqToBlocks(input) },
+    view_id: viewId,
+    collab_id: viewId,
+  });
+  if (!page?.view_id) return null;
+  // Replacement created — retire the original so the CMS never lists both.
+  const archived = await archiveView(ctx.workspaceId, old);
+  if (!archived) {
+    console.error("[AppFlowy FAQs] replacement created but old page could not be archived:", pageId);
+  }
+  return { view_id: page.view_id };
+}
+
+export async function archiveFaq(pageId: string): Promise<boolean> {
+  const ctx = await getWorkspaceAndViews();
+  if (!ctx) return false;
+  const view = await findView(ctx.workspaceId, ctx.views, pageId);
+  if (!view) return false;
+  return archiveView(ctx.workspaceId, view);
+}
