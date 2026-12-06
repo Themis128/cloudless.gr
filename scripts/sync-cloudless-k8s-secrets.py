@@ -17,6 +17,7 @@ SECRET_KEYS = [
     "SESSION_SECRET",
     "CRON_SECRET",
     "ADMIN_ALERT_SECRET",
+    "CONTENT_WEBHOOK_SECRET",
     "STRIPE_SECRET_KEY",
     "STRIPE_PUBLISHABLE_KEY",
     "STRIPE_WEBHOOK_SECRET",
@@ -95,6 +96,12 @@ def main() -> None:
         data["MEILI_ADMIN_KEY"] = data["MEILI_MASTER_KEY"]
     if "MEILI_SEARCH_KEY" not in data and data.get("MEILI_MASTER_KEY"):
         data["MEILI_SEARCH_KEY"] = data["MEILI_MASTER_KEY"]
+    # Legacy carry-over: NOTION_WEBHOOK_SECRET was the pre-rename name for the
+    # internal-webhook secret that live senders still present. Copy its value
+    # forward so an old .env migrates onto the canonical keys.
+    if env.get("NOTION_WEBHOOK_SECRET"):
+        data.setdefault("ADMIN_ALERT_SECRET", env["NOTION_WEBHOOK_SECRET"])
+        data.setdefault("CONTENT_WEBHOOK_SECRET", env["NOTION_WEBHOOK_SECRET"])
     if "ADMIN_ALERT_SECRET" not in data and data.get("SESSION_SECRET"):
         data["ADMIN_ALERT_SECRET"] = data["SESSION_SECRET"]
     if not data.get("SESSION_SECRET") and not data.get("AUTH_SECRET"):
