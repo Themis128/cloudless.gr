@@ -126,7 +126,7 @@ export async function getCaseStudies(): Promise<CaseStudy[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const caseViews = views.filter((v) => isCaseStudyPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, caseViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, caseViews, { preferCollabJson: true });
     const caseStudies: CaseStudy[] = mapCaseStudyViews(docs, caseViews);
 
     return caseStudies.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -149,7 +149,7 @@ export async function getCaseStudyBySlug(slug: string): Promise<CaseStudyWithCon
   try {
     const views = await listAllViewsDeep(workspaceId);
     const caseViews = views.filter((v) => isCaseStudyPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, caseViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, caseViews, { preferCollabJson: true });
     for (const view of caseViews) {
       const markdown = docs.get(view.view_id) ?? "";
       const mapped = mapMarkdownToCaseStudy(
@@ -181,7 +181,7 @@ export async function getAllCaseStudiesAdmin(): Promise<CaseStudy[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const caseViews = views.filter((v) => isCaseStudyPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, caseViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, caseViews, { preferCollabJson: true });
     const caseStudies: CaseStudy[] = mapCaseStudyViews(docs, caseViews);
 
     return caseStudies.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
