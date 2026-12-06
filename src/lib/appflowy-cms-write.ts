@@ -1,0 +1,317 @@
+/**
+ * AppFlowy CMS write lane — backs the admin POST/PATCH/DELETE handlers for
+ * FAQs / Services / Case Studies / Testimonials.
+ *
+ * - Create: POST page-view with `page_data` paragraph blocks (same contract
+ *   as scripts/generate-weekly-article.ts — view_id === collab_id).
+ * - Archive: rename `<prefix> <name>` → `[Archived] <name>` — every
+ *   `is*Page` lister stops matching, so the page disappears from admin + site.
+ * - Edit: AppFlowy REST has no mid-document write (append-block is end-only,
+ *   PATCH page-view is name-only), so an edit creates the replacement page
+ *   under the original parent and archives the old one. These docs are pure
+ *   metadata paragraphs, so recreate is lossless; the returned `pageId`
+ *   is the NEW view_id.
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  createPage,
+  updateViewName,
+  getWorkspaceFolder,
+  listAllWorkspaces,
+  type AppFlowyBlock,
+} from "./appflowy";
+
+const ARCHIVED_PREFIX = "[Archived]";
+
+export interface CmsWriteSpec {
+  /** Page-name prefix, e.g. "[Service]". */
+  prefix: string;
+  /** Body field used as the page title, e.g. "name". */
+  titleField: string;
+  /** Preferred parent folder names, tried in order. */
+  folderNames: string[];
+  /** Serialize a full admin form body into "Key: value" content lines. */
+  serialize: (body: Record<string, unknown>) => string[];
+}
+
+type Body = Record<string, unknown>;
+
+const str = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v.trim() : null;
+
+const num = (v: unknown): string | null =>
+  typeof v === "number" && Number.isFinite(v) ? String(v) : null;
+
+const list = (v: unknown, sep: string): string | null => {
+  if (!Array.isArray(v)) return null;
+  const items = v
+    .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+    .map((x) => x.trim());
+  return items.length ? items.join(sep) : null;
+};
+
+const flag = (v: unknown): string | null =>
+  v === undefined || v === null ? null : v ? "✅" : "☐";
+
+function fieldLines(pairs: Array<[string, string | null]>): string[] {
+  return pairs
+    .filter((p): p is [string, string] => p[1] !== null)
+    .map(([k, v]) => `${k}: ${v}`);
+}
+
+// --- per-surface serializers -------------------------------------------------
+
+function serializeService(body: Body): string[] {
+  return fieldLines([
+    ["Name", str(body.name)],
+    ["Slug", str(body.slug)],
+    ["Description", str(body.description)],
+    ["Price", str(body.price)],
+    ["Category", str(body.category)],
+    ["Order", num(body.order)],
+    ["Features", list(body.features, "; ")],
+    ["CTA", str(body.cta)],
+    ["Icon", str(body.icon)],
+    ["StripePriceId", str(body.stripePriceId)],
+    ["Published", flag(body.published)],
+  ]);
+}
+
+function serializeFaq(body: Body): string[] {
+  return fieldLines([
+    ["Question", str(body.question)],
+    ["Answer", str(body.answer)],
+    ["Category", str(body.category)],
+    ["Locale", list(body.locales, ", ")],
+    ["Order", num(body.order)],
+    ["Published", flag(body.published)],
+  ]);
+}
+
+function serializeCaseStudy(body: Body): string[] {
+  const pairs: Array<[string, string | null]> = [
+    ["Title", str(body.title)],
+    ["Slug", str(body.slug)],
+    ["Client", str(body.client)],
+    ["Industry", str(body.industry)],
+    ["Summary", str(body.summary)],
+    ["Challenge", str(body.challenge)],
+    ["Solution", str(body.solution)],
+    ["Results", str(body.results)],
+    ["Date", str(body.date)],
+    ["Services", list(body.services, ", ")],
+    ["Tags", list(body.tags, ", ")],
+  ];
+  if (Array.isArray(body.metrics)) {
+    body.metrics.slice(0, 3).forEach((m, i) => {
+      const metric = m as { label?: unknown; value?: unknown };
+      pairs.push([`Metric${i + 1}Label`, str(metric?.label)]);
+      pairs.push([`Metric${i + 1}Value`, str(metric?.value)]);
+    });
+  }
+  pairs.push(
+    ["Featured", flag(body.featured)],
+    ["Published", flag(body.published)],
+    ["CoverImage", str(body.coverImage)]
+  );
+  return fieldLines(pairs);
+}
+
+function serializeTestimonial(body: Body): string[] {
+  return fieldLines([
+    ["Company", str(body.company)],
+    ["Role", str(body.role)],
+    ["Quote", str(body.quote)],
+    ["Service", str(body.service)],
+    ["Rating", num(body.rating)],
+    ["Featured", flag(body.featured)],
+    ["Avatar", str(body.avatar)],
+  ]);
+}
+
+export const SERVICE_WRITE_SPEC: CmsWriteSpec = {
+  prefix: "[Service]",
+  titleField: "name",
+  folderNames: ["Services"],
+  serialize: serializeService,
+};
+
+export const FAQ_WRITE_SPEC: CmsWriteSpec = {
+  prefix: "[FAQ]",
+  titleField: "question",
+  folderNames: ["FAQs"],
+  serialize: serializeFaq,
+};
+
+export const CASE_STUDY_WRITE_SPEC: CmsWriteSpec = {
+  prefix: "[CaseStudy]",
+  titleField: "title",
+  folderNames: ["Case Studies"],
+  serialize: serializeCaseStudy,
+};
+
+export const TESTIMONIAL_WRITE_SPEC: CmsWriteSpec = {
+  prefix: "[Testimonial]",
+  titleField: "name",
+  folderNames: ["General"],
+  serialize: serializeTestimonial,
+};
+
+// --- folder walk -------------------------------------------------------------
+
+interface WalkView {
+  view_id: string;
+  name: string;
+  parent_id: string;
+  isFolder: boolean;
+}
+
+function walkFolderTree(node: unknown, parentId: string, out: WalkView[]): void {
+  if (!node || typeof node !== "object") return;
+  const n = node as { view?: unknown; children?: unknown };
+  const v = (n.view ?? n) as {
+    view_id?: string;
+    name?: string;
+    layout?: number;
+    has_children?: boolean;
+    children?: unknown[];
+  };
+  const isFolder = Boolean(v.has_children) || v.layout === 1;
+  if (v.view_id && v.name) {
+    out.push({ view_id: v.view_id, name: v.name, parent_id: parentId, isFolder });
+  }
+  const selfId = v.view_id ?? parentId;
+  if (Array.isArray(v.children)) {
+    for (const child of v.children) walkFolderTree(child, selfId, out);
+  }
+  if (n.view && Array.isArray(n.children)) {
+    for (const child of n.children) walkFolderTree(child, selfId, out);
+  }
+}
+
+interface FolderIndex {
+  rootId: string;
+  views: WalkView[];
+}
+
+async function folderIndex(workspaceId: string): Promise<FolderIndex | null> {
+  const folder = await getWorkspaceFolder(workspaceId, 10);
+  if (!folder?.view_id) return null;
+  const views: WalkView[] = [];
+  walkFolderTree(folder, "", views);
+  return { rootId: folder.view_id, views };
+}
+
+/** Parent for a new page: an existing sibling's folder, then a named folder,
+ *  then "General", then the workspace root. */
+function resolveParent(index: FolderIndex, spec: CmsWriteSpec): string {
+  const sibling = index.views.find(
+    (v) => !v.isFolder && v.name.startsWith(`${spec.prefix} `)
+  );
+  if (sibling?.parent_id) return sibling.parent_id;
+  for (const folderName of [...spec.folderNames, "General"]) {
+    const folder = index.views.find(
+      (v) => v.isFolder && v.name.trim().toLowerCase() === folderName.toLowerCase()
+    );
+    if (folder) return folder.view_id;
+  }
+  return index.rootId;
+}
+
+function linesToBlocks(lines: string[]): AppFlowyBlock[] {
+  // One paragraph block per field — the CMS field parsers read `Key: value`
+  // per block/line; merging lines into one paragraph would hide fields.
+  return lines.map((line) => ({ type: "paragraph", data: { delta: [{ insert: line }] } }));
+}
+
+// --- ops ---------------------------------------------------------------------
+
+async function primaryWorkspaceId(): Promise<string | null> {
+  const workspaces = await listAllWorkspaces();
+  return workspaces[0]?.workspace_id ?? null;
+}
+
+/**
+ * Create a CMS page. Returns `{ view_id }`, or `conflict: true` when a live
+ * page with the same prefixed name already exists. `null` on API failure.
+ */
+export async function createCmsPage(
+  spec: CmsWriteSpec,
+  body: Body
+): Promise<{ view_id: string } | { conflict: true } | null> {
+  const title = str(body[spec.titleField]);
+  if (!title) return null;
+  const workspaceId = await primaryWorkspaceId();
+  if (!workspaceId) return null;
+  const index = await folderIndex(workspaceId);
+  if (!index) return null;
+
+  const pageName = `${spec.prefix} ${title}`;
+  if (index.views.some((v) => !v.isFolder && v.name === pageName)) {
+    return { conflict: true };
+  }
+
+  const viewId = randomUUID();
+  const created = await createPage(workspaceId, {
+    parent_view_id: resolveParent(index, spec),
+    layout: 0,
+    name: pageName,
+    page_data: { type: "page", children: linesToBlocks(spec.serialize(body)) },
+    view_id: viewId,
+    collab_id: viewId,
+  });
+  return created ? { view_id: created.view_id } : null;
+}
+
+/**
+ * Edit a CMS page = create the replacement under the same parent, then
+ * archive the original. Returns the NEW view_id; `notFound: true` when the
+ * old page is gone; `null` on API failure.
+ */
+export async function replaceCmsPage(
+  spec: CmsWriteSpec,
+  viewId: string,
+  body: Body
+): Promise<{ view_id: string } | { notFound: true } | null> {
+  const title = str(body[spec.titleField]);
+  const workspaceId = await primaryWorkspaceId();
+  if (!title || !workspaceId) return null;
+  const index = await folderIndex(workspaceId);
+  if (!index) return null;
+  const old = index.views.find((v) => v.view_id === viewId);
+  if (!old) return { notFound: true };
+
+  const newViewId = randomUUID();
+  const created = await createPage(workspaceId, {
+    parent_view_id: old.parent_id || index.rootId,
+    layout: 0,
+    name: `${spec.prefix} ${title}`,
+    page_data: { type: "page", children: linesToBlocks(spec.serialize(body)) },
+    view_id: newViewId,
+    collab_id: newViewId,
+  });
+  if (!created) return null;
+
+  const stripped = old.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
+  await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
+  return { view_id: created.view_id };
+}
+
+/**
+ * Archive a CMS page by renaming it out of its `[prefix]` (every lister stops
+ * matching). `notFound` when the view is gone or already archived.
+ */
+export async function archiveCmsPage(
+  workspaceId: string,
+  viewId: string
+): Promise<{ ok: true } | { notFound: true } | null> {
+  const index = await folderIndex(workspaceId);
+  if (!index) return null;
+  const view = index.views.find((v) => v.view_id === viewId);
+  if (!view || view.name.startsWith(ARCHIVED_PREFIX)) return { notFound: true };
+  const stripped = view.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
+  const renamed = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
+  return renamed ? { ok: true } : null;
+}
+

@@ -1138,9 +1138,10 @@ export async function updateViewName(
   name: string
 ): Promise<boolean> {
   try {
-    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view`, {
+    // PATCH on the collection resource is 405 — the route is /page-view/{id}.
+    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view/${viewId}`, {
       method: "PATCH",
-      body: JSON.stringify({ view_id: viewId, name }),
+      body: JSON.stringify({ name }),
     });
     cachedViewsByWorkspace.delete(workspaceId);
     return res.ok;

@@ -27,6 +27,7 @@ vi.mock("@/lib/api-auth", () => ({
 
 vi.mock("@/lib/appflowy", () => ({
   isAppFlowyConfigured: async () => true,
+  listAllWorkspaces: async () => [{ workspace_id: "ws1" }],
 }));
 
 const { writeNotImplementedMock } = vi.hoisted(() => ({
@@ -35,6 +36,16 @@ const { writeNotImplementedMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/appflowy-admin-stub", () => ({
   appflowyWriteNotImplemented: (surface: string) => writeNotImplementedMock(surface),
+}));
+
+vi.mock("@/lib/appflowy-cms-write", () => ({
+  createCmsPage: async () => ({ view_id: "new-page" }),
+  replaceCmsPage: async () => ({ view_id: "new-page" }),
+  archiveCmsPage: async () => ({ ok: true }),
+  SERVICE_WRITE_SPEC: { prefix: "[Service]", titleField: "name", folderNames: ["Services"], serialize: () => [] },
+  FAQ_WRITE_SPEC: { prefix: "[FAQ]", titleField: "question", folderNames: ["FAQs"], serialize: () => [] },
+  CASE_STUDY_WRITE_SPEC: { prefix: "[CaseStudy]", titleField: "title", folderNames: ["Case Studies"], serialize: () => [] },
+  TESTIMONIAL_WRITE_SPEC: { prefix: "[Testimonial]", titleField: "name", folderNames: ["General"], serialize: () => [] },
 }));
 
 vi.mock("@/lib/appflowy-case-studies", () => ({
@@ -164,12 +175,12 @@ describe("AppFlowy admin CMS routes", () => {
       expect(getRes.status).toBe(200);
       expect((await getRes.json())[s.listKey]).toHaveLength(1);
 
-      // valid body → reaches createRequired.read then the write stub
+      // valid body → createRequired.read then the AppFlowy write lane
       const postOk = await mod.POST(
         adminReq(base, { method: "POST", body: JSON.stringify(s.body) }),
       );
-      expect(postOk.status).toBe(501);
-      expect(writeNotImplementedMock).toHaveBeenCalled();
+      expect(postOk.status).toBe(201);
+      expect(writeNotImplementedMock).not.toHaveBeenCalled();
 
       const postBad = await mod.POST(
         adminReq(base, { method: "POST", body: JSON.stringify({}) }),
@@ -187,7 +198,7 @@ describe("AppFlowy admin CMS routes", () => {
       const delOk = await mod.DELETE(
         adminReq(`${base}?pageId=pg1`, { method: "DELETE" }),
       );
-      expect(delOk.status).toBe(501);
+      expect(delOk.status).toBe(200);
     });
   }
 });
