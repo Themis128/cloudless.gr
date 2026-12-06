@@ -7,7 +7,9 @@
  * through the public render path.
  *
  * Editorial state is encoded in the page name prefix:
- *   [Draft] / [Review] / [Archived] / bare title = Published
+ *   [Draft] / [Review] / [Archived] / [Blog] = Published
+ * (src/lib/appflowy-blog.ts `isBlogPage` only lists prefixed pages — a bare
+ * title is invisible on the public blog AND in the admin table.)
  *
  * All functions read AppFlowy config from SSM/env. They return [] / null on
  * any failure and log the error — never throw — so a transient AppFlowy
@@ -72,11 +74,18 @@ function isEditorialPage(name: string): boolean {
   return /^\[(Review|Draft|Archived)\]\s/i.test(name);
 }
 
+/** Any blog page incl. published — for lookups (unpublish) that must resolve
+ *  a live post's slug, not just the pending-drafts queue. */
+function isBlogPage(name: string): boolean {
+  return /^\[(Blog|Review|Draft|Archived)\]\s/i.test(name);
+}
+
 function getStatusFromName(name: string): AppFlowyBlogStatus | "" {
+  if (/^\[Blog\]\s/i.test(name)) return "Published";
   if (/^\[Review\]\s/i.test(name)) return "In Review";
   if (/^\[Draft\]\s/i.test(name)) return "Draft";
   if (/^\[Archived\]\s/i.test(name)) return "Archived";
-  /* v8 ignore next -- unreachable: callers only pass names matching isEditorialPage's same 3 prefixes */
+  /* v8 ignore next -- unreachable: callers only pass names matching isBlogPage's prefixes */
   return "";
 }
 
@@ -172,13 +181,13 @@ export async function findEditorialPost(idOrSlug: string): Promise<AppFlowyBlogD
     const views = await listAllViewsDeep(workspaceId);
 
     const view = views.find((v) => v.view_id === trimmed);
-    if (view && isEditorialPage(view.name)) {
+    if (view && isBlogPage(view.name)) {
       const doc = await getDocument(workspaceId, view.view_id);
       const text = await extractDocText(doc);
       return toDraft(view.view_id, view.name, parseBlogFields(text), view.last_edited_time);
     }
 
-    for (const v of views.filter((x) => isEditorialPage(x.name))) {
+    for (const v of views.filter((x) => isBlogPage(x.name))) {
       try {
         const doc = await getDocument(workspaceId, v.view_id);
         const text = await extractDocText(doc);
@@ -212,7 +221,7 @@ function statusToName(title: string, status: AppFlowyBlogStatus): string {
     case "Archived":
       return `[Archived] ${clean}`;
     case "Published":
-      return clean;
+      return `[Blog] ${clean}`;
     default:
       return clean;
   }
@@ -220,7 +229,7 @@ function statusToName(title: string, status: AppFlowyBlogStatus): string {
 
 /**
  * Flip editorial status by renaming the AppFlowy page prefix
- * ([Draft] / [Review] / [Archived] / bare title = Published).
+ * ([Draft] / [Review] / [Archived] / [Blog] = Published).
  */
 export async function setEditorialStatus(
   pageId: string,

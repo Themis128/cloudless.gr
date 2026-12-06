@@ -1244,7 +1244,7 @@ async function handleDraftRerun(payload: SlashCommandPayload): Promise<Response>
 //   send <slug|page-id>     — flip Status to "In Review" + dispatch the
 //                             weekly-newsletter.yml workflow which:
 //                               · renders the page to HTML/text
-//                               · strips [Review] prefix in AppFlowy (= published)
+//                               · renames [Review] → [Blog] in AppFlowy (= published)
 //                               · revalidates /blog/[slug] on the live site
 //                               · POSTs the rendered email to
 //                                 /api/newsletter/send → SES → subscribers
