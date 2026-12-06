@@ -24,6 +24,7 @@ import {
   createPage,
   movePageToTrash,
   updateViewName,
+  fetchViewMarkdownMap,
   isAppFlowyConfigured,
   type AppFlowyBlock,
   type AppFlowyView,
@@ -146,6 +147,50 @@ export async function createFaq(body: Record<string, unknown>): Promise<{
   return page?.view_id ? { view_id: page.view_id } : null;
 }
 
+/** Minimal single-line field reader matching the page body convention. */
+function readField(markdown: string, key: string): string {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`\\*\\*${escapedKey}\\*\\*:\\s*(.+)`, "i").exec(markdown);
+  return match?.[1]?.trim() ?? "";
+}
+
+interface OriginalFaqFields {
+  published?: boolean;
+  order?: number;
+  category?: string;
+  locales?: string[];
+}
+
+/** Read the editorial fields of the page being replaced so updateFaq can
+ *  preserve whatever the edit payload does not carry — the replacement is
+ *  built from scratch, so anything not merged here is silently lost (sentry:
+ *  dropped order + drafts silently published). */
+async function readOriginalFields(
+  workspaceId: string,
+  view: AppFlowyView
+): Promise<OriginalFaqFields> {
+  try {
+    const docs = await fetchViewMarkdownMap(workspaceId, [view], { preferCollabJson: true });
+    const markdown = docs.get(view.view_id);
+    if (!markdown) return {};
+    const publishedRaw = readField(markdown, "Published").toLowerCase();
+    const orderRaw = readField(markdown, "Order");
+    const localesRaw = readField(markdown, "Locale");
+    return {
+      published: publishedRaw
+        ? publishedRaw === "true" || publishedRaw === "yes" || publishedRaw === "\u2705"
+        : undefined,
+      order: orderRaw && Number.isFinite(parseInt(orderRaw, 10)) ? parseInt(orderRaw, 10) : undefined,
+      category: readField(markdown, "Category") || undefined,
+      locales: localesRaw
+        ? localesRaw.split(",").map((l) => l.trim()).filter(Boolean)
+        : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 export async function updateFaq(
   pageId: string,
   body: Record<string, unknown>
@@ -156,13 +201,25 @@ export async function updateFaq(
   if (!ctx) return null;
   const old = await findView(ctx.workspaceId, ctx.views, pageId);
   if (!old) return null;
+  const original = await readOriginalFields(ctx.workspaceId, old);
+  const merged: FaqWriteInput = {
+    ...input,
+    published: "published" in body ? input.published : (original.published ?? input.published),
+    order: input.order !== undefined ? input.order : original.order,
+    category:
+      typeof body.category === "string" ? input.category : (original.category ?? input.category),
+    locales:
+      Array.isArray(body.locales) || typeof body.locales === "string"
+        ? input.locales
+        : (original.locales ?? input.locales),
+  };
   const parentViewId = old.parent_view_id ?? resolveFaqParent(ctx.workspaceId, ctx.views);
   const viewId = randomUUID();
   const page = await createPage(ctx.workspaceId, {
     parent_view_id: parentViewId,
     layout: 0,
     name: `${FAQ_PREFIX} ${input.question}`,
-    page_data: { type: "page", children: faqToBlocks(input) },
+    page_data: { type: "page", children: faqToBlocks(merged) },
     view_id: viewId,
     collab_id: viewId,
   });

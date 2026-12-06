@@ -45,6 +45,24 @@ function parseField(markdown: string, key: string): string {
   return match?.[1]?.trim() ?? "";
 }
 
+/** Multi-paragraph answer extraction: the write side emits continuation lines
+ *  as separate paragraph blocks after the `**Answer**:` line, so a single-line
+ *  parseField lookup truncates every multi-line answer on read-back. Collect
+ *  the Answer paragraph plus following paragraphs up to the next editorial
+ *  field paragraph (Category/Locale/Published/Order). */
+function parseAnswer(markdown: string): string {
+  const paras = markdown.split(/\r?\n\r?\n/);
+  const startIdx = paras.findIndex((p) => /^\s*\*\*Answer\*\*:/im.test(p));
+  if (startIdx === -1) return "";
+  const first = paras[startIdx].replace(/^\s*\*\*Answer\*\*:\s*/im, "");
+  const parts = [first.trimEnd()];
+  for (const p of paras.slice(startIdx + 1)) {
+    if (/^\s*\*\*(Category|Locale|Published|Order)\*\*:/im.test(p)) break;
+    parts.push(p);
+  }
+  return parts.join("\n\n").trim();
+}
+
 async function getPrimaryWorkspaceId(): Promise<string | null> {
   try {
     const workspaces = await listAllWorkspaces();
@@ -74,7 +92,7 @@ function mapMarkdownToFaq(
   return {
     id: viewId,
     question: stripPrefix(viewName),
-    answer: parseField(markdown, "Answer") || markdown || "",
+    answer: parseAnswer(markdown) || parseField(markdown, "Answer") || markdown || "",
     category: (parseField(markdown, "Category") || "general") as FaqCategory,
     locales,
     published,
