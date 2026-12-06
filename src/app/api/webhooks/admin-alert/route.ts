@@ -20,9 +20,8 @@
  * in Slack/ntfy doesn't loop the caller into infinite retries.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { getConfig } from "@/lib/ssm-config";
-import { internalWebhookSecret } from "@/lib/cron-auth";
+import { internalWebhookSecrets, safeEqual } from "@/lib/cron-auth";
 import { notifyAdmin, type AdminAlertSeverity } from "@/lib/admin-alerts";
 
 export const dynamic = "force-dynamic";
@@ -54,13 +53,6 @@ function isValid(body: unknown): body is AdminAlertBody {
   );
 }
 
-function safeEq(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-}
-
 export async function POST(req: NextRequest) {
   const provided = req.headers.get("x-cloudless-alert-secret") ?? "";
   if (!provided) {
@@ -68,12 +60,12 @@ export async function POST(req: NextRequest) {
   }
 
   const cfg = await getConfig();
-  const expected = internalWebhookSecret(cfg);
-  if (!expected) {
+  const secrets = internalWebhookSecrets(cfg);
+  if (secrets.length === 0) {
     // No secret configured anywhere — refuse rather than open up the endpoint.
     return NextResponse.json({ error: "receiver_not_configured" }, { status: 503 });
   }
-  if (!safeEq(provided, expected)) {
+  if (!secrets.some((s) => safeEqual(provided, s))) {
     return NextResponse.json({ error: "bad_secret" }, { status: 401 });
   }
 

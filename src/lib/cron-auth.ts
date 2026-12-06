@@ -37,6 +37,20 @@ export function internalWebhookSecret(cfg: {
 }
 
 /**
+ * All accepted internal-webhook secret values: canonical + CONTENT fallback +
+ * DEPRECATED pre-rename NOTION_WEBHOOK_SECRET env value (legacy senders).
+ * Use this (not internalWebhookSecret) wherever a presented token is verified.
+ */
+export function internalWebhookSecrets(cfg: {
+  ADMIN_ALERT_SECRET?: string;
+  CONTENT_WEBHOOK_SECRET?: string;
+}): string[] {
+  return [internalWebhookSecret(cfg), process.env.NOTION_WEBHOOK_SECRET].filter((s): s is string =>
+    Boolean(s)
+  );
+}
+
+/**
  * Header-secret check for internal webhooks: compares the named header
  * against internalWebhookSecret() with a timing-safe comparison.
  */
@@ -47,10 +61,5 @@ export async function internalWebhookAuthorized(
   const cfg = await getConfig();
   const got = req.headers.get(headerName);
   if (!got) return false;
-  // DEPRECATED: legacy senders may still present the pre-rename
-  // NOTION_WEBHOOK_SECRET value; accepted until senders rotate to canonical.
-  const candidates = [internalWebhookSecret(cfg), process.env.NOTION_WEBHOOK_SECRET].filter(
-    (s): s is string => Boolean(s)
-  );
-  return candidates.some((expected) => safeEqual(got, expected));
+  return internalWebhookSecrets(cfg).some((expected) => safeEqual(got, expected));
 }
