@@ -1151,15 +1151,12 @@ export async function appendBlockToPage(
 }
 
 /** Move a page/view to the workspace trash (AppFlowy "archive" — recoverable). */
-export async function movePageToTrash(
-  workspaceId: string,
-  viewId: string
-): Promise<boolean> {
+export async function movePageToTrash(workspaceId: string, viewId: string): Promise<boolean> {
   try {
-    const res = await appflowyFetch(
-      `/workspace/${workspaceId}/page-view/${viewId}/move-to-trash`,
-      { method: "POST", body: JSON.stringify({}) }
-    );
+    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view/${viewId}/move-to-trash`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       console.error("[appflowy] movePageToTrash failed:", res.status, body.slice(0, 200));

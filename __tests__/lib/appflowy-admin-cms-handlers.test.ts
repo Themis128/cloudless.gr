@@ -287,9 +287,7 @@ describe("writes-enabled handlers", () => {
 
   it("PATCH returns 200 with view_id on success", async () => {
     mockWrites.update.mockResolvedValue({ view_id: "v-new" });
-    const res = await writeHandlers.PATCH(
-      makeReq("PATCH", { pageId: "p-1", name: "New" })
-    );
+    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "p-1", name: "New" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ view_id: "v-new" });
     expect(mockWrites.update).toHaveBeenCalledWith("p-1", { pageId: "p-1", name: "New" });
@@ -297,18 +295,14 @@ describe("writes-enabled handlers", () => {
 
   it("PATCH returns 404 when update yields no view_id", async () => {
     mockWrites.update.mockResolvedValue(null);
-    const res = await writeHandlers.PATCH(
-      makeReq("PATCH", { pageId: "missing", name: "New" })
-    );
+    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "missing", name: "New" }));
     expect(res.status).toBe(404);
   });
 
   it("PATCH returns 502 when update throws", async () => {
     mockWrites.update.mockRejectedValue(new Error("boom"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await writeHandlers.PATCH(
-      makeReq("PATCH", { pageId: "p-1", name: "New" })
-    );
+    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "p-1", name: "New" }));
     expect(res.status).toBe(502);
   });
 

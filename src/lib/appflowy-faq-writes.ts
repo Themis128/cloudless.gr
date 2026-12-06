@@ -46,7 +46,10 @@ function normalizeInput(body: Record<string, unknown>): FaqWriteInput | null {
   const locales = Array.isArray(body.locales)
     ? body.locales.filter((l): l is string => typeof l === "string" && l.trim().length > 0)
     : typeof body.locales === "string"
-      ? body.locales.split(",").map((l) => l.trim()).filter(Boolean)
+      ? body.locales
+          .split(",")
+          .map((l) => l.trim())
+          .filter(Boolean)
       : [];
   return {
     question,
@@ -167,7 +170,10 @@ export async function updateFaq(
   // Replacement created — retire the original so the CMS never lists both.
   const archived = await archiveView(ctx.workspaceId, old);
   if (!archived) {
-    console.error("[AppFlowy FAQs] replacement created but old page could not be archived:", pageId);
+    console.error(
+      "[AppFlowy FAQs] replacement created but old page could not be archived:",
+      pageId
+    );
   }
   return { view_id: page.view_id };
 }
