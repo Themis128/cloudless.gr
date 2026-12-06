@@ -888,7 +888,7 @@ const cachedDocumentsByRevision = new Map<
   { value: Promise<unknown>; expiresAtMs: number }
 >();
 
-async function getDocumentAtRevision(
+export async function getDocumentAtRevision(
   workspaceId: string,
   viewId: string,
   revision: string,

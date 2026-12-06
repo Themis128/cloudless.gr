@@ -1,9 +1,12 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as appflowy from "@/lib/appflowy";
 
 vi.mock("@/lib/appflowy", () => ({
   isAppFlowyConfigured: vi.fn().mockResolvedValue(false),
   listWorkspaceViews: vi.fn().mockResolvedValue([]),
+  listAllWorkspaces: vi.fn().mockRejectedValue(new Error("not configured")),
   getDocument: vi.fn().mockResolvedValue(null),
+  getDocumentAtRevision: vi.fn().mockResolvedValue(null),
   extractDocText: vi.fn().mockResolvedValue(""),
   markdownToHtml: vi.fn().mockResolvedValue(""),
 }));
@@ -57,6 +60,50 @@ describe("appflowy-docs (AppFlowy not configured)", () => {
     const result = await getDocContentWithToc("any-id");
     expect(result.html).toBe("");
     expect(Array.isArray(result.toc)).toBe(true);
+    expect(result.toc).toHaveLength(0);
+  });
+});
+
+describe("getDocContentWithToc (configured)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("uses the revision-aware collab-json path when a revision is provided", async () => {
+    vi.mocked(appflowy.listAllWorkspaces).mockResolvedValueOnce([
+      { workspace_id: "ws-1" } as never,
+    ]);
+    vi.mocked(appflowy.getDocumentAtRevision).mockResolvedValueOnce({
+      text: "raw",
+      content: [],
+      raw: {},
+    });
+    vi.mocked(appflowy.extractDocText).mockResolvedValueOnce("## Heading\n\nBody");
+    vi.mocked(appflowy.markdownToHtml).mockResolvedValueOnce("<h2>Heading</h2><p>Body</p>");
+
+    const result = await getDocContentWithToc("doc-1", "rev-9");
+
+    expect(appflowy.getDocumentAtRevision).toHaveBeenCalledWith("ws-1", "doc-1", "rev-9", {
+      preferCollabJson: true,
+    });
+    expect(appflowy.getDocument).not.toHaveBeenCalled();
+    expect(result.html).toBe("<h2>Heading</h2><p>Body</p>");
+    expect(result.toc).toEqual([{ blockId: "heading", text: "Heading", level: 2 }]);
+  });
+
+  it("falls back to uncached getDocument when no revision is provided", async () => {
+    vi.mocked(appflowy.listAllWorkspaces).mockResolvedValueOnce([
+      { workspace_id: "ws-1" } as never,
+    ]);
+    vi.mocked(appflowy.getDocument).mockResolvedValueOnce({ text: "raw" });
+    vi.mocked(appflowy.extractDocText).mockResolvedValueOnce("Body only");
+    vi.mocked(appflowy.markdownToHtml).mockResolvedValueOnce("<p>Body only</p>");
+
+    const result = await getDocContentWithToc("doc-2");
+
+    expect(appflowy.getDocument).toHaveBeenCalledWith("ws-1", "doc-2", {
+      preferCollabJson: true,
+    });
+    expect(appflowy.getDocumentAtRevision).not.toHaveBeenCalled();
+    expect(result.html).toBe("<p>Body only</p>");
     expect(result.toc).toHaveLength(0);
   });
 });
