@@ -83,6 +83,47 @@ describe("getServices — configured", () => {
     });
   });
 
+  it("collects features spread across continuation lines", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Cloud Audit" }]);
+    extractDocText.mockResolvedValue(
+      [
+        "**Price**: From €1,500",
+        "**Slug**: cloud-audit",
+        "**Features**: Full cost breakdown by service and team",
+        "Security misconfiguration report",
+        "Performance & latency analysis",
+        "Prioritised remediation roadmap; 90-day follow-up check",
+        "_Source: https://app.notion.com/p/x_",
+        "**Description**: Deep infra review",
+      ].join("\n")
+    );
+    const services = await getServices();
+    expect(services[0].features).toEqual([
+      "Full cost breakdown by service and team",
+      "Security misconfiguration report",
+      "Performance & latency analysis",
+      "Prioritised remediation roadmap",
+      "90-day follow-up check",
+    ]);
+    expect(services[0].slug).toBe("cloud-audit");
+  });
+
+  it("stops feature collection at blank lines", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] S" }]);
+    extractDocText.mockResolvedValue(
+      ["**Features**: one", "two", "", "stray body text"].join("\n")
+    );
+    expect((await getServices())[0].features).toEqual(["one", "two"]);
+  });
+
+  it("returns no features when the Features key is absent", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] S" }]);
+    extractDocText.mockResolvedValue(
+      ["plain intro line", "**Price**: €10", "after field"].join("\n")
+    );
+    expect((await getServices())[0].features).toEqual([]);
+  });
+
   it("applies slugify + defaults when fields are missing", async () => {
     listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] My Cool Service!" }]);
     extractDocText.mockResolvedValue("");
