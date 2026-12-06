@@ -108,6 +108,17 @@ describe("createFaq", () => {
     expect(m.createPage.mock.calls[0][1].parent_view_id).toBe(WS);
   });
 
+  it("accepts locales as a comma-separated string", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([]);
+    m.createPage.mockResolvedValue({ view_id: "n-loc" });
+    await createFaq({ question: "Q?", locales: "en, el,,fr" });
+    const texts = m.createPage.mock.calls[0][1].page_data.children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    expect(texts).toContain("**Locale**: en, el, fr");
+  });
+
   it("returns null when createPage yields no view_id", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([]);
@@ -159,8 +170,29 @@ describe("updateFaq", () => {
     expect(m.movePageToTrash).not.toHaveBeenCalled();
   });
 
-  it("returns null when not configured", async () => {
+  it("returns null for a missing question and when unconfigured", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([]);
+    expect(await updateFaq("faq-1", {})).toBeNull();
     expect(await updateFaq("x", { question: "Q?" })).toBeNull();
+    m.isAppFlowyConfigured.mockResolvedValue(false);
+    expect(await updateFaq("x", { question: "Q?" })).toBeNull();
+  });
+
+  it("still returns the new view_id when the old page cannot be archived", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(false);
+    m.updateViewName.mockResolvedValue(false);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toEqual({ view_id: "new-9" });
+    expect(err).toHaveBeenCalledWith(
+      "[AppFlowy FAQs] replacement created but old page could not be archived:",
+      "faq-1"
+    );
+    err.mockRestore();
   });
 });
 
