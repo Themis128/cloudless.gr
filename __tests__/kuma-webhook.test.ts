@@ -21,7 +21,6 @@ describe("POST /api/webhooks/kuma", () => {
     vi.useRealTimers();
     mockGetConfig.mockResolvedValue({
       ADMIN_ALERT_SECRET: "test-secret",
-      NOTION_WEBHOOK_SECRET: "",
     });
     mockPost.mockResolvedValue(true);
     const mod = await import("@/app/api/webhooks/kuma/route");
@@ -90,7 +89,7 @@ describe("POST /api/webhooks/kuma", () => {
   });
 
   it("returns 503 when no webhook secret is configured", async () => {
-    mockGetConfig.mockResolvedValueOnce({ ADMIN_ALERT_SECRET: "", NOTION_WEBHOOK_SECRET: "" });
+    mockGetConfig.mockResolvedValueOnce({ ADMIN_ALERT_SECRET: "" });
     const mod = await import("@/app/api/webhooks/kuma/route");
     const res = await mod.POST(new NextRequest("http://localhost/api/webhooks/kuma", {
       method: "POST",

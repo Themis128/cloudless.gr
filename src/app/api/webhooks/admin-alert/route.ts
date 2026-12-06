@@ -13,7 +13,7 @@
  *   3. Any future cron / health check that wants phone push.
  *
  * Auth: `x-cloudless-alert-secret` header must equal SSM `ADMIN_ALERT_SECRET`
- * (falls back to `NOTION_WEBHOOK_SECRET` so existing callers can reuse their
+ * (falls back to `CONTENT_WEBHOOK_SECRET` so existing callers can reuse their
  * token until rotation). Constant-time compare to avoid timing leaks.
  *
  * Always returns 2xx unless auth fails or the body is malformed — so an outage
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
   }
 
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.NOTION_WEBHOOK_SECRET || "";
+  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
   if (!expected) {
     // No secret configured anywhere — refuse rather than open up the endpoint.
     return NextResponse.json({ error: "receiver_not_configured" }, { status: 503 });

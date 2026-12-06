@@ -27,7 +27,7 @@ export const ASSISTANT_TOOLS: AnthropicTool[] = [
   {
     name: "search_notion",
     description:
-      "Search lake-synced CMS docs via Vectorize RAG (AppFlowy). Falls back to gold SEO keywords. Not live Notion.",
+      "Search lake-synced CMS docs via Vectorize RAG (AppFlowy). Falls back to gold SEO keywords.",
     input_schema: {
       type: "object",
       properties: {

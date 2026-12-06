@@ -80,7 +80,7 @@ const coalescer = getKumaDnsCoalescer((flush) => {
 
 export async function POST(request: NextRequest) {
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.NOTION_WEBHOOK_SECRET || "";
+  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
   if (!expected) {
     return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
   }

@@ -2,7 +2,7 @@ name: Pi CMS + tunnel diag (AppFlowy env + tunnel pod)
 
 # Combined diagnostic for two things blocking migration progress:
 #   1. Why does every /api/{blog,docs,services,faqs} still report
-#      x-cms-source: notion? → Check if APPFLOWY_* env vars actually
+#      x-cms-source → Check if APPFLOWY_* env vars actually
 #      reach the pod (via cloudless-secrets or otherwise), and list
 #      the KEY NAMES in cloudless-secrets (values redacted).
 #   2. cloudflare-tunnel pod on omv-ha is in CrashLoopBackOff with
@@ -49,12 +49,6 @@ jobs:
             done
             echo '```'
             echo
-            echo "## NOTION_* env presence (for contrast)"
-            echo '```'
-            for v in NOTION_API_KEY NOTION_BLOG_DB_ID NOTION_DOCS_DB_ID NOTION_SERVICES_DB_ID NOTION_FAQS_DB_ID NOTION_CASE_STUDIES_DB_ID NOTION_TESTIMONIALS_DB_ID; do
-              n=$(kubectl exec -n cloudless "$POD" -- printenv "$v" 2>/dev/null | wc -c)
-              echo "$v: $([ "$n" -gt 1 ] && echo "present ($((n-1)) chars)" || echo "MISSING")"
-            done
             echo '```'
           } > appflowy.md
           cat appflowy.md

@@ -6,7 +6,7 @@
  * without needing a native MQTT client.
  *
  * Auth: shared secret in `x-mqtt-publish-secret` checked against SSM
- * `NOTION_WEBHOOK_SECRET` (reused as the generic internal-webhook secret —
+ * `ADMIN_ALERT_SECRET` (the generic internal-webhook secret —
  * same pattern used by /api/webhooks/n8n/trigger).
  *
  * Body:
@@ -32,7 +32,7 @@ const ALERTABLE_SEVERITIES: readonly AdminAlertSeverity[] = ["high", "critical"]
 
 async function verifySecret(req: NextRequest): Promise<boolean> {
   const cfg = await getConfig();
-  const expected = cfg.NOTION_WEBHOOK_SECRET;
+  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET;
   if (!expected) return false;
   const got = req.headers.get("x-mqtt-publish-secret");
   if (!got || got.length !== expected.length) return false;

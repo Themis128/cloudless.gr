@@ -217,7 +217,7 @@ jobs:
             -H "content-type: application/json" \
             --data "$payload"
         env:
-          ALERT_SECRET: ${{ secrets.NOTION_WEBHOOK_SECRET }}
+          ALERT_SECRET: ${{ secrets.ADMIN_ALERT_SECRET }}
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SEVERITY: ${{ job.status == 'success' && 'info' || 'high' }}

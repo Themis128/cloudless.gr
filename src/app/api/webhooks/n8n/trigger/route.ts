@@ -20,7 +20,7 @@
  *   }
  *
  * Auth: `x-n8n-trigger-secret` header checked against SSM
- *       `NOTION_WEBHOOK_SECRET` (reused — it's a shared "internal" secret).
+ *       `ADMIN_ALERT_SECRET` (the shared internal secret).
  *
  * Returns 200 with the n8n execution-trigger response, OR 502 on n8n
  * failure, OR 503 when n8n isn't configured (graceful — operator may not
@@ -43,7 +43,7 @@ const NAME_TO_SSM_KEY: Record<string, keyof Awaited<ReturnType<typeof getConfig>
 
 async function verifySecret(req: NextRequest): Promise<boolean> {
   const cfg = await getConfig();
-  const expected = cfg.NOTION_WEBHOOK_SECRET;
+  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET;
   if (!expected) return false;
   const got = req.headers.get("x-n8n-trigger-secret");
   if (!got || got.length !== expected.length) return false;

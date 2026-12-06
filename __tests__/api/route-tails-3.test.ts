@@ -287,7 +287,6 @@ describe("integrations/status route", () => {
       ESPOCRM_BASE_URL: "https://espo",
       ESPOCRM_API_KEY: "k",
       SLACK_BOT_TOKEN: "xoxb",
-      NOTION_API_KEY: "nt",
       POSTIZ_API_URL: "https://postiz",
       POSTIZ_API_KEY: "pk",
       APPFLOWY_API_URL: "https://af",
@@ -343,12 +342,11 @@ describe("integrations/status route", () => {
 
     const res = await statusRoute.GET(req("/api/admin/integrations/status"));
     const body = await res.json();
-    expect(body.summary.total).toBe(22);
+    expect(body.summary.total).toBe(21);
     const byId = Object.fromEntries(body.integrations.map((i: { id: string }) => [i.id, i]));
     expect(byId.stripe.status).toBe("configured");
     expect(byId.espocrm.status).toBe("degraded");
     expect(byId.slack.message).toBe("Workspace: T");
-    expect(byId.notion.status).toBe("degraded");
     expect(byId.postiz.message).toContain("/groups");
     expect(byId.appflowy.status).toBe("configured");
     expect(byId.n8n.status).toBe("degraded");

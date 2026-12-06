@@ -57,23 +57,6 @@ async function pingSlack(token: string): Promise<PingResult> {
   }
 }
 
-async function pingNotion(token: string): Promise<PingResult> {
-  try {
-    const res = await fetch("https://api.notion.com/v1/users/me", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Notion-Version": "2022-06-28",
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (res.status === 401) return { status: "degraded", message: "Token rejected (401)." };
-    if (!res.ok) return { status: "error", message: `API returned ${res.status}` };
-    return { status: "configured" };
-  } catch {
-    return { status: "error", message: "Connection failed." };
-  }
-}
-
 async function pingPostiz(baseUrl: string, apiKey: string): Promise<PingResult> {
   try {
     // Use `/integrations` (universally exposed) rather than `/groups`, which
@@ -460,7 +443,6 @@ async function buildPingedReports(cfg: Cfg): Promise<IntegrationReport[]> {
     stripeResult,
     espocrmResult,
     slackResult,
-    notionResult,
     acResult,
     acLead,
     postizResult,
@@ -473,7 +455,6 @@ async function buildPingedReports(cfg: Cfg): Promise<IntegrationReport[]> {
       pingEspoCRM(cfg.ESPOCRM_BASE_URL, cfg.ESPOCRM_API_KEY)
     ),
     pingWhen(Boolean(cfg.SLACK_BOT_TOKEN), () => pingSlack(cfg.SLACK_BOT_TOKEN)),
-    pingWhen(Boolean(cfg.NOTION_API_KEY), () => pingNotion(cfg.NOTION_API_KEY)),
     verifyActiveCampaignToken(),
     getLeadAutomationStatus(),
     pingWhen(Boolean(cfg.POSTIZ_API_URL && cfg.POSTIZ_API_KEY), () =>
@@ -513,13 +494,6 @@ async function buildPingedReports(cfg: Cfg): Promise<IntegrationReport[]> {
       setupUrl: "https://api.slack.com/apps",
     },
     {
-      id: "notion",
-      name: "Notion",
-      category: "content",
-      ...notionResult,
-      setupUrl: "https://www.notion.so/my-integrations",
-    },
-    {
       id: "activecampaign",
       name: "ActiveCampaign",
       category: "email_marketing",
@@ -536,7 +510,7 @@ async function buildPingedReports(cfg: Cfg): Promise<IntegrationReport[]> {
     },
     {
       id: "appflowy",
-      name: "AppFlowy Cloud (Notion replacement)",
+      name: "AppFlowy Cloud",
       category: "content",
       ...appflowyResult,
       // setupUrl is user-facing — APPFLOWY_API_URL may be an in-cluster
