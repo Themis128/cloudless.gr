@@ -24,9 +24,8 @@ describe("staticFaqs", () => {
 });
 
 describe("staticTestimonials", () => {
-  it("is a non-empty array", () => {
+  it("is an array (may be empty — the section self-hides; only real verified quotes allowed)", () => {
     expect(Array.isArray(staticTestimonials)).toBe(true);
-    expect(staticTestimonials.length).toBeGreaterThan(0);
   });
 
   it("each testimonial has required fields", () => {
@@ -38,7 +37,9 @@ describe("staticTestimonials", () => {
     }
   });
 
-  it("has at least one featured testimonial", () => {
-    expect(staticTestimonials.some((t) => t.featured)).toBe(true);
+  it("featured flags are boolean when entries exist", () => {
+    for (const t of staticTestimonials) {
+      expect([true, false]).toContain(t.featured);
+    }
   });
 });

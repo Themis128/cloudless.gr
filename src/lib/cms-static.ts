@@ -35,9 +35,9 @@ export const staticFaqs: Faq[] = [
   },
   {
     id: "f2",
-    question: "Do you work with other cloud providers besides AWS?",
+    question: "Which cloud providers and platforms do you work with?",
     answer:
-      "Our core expertise is AWS, but we can advise on GCP and Azure architectures. Most engagements involve AWS as the primary cloud, often alongside Cloudflare for edge and CDN.",
+      "We're cloud-agnostic — AWS, GCP, and Azure architectures alike, plus Cloudflare for edge and CDN, and owned-hardware or hybrid fleets when that's the right answer. Our own production stack runs zero-cloud on owned hardware, so we recommend whatever fits your workload, never a default cloud.",
     category: "technical",
     locales: [],
   },
@@ -101,39 +101,10 @@ export interface TestimonialInput {
 }
 
 export const staticTestimonials: Testimonial[] = [
-  {
-    id: "t1",
-    name: "Alexandros Papadopoulos",
-    company: "TechFlow Athens",
-    role: "CTO",
-    quote:
-      "Cloudless cut our AWS bill by 55% in the first month. Themis understood our architecture immediately and had a plan within 24 hours.",
-    service: "Cloud Audit",
-    rating: 5,
-    featured: true,
-  },
-  {
-    id: "t2",
-    name: "Maria Stavridou",
-    company: "Retail Plus",
-    role: "Head of Engineering",
-    quote:
-      "We migrated a monolith to serverless in 6 weeks with zero downtime. The result is 10× faster deployments and half the infrastructure cost.",
-    service: "Architecture Migration",
-    rating: 5,
-    featured: true,
-  },
-  {
-    id: "t3",
-    name: "Nikos Theodorakis",
-    company: "FinStart GR",
-    role: "Founder & CEO",
-    quote:
-      "The monthly retainer gives us a senior cloud architect on call without the full-time hire cost. Invaluable for a startup.",
-    service: "Monthly Retainer",
-    rating: 5,
-    featured: false,
-  },
+  // Intentionally empty: the previous entries were invented placeholder
+  // testimonials (fake clients/quotes) — removed 2026-12-06 per the
+  // real-numbers-only rule. TestimonialsSection renders nothing when empty.
+  // Add entries here (or in AppFlowy) only for real, verifiable client quotes.
 ];
 
 export type ServiceCategory = "audit" | "devops" | "consulting" | "training";
@@ -171,7 +142,7 @@ export const staticServices: CloudlessService[] = [
     slug: "cloud-audit",
     name: "Cloud Audit",
     description:
-      "A deep-dive into your AWS infrastructure to uncover hidden costs, security gaps, and performance bottlenecks. Delivered within 5 business days.",
+      "A deep-dive into your infrastructure — cloud, hybrid, or self-hosted — to uncover hidden costs, security gaps, and performance bottlenecks. Delivered within 5 business days.",
     price: "From €1,500",
     category: "audit",
     icon: "🔍",
@@ -189,7 +160,7 @@ export const staticServices: CloudlessService[] = [
     slug: "architecture-review",
     name: "Architecture Review",
     description:
-      "Expert evaluation of your system design against AWS Well-Architected Framework pillars: reliability, security, performance, and cost.",
+      "Expert evaluation of your system design against well-architected pillars: reliability, security, performance, and cost.",
     price: "From €2,000",
     category: "consulting",
     icon: "🏗️",
@@ -225,7 +196,7 @@ export const staticServices: CloudlessService[] = [
     slug: "monthly-retainer",
     name: "Monthly Retainer",
     description:
-      "A senior AWS-certified cloud architect on your team — available for design reviews, incident response, and ongoing cost optimisation.",
+      "A senior cloud architect on your team — available for design reviews, incident response, and ongoing cost optimisation across any platform.",
     price: "€1,500/mo",
     category: "consulting",
     icon: "🤝",
@@ -288,51 +259,27 @@ export interface CaseStudyInput {
 export const staticCaseStudies: CaseStudy[] = [
   {
     id: "cs1",
-    slug: "techflow-aws-cost-reduction",
-    title: "55% AWS Cost Reduction for a SaaS Startup",
-    client: "TechFlow Athens",
-    industry: "SaaS",
-    services: ["Cloud Audit", "Cost Optimization"],
+    slug: "zero-cloud-automation-fleet",
+    title: "Zero-Cloud: A 60-Container Automation Fleet on Owned Hardware",
+    client: "Cloudless (own infrastructure)",
+    industry: "Technology",
+    services: ["Cloud Audit", "Cost Optimization", "Architecture Migration"],
     summary:
-      "Cloudless identified over-provisioned resources and redesigned the data pipeline architecture, cutting AWS spend by 55% in 30 days.",
+      "Cloudless runs its entire production automation platform — 60+ containers, a Kubernetes control plane, social publishing, email, analytics, and AI inference — on owned hardware and free-tier cloud edges, the same architecture it designs for clients.",
     challenge:
-      "TechFlow was spending €8,000/month on AWS with no clear understanding of where the money was going. Engineers had accumulated EC2 instances, over-sized RDS databases, and unused Elastic IPs over two years.",
+      "A typical managed-cloud build for this workload (managed Kubernetes, hosted databases, per-seat SaaS automation tools, cloud AI inference) bills hundreds of euros per month before the first customer — and every upstream price change or quota cut becomes a business risk. We wanted the full capability set without the meter running.",
     solution:
-      "A full infrastructure audit mapped every resource to its cost. Right-sizing EC2 instances, migrating batch jobs to Lambda, and switching to Aurora Serverless v2 eliminated idle spend immediately.",
+      "The fleet runs on a single-node k3s cluster on owned hardware, fronted by Cloudflare's free tier (tunnels, Workers, edge caching). Docker containers provide the full stack — Postgres, Redis, workers, browsers, AI model serving — with policy routing keeping cluster traffic on the correct interfaces. Free-tier quotas are enforced as hard architectural constraints, not aspirations.",
     results:
-      "Monthly AWS bill dropped from €8,000 to €3,600 within 30 days. The team now has a cost dashboard and automated alerts for anomalies.",
+      "The platform operates 24/7 with self-healing watchdogs at every layer — and the operational discipline this demands is exactly what clients buy. One measurable example from this stack: session polling went from 200-second timeouts to 10ms responses after the networking layer was rebuilt. When something breaks, we fix it the same way we would for a client — and write the runbook.",
     metrics: [
-      { label: "Cost reduction", value: "55%" },
-      { label: "Time to results", value: "30 days" },
-      { label: "Monthly savings", value: "€4,400" },
+      { label: "Containers in production", value: "60+" },
+      { label: "Cloud bill policy", value: "free-tier-first" },
+      { label: "Session poll latency", value: "200s → 10ms" },
     ],
-    tags: ["AWS", "Cost optimization", "SaaS"],
+    tags: ["Kubernetes", "Self-hosted", "Cost Optimization", "Dogfooding"],
     featured: true,
-    date: "2026-03-01",
-  },
-  {
-    id: "cs2",
-    slug: "retail-plus-serverless-migration",
-    title: "Monolith to Serverless in 6 Weeks",
-    client: "Retail Plus",
-    industry: "E-commerce",
-    services: ["Architecture Migration", "DevOps"],
-    summary:
-      "A 4-year-old Django monolith was decomposed into serverless microservices with zero downtime, enabling 10× faster deployments.",
-    challenge:
-      "Retail Plus had outgrown their monolithic application. Each deployment took 45 minutes, required manual database migrations, and caused brief downtime during peak trading hours.",
-    solution:
-      "Critical business domains (orders, inventory, notifications) were extracted into Lambda functions behind API Gateway. A strangler-fig migration allowed the old and new systems to run in parallel during the transition.",
-    results:
-      "Deployment time fell from 45 minutes to under 4 minutes. Infrastructure cost dropped 40% due to pay-per-use Lambda pricing. Zero downtime migrations are now standard.",
-    metrics: [
-      { label: "Deploy time", value: "−90%" },
-      { label: "Infrastructure cost", value: "−40%" },
-      { label: "Migration duration", value: "6 weeks" },
-    ],
-    tags: ["Serverless", "Lambda", "Migration", "E-commerce"],
-    featured: true,
-    date: "2026-01-15",
+    date: "2026-12-06",
   },
 ];
 

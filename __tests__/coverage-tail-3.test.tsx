@@ -522,12 +522,12 @@ describe("case-studies [slug] route tails", () => {
     cmsProv.getAppFlowyCaseStudyBySlug.mockResolvedValue(null);
     const { GET } = await import("@/app/api/case-studies/[slug]/route");
     const res = await GET(new Request("http://x") as never, {
-      params: Promise.resolve({ slug: "techflow-aws-cost-reduction" }),
+      params: Promise.resolve({ slug: "zero-cloud-automation-fleet" }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.source).toBe("static");
-    expect(body.caseStudy.slug).toBe("techflow-aws-cost-reduction");
+    expect(body.caseStudy.slug).toBe("zero-cloud-automation-fleet");
   });
 });
 
