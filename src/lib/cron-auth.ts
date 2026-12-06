@@ -25,21 +25,9 @@ export function cronUnauthorized(): NextResponse {
 }
 
 /**
- * Shared internal-webhook secret: ADMIN_ALERT_SECRET is canonical,
- * CONTENT_WEBHOOK_SECRET remains as fallback for senders still presenting it.
- * Returns "" when neither is configured so callers can treat falsy uniformly.
- */
-export function internalWebhookSecret(cfg: {
-  ADMIN_ALERT_SECRET?: string;
-  CONTENT_WEBHOOK_SECRET?: string;
-}): string {
-  return cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
-}
-
-/**
  * All accepted internal-webhook secret values: canonical + CONTENT fallback +
  * DEPRECATED pre-rename NOTION_WEBHOOK_SECRET env value (legacy senders).
- * Use this (not internalWebhookSecret) wherever a presented token is verified.
+ * Use this wherever a presented token is verified.
  */
 export function internalWebhookSecrets(cfg: {
   ADMIN_ALERT_SECRET?: string;
@@ -54,7 +42,7 @@ export function internalWebhookSecrets(cfg: {
 
 /**
  * Header-secret check for internal webhooks: compares the named header
- * against internalWebhookSecret() with a timing-safe comparison.
+ * against internalWebhookSecrets() with a timing-safe comparison.
  */
 export async function internalWebhookAuthorized(
   req: NextRequest,
