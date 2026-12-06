@@ -199,7 +199,7 @@ export async function listProjects(statusFilter?: ProjectStatus): Promise<Projec
     const views = await listAllViewsDeep(workspaceId);
     const projectViews = views.filter((v) => isProjectPage(v.name));
 
-    const docs = await fetchViewMarkdownMap(workspaceId, projectViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, projectViews, { preferCollabJson: true });
     const projects: Project[] = projectViews
       .map((view) => {
         try {
@@ -337,7 +337,7 @@ export async function listTasks(filters?: {
     const views = await listAllViewsDeep(workspaceId);
     const taskViews = views.filter((v) => isTaskPage(v.name));
 
-    const docs = await fetchViewMarkdownMap(workspaceId, taskViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, taskViews, { preferCollabJson: true });
     const tasks: Task[] = mapTaskViews(docs, taskViews, (fields) => {
       if (filters?.status && fields.status !== filters.status) return false;
       if (filters?.project && fields.project !== filters.project) return false;
@@ -443,7 +443,7 @@ export async function getSprintTasks(sprintName: string): Promise<Task[]> {
     const views = await listAllViewsDeep(workspaceId);
     const taskViews = views.filter((v) => isTaskPage(v.name));
 
-    const docs = await fetchViewMarkdownMap(workspaceId, taskViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, taskViews, { preferCollabJson: true });
     const tasks: Task[] = mapTaskViews(
       docs,
       taskViews,

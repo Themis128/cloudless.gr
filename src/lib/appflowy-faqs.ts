@@ -102,7 +102,7 @@ export async function getFaqs(locale?: string): Promise<AppFlowyFaq[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const faqViews = views.filter((v) => isFaqPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, faqViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, faqViews, { preferCollabJson: true });
     const faqs: AppFlowyFaq[] = faqViews
       .map((view) => {
         const mapped = mapMarkdownToFaq(
@@ -154,7 +154,7 @@ export async function getAllFaqsAdmin(): Promise<AppFlowyFaq[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const faqViews = views.filter((v) => isFaqPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, faqViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, faqViews, { preferCollabJson: true });
     // Admin version: no filtering by published or locale
     const faqs: AppFlowyFaq[] = faqViews.map((view) =>
       mapMarkdownToFaq(view.view_id, view.name, docs.get(view.view_id) ?? "", view.last_edited_time)

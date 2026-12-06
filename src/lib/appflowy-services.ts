@@ -89,7 +89,7 @@ export async function getServices(): Promise<CloudlessService[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const serviceViews = views.filter((v) => isServicePage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, serviceViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, serviceViews, { preferCollabJson: true });
     const services: CloudlessService[] = serviceViews.map((view) => {
       const title = stripPrefix(view.name);
       const markdown = docs.get(view.view_id) ?? "";

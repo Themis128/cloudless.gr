@@ -76,7 +76,9 @@ async function getTestimonialsUncached(): Promise<Testimonial[]> {
 
     const views = await listAllViewsDeep(workspaceId);
     const testimonialViews = views.filter((v) => isTestimonialPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, testimonialViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, testimonialViews, {
+      preferCollabJson: true,
+    });
     const testimonials: Testimonial[] = testimonialViews.map((view) =>
       mapViewToTestimonial(view, docs.get(view.view_id) ?? "")
     );
@@ -124,7 +126,9 @@ export async function getAllTestimonialsAdmin(): Promise<Testimonial[]> {
   try {
     const views = await listAllViewsDeep(workspaceId);
     const testimonialViews = views.filter((v) => isTestimonialPage(v.name));
-    const docs = await fetchViewMarkdownMap(workspaceId, testimonialViews);
+    const docs = await fetchViewMarkdownMap(workspaceId, testimonialViews, {
+      preferCollabJson: true,
+    });
     const testimonials: Testimonial[] = testimonialViews.map((view) =>
       mapViewToTestimonial(view, docs.get(view.view_id) ?? "")
     );
