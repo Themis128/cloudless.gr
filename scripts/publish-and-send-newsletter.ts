@@ -2,7 +2,7 @@
  * Publisher + Newsletter Sender
  *
  * Finds AppFlowy blog pages named "[Review] <title>", promotes them to
- * published (strips the prefix), triggers ISR revalidation on the public
+ * published (renames to the [Blog] prefix), triggers ISR revalidation on the public
  * blog, then asks the site's newsletter send endpoint to email each post
  * to every EspoCRM subscriber.
  *
@@ -12,12 +12,13 @@
  * site's own API via raw fetch (no src/lib/* imports).
  *
  * Blog post convention (AppFlowy): name the page "[Review] <Post Title>"
- * to queue it for newsletter publication. The script renames it to just
- * "<Post Title>" after sending.
+ * to queue it for newsletter publication. The script renames it to
+ * "[Blog] <Post Title>" after sending.
  *
  * Flow per approved post:
  *   1. Search AppFlowy for Document pages starting with "[Review]".
- *   2. Rename page to strip the "[Review]" prefix (marks as published).
+ *   2. Rename page to the "[Blog]" prefix (marks as published — bare titles
+ *      are invisible: isBlogPage requires a prefix).
  *   3. POST /api/webhooks/content (page.updated, blog) to revalidate ISR.
  *   4. POST /api/newsletter/send with the rendered email.
  *   5. Slack-ping with subject, slug, and delivered/failed counts.
@@ -166,17 +167,19 @@ async function fetchAllBlocks(_pageId: string): Promise<NotionBlock[]> {
   return [];
 }
 
-// AppFlowy has no "publish" status field — renaming the page removes the [Review] prefix.
+// AppFlowy has no "publish" status field — renaming the page from [Review]
+// to [Blog] publishes it (src/lib/appflowy-blog.ts only lists prefixed pages;
+// a bare title would make the post invisible on the site AND in admin).
 async function markPublished(pageId: string, _today: string): Promise<void> {
   const base = requireEnv("APPFLOWY_API_URL").replace(/\/$/, "");
   const { token, workspaceId } = await appflowyLogin();
-  // Fetch current name to strip the [Review] prefix — walk the full tree;
+  // Fetch current name to swap the [Review] prefix — walk the full tree;
   // blog pages sit nested under the Blog folder, deeper than depth=1 reaches.
   const view = (await listAllViews(base, token, workspaceId)).find(
     (v) => v.view_id === pageId
   );
   if (!view) return;
-  const newName = view.name.replace(/^\[Review\]\s*/, "").trim();
+  const newName = `[Blog] ${view.name.replace(/^\[Review\]\s*/, "").trim()}`;
   await fetch(`${base}/api/workspace/${workspaceId}/page-view`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

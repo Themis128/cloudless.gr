@@ -196,12 +196,12 @@ describe("setEditorialStatus", () => {
     expect(await setEditorialStatus("v1", "In Review")).toBe(false);
   });
 
-  it("Published → bare name + fires the social share and n8n multicaption", async () => {
+  it("Published → [Blog] name + fires the social share and n8n multicaption", async () => {
     mockViews.mockResolvedValue([view("v1", "[Draft] My Post")]);
     mockRename.mockResolvedValue(true);
     mockShare.mockResolvedValue({ ok: true, postIds: ["p1", "p2"] });
     expect(await setEditorialStatus("v1", "Published")).toBe(true);
-    expect(mockRename).toHaveBeenCalledWith("ws1", "v1", "My Post");
+    expect(mockRename).toHaveBeenCalledWith("ws1", "v1", "[Blog] My Post");
 
     await new Promise((r) => setTimeout(r, 10));
     expect(mockShare).toHaveBeenCalledWith(
@@ -239,12 +239,12 @@ describe("appflowy-blog-admin tails", () => {
     });
   });
 
-  it("leaves an unrecognized view name untouched on rename", async () => {
+  it("publishing an unrecognized view name adds the [Blog] prefix", async () => {
     mockViews.mockResolvedValue([view("v1", "Bare Title")]);
     mockRename.mockResolvedValue(true);
     const ok = await setEditorialStatus("v1", "Published");
     expect(ok).toBe(true);
-    expect(mockRename).toHaveBeenCalledWith("ws1", "v1", "Bare Title");
+    expect(mockRename).toHaveBeenCalledWith("ws1", "v1", "[Blog] Bare Title");
   });
 
   it("fires the Postiz share + n8n webhook when publishing", async () => {

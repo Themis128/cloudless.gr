@@ -51,10 +51,12 @@
  *   critic verdict is "pass" with overall ≥ 7.0, the draft is created with
  *   the name prefix "[Review]" — this is the auto-promote path; the Monday
  *   09:00 UTC publisher cron sends it without any human touch. Otherwise the
- *   draft is created with the plain title and the operator is DM'd with the
- *   exact reasons + critic feedback.
+ *   draft is created with the "[Draft]" prefix and the operator is DM'd with
+ *   the exact reasons + critic feedback. (The prefix is required — pages
+ *   without [Blog]/[Review]/[Draft]/[Archived] are invisible to the site.)
  */
 
+import { randomUUID } from "node:crypto";
 import { runGates, type AutoPromoteVerdict } from "./article-quality-gates";
 
 const SITE_URL_DEFAULT = "https://cloudless.gr";
@@ -146,8 +148,9 @@ export function flattenFolderViews(
   const n = node as FolderNode;
   const view = n.view ?? n;
   const isFolder = Boolean(view.has_children) || view.layout === 1;
+  // Blog posts live under both "Blog" and "Blog Posts" folders.
   const childInBlog =
-    inBlog || (isFolder && view.name?.trim().toLowerCase() === "blog");
+    inBlog || (isFolder && /^blog\b/i.test(view.name?.trim() ?? ""));
   if (view.view_id && view.name) {
     out.push({
       view_id: view.view_id,
@@ -191,13 +194,16 @@ async function fetchRecentPosts(): Promise<RecentPost[]> {
   );
   posts.sort((a, b) => b.lastEdited.localeCompare(a.lastEdited));
   return posts.slice(0, 12).map((v) => {
-    const lower = v.name.toLowerCase();
+    // Strip the editorial prefix — "[Blog] X".slugify() would produce
+    // "blog-x" and break slug-dedup in the quality gates.
+    const cleanName = v.name.replace(/^\[(Blog|Review|Draft|Archived)\]\s*/i, "");
+    const lower = cleanName.toLowerCase();
     const cat = CATEGORIES.find((c) => lower.includes(c.toLowerCase())) ?? "Cloud";
     return {
-      title: v.name,
+      title: cleanName,
       category: cat as Category,
       date: v.lastEdited,
-      slug: slugify(v.name),
+      slug: slugify(cleanName),
     };
   });
 }
@@ -220,7 +226,7 @@ export function pickLruCategory(recent: RecentPost[]): Category {
   )[0];
 }
 
-interface GeneratedArticle {
+export interface GeneratedArticle {
   title: string;
   slug: string;
   excerpt: string;
@@ -468,15 +474,78 @@ async function generateArticle(
 }
 
 /**
- * Convert markdown into a flat list of block objects (kept for compatibility).
- * Handles: H1/H2/H3, paragraphs, bullet/numbered lists. Anything more exotic
- * collapses to a paragraph — fine for AI-generated articles which we keep
- * to a constrained set.
+ * Inline markdown → AppFlowy delta ops (`code`, **bold**, *italic*, [links]).
+ * Mirrors scripts/lib/appflowy-page-content.mjs so generated pages carry the
+ * same rich-text shape the migration and uploader produce.
  */
-export function markdownToNotionBlocks(md: string): NotionBlock[] {
-  const blocks: NotionBlock[] = [];
+const INLINE_RE =
+  /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)/g;
+
+function parseRichText(text: string): Array<Record<string, unknown>> {
+  if (text === "") return [{ insert: "" }];
+  const deltas: Array<Record<string, unknown>> = [];
+  let last = 0;
+  for (const match of text.matchAll(INLINE_RE)) {
+    const [full, code, link, bold, strike, italic] = match;
+    const start = match.index ?? 0;
+    if (start > last) deltas.push({ insert: text.slice(last, start) });
+
+    let content = full;
+    const attributes: Record<string, unknown> = {};
+    if (code) {
+      content = code.slice(1, -1);
+      attributes.code = true;
+    } else if (link) {
+      const m = /\[([^\]]+)\]\(([^)]+)\)/.exec(link);
+      if (m) {
+        content = m[1];
+        attributes.href = m[2];
+      }
+    } else if (bold) {
+      content = bold.slice(2, -2);
+      attributes.bold = true;
+    } else if (strike) {
+      content = strike.slice(2, -2);
+      attributes.strikethrough = true;
+    } else if (italic) {
+      content = italic.slice(1, -1);
+      attributes.italic = true;
+    }
+
+    const delta: Record<string, unknown> = { insert: content };
+    if (Object.keys(attributes).length > 0) delta.attributes = attributes;
+    deltas.push(delta);
+    last = start + full.length;
+  }
+  if (last < text.length) deltas.push({ insert: text.slice(last) });
+  return deltas;
+}
+
+function paragraphBlock(text: string): AppFlowyBlock {
+  return { type: "paragraph", data: { delta: parseRichText(text) } };
+}
+function headingBlock(level: 1 | 2 | 3, text: string): AppFlowyBlock {
+  return { type: "heading", data: { level, delta: parseRichText(text) } };
+}
+function bulletBlock(text: string): AppFlowyBlock {
+  return { type: "bulleted_list", data: { delta: parseRichText(text) } };
+}
+function numberedBlock(text: string): AppFlowyBlock {
+  return { type: "numbered_list", data: { delta: parseRichText(text) } };
+}
+
+/**
+ * Markdown → AppFlowy editor blocks (`{type, data:{delta:[...]}}`).
+ * Fed into `page_data.children` on POST /page-view — NOT the retired Notion
+ * block shape (`{paragraph: {rich_text}}`) this file used before AppFlowy.
+ */
+export function markdownToAppFlowyBlocks(md: string): AppFlowyBlock[] {
+  const blocks: AppFlowyBlock[] = [];
   const lines = md.split(/\r?\n/);
   let paragraph: string[] = [];
+  let codeLines: string[] = [];
+  let codeLang = "";
+  let inCode = false;
 
   const flushParagraph = () => {
     if (!paragraph.length) return;
@@ -487,91 +556,139 @@ export function markdownToNotionBlocks(md: string): NotionBlock[] {
 
   for (const raw of lines) {
     const line = raw.trimEnd();
-    if (!line.trim()) {
+    const trimmed = line.trim();
+
+    if (trimmed.startsWith("```")) {
+      flushParagraph();
+      if (inCode) {
+        blocks.push({
+          type: "code",
+          data: { language: codeLang || "text", delta: [{ insert: codeLines.join("\n") }] },
+        });
+        codeLines = [];
+        codeLang = "";
+        inCode = false;
+      } else {
+        codeLang = trimmed.slice(3).trim();
+        inCode = true;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (!trimmed) {
       flushParagraph();
       continue;
     }
-    const h = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (trimmed === "---" || trimmed === "***") {
+      flushParagraph();
+      blocks.push({ type: "divider", data: {} });
+      continue;
+    }
+    const h = /^(#{1,3})\s+(.*)$/.exec(trimmed);
     if (h) {
       flushParagraph();
       blocks.push(headingBlock(h[1].length as 1 | 2 | 3, h[2].trim()));
       continue;
     }
-    const bullet = /^[-*]\s+(.*)$/.exec(line);
+    const bullet = /^[-*]\s+(.*)$/.exec(trimmed);
     if (bullet) {
       flushParagraph();
       blocks.push(bulletBlock(bullet[1].trim()));
       continue;
     }
-    const numbered = /^\d+\.\s+(.*)$/.exec(line);
+    const numbered = /^\d+\.\s+(.*)$/.exec(trimmed);
     if (numbered) {
       flushParagraph();
       blocks.push(numberedBlock(numbered[1].trim()));
       continue;
     }
-    paragraph.push(line.trim());
+    const quote = /^>\s+(.*)$/.exec(trimmed);
+    if (quote) {
+      flushParagraph();
+      blocks.push({ type: "quote", data: { delta: parseRichText(quote[1].trim()) } });
+      continue;
+    }
+    paragraph.push(trimmed);
   }
   flushParagraph();
+  if (inCode && codeLines.length > 0) {
+    blocks.push({
+      type: "code",
+      data: { language: codeLang || "text", delta: [{ insert: codeLines.join("\n") }] },
+    });
+  }
   return blocks;
 }
 
-function paragraphBlock(text: string): NotionBlock {
-  return {
-    object: "block",
-    type: "paragraph",
-    paragraph: { rich_text: [{ type: "text", text: { content: text } }] },
-  };
-}
-function headingBlock(level: 1 | 2 | 3, text: string): NotionBlock {
-  const type = `heading_${level}` as const;
-  return {
-    object: "block",
-    type,
-    [type]: { rich_text: [{ type: "text", text: { content: text } }] },
-  };
-}
-function bulletBlock(text: string): NotionBlock {
-  return {
-    object: "block",
-    type: "bulleted_list_item",
-    bulleted_list_item: {
-      rich_text: [{ type: "text", text: { content: text } }],
-    },
-  };
-}
-function numberedBlock(text: string): NotionBlock {
-  return {
-    object: "block",
-    type: "numbered_list_item",
-    numbered_list_item: {
-      rich_text: [{ type: "text", text: { content: text } }],
-    },
-  };
+/**
+ * Build the leading CMS metadata block the site adapters parse
+ * (src/lib/appflowy.ts `matchCmsFieldLine` + `promoteCmsHeaderFields` bold
+ * plain `Key:` lines for parsing). These keys are what /api/blog/posts and
+ * the admin blog table read — omit them and the post renders empty/broken.
+ * `Date`, `Status` and `Published` are deliberately omitted: editorial state
+ * lives ONLY in the page-name prefix ([Draft]/[Review] → unpublished,
+ * [Blog] → published). A vetoing body field (e.g. `Status: Draft`) survives
+ * the publish rename to [Blog] and keeps the post hidden — that's the stuck
+ * state we hit with the Aug-14 draft. Date falls back to last_edited_time.
+ */
+export function buildMetadataMarkdown(article: GeneratedArticle, category: Category): string {
+  const tags = category
+    .toLowerCase()
+    .split(" ")
+    .join(", ");
+  return [
+    `Slug: ${article.slug}`,
+    `Excerpt: ${article.excerpt}`,
+    `Author: Cloudless Team`,
+    `Category: ${category}`,
+    `Read Time: ${article.readTime}`,
+    `Locale: en`,
+    `Tags: ${tags}`,
+    `GeneratedBy: weekly-article-draft`,
+  // Blank-line separated: markdownToAppFlowyBlocks joins consecutive lines
+  // into ONE paragraph block, and the site's CMS field parser only reads
+  // leading `Key: value` lines — each field must be its own block.
+  ].join("\n\n");
 }
 
-async function createDraftPage(
+export async function createDraftPage(
   article: GeneratedArticle,
-  _category: Category,
+  category: Category,
   initialStatus: "Draft" | "In Review" = "Draft"
 ): Promise<{ id: string; url: string }> {
   const { token, workspaceId, base } = await appflowyLogin();
 
-  // Get root view to parent the new page under
+  // Posts must live under the blog folder — a page parented at the workspace
+  // root is a stray doc the editorial flow never sees. Prefer "Blog Posts"
+  // (where generated articles land) and fall back to "Blog", then root.
+  // depth=3 because "Blog" also exists nested under "General" — a top-level
+  // scan misses it and silently falls back to the root.
   const folderRes = await fetch(
-    `${base}/api/workspace/${workspaceId}/folder?depth=1`,
+    `${base}/api/workspace/${workspaceId}/folder?depth=3`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!folderRes.ok) throw new Error(`AppFlowy folder fetch failed: ${folderRes.status}`);
-  const folderData = (await folderRes.json()) as { data: { view_id?: string; views?: Array<{ view_id: string }> } };
-  const parentId = folderData.data?.view_id ?? folderData.data?.views?.[0]?.view_id ?? "";
-  if (!parentId) throw new Error("AppFlowy workspace has no root view");
+  const folderData = (await folderRes.json()) as {
+    data: { view_id?: string; children?: FolderNode[] };
+  };
+  const rootId = folderData.data?.view_id ?? "";
+  if (!rootId) throw new Error("AppFlowy workspace has no root view");
+  const allViews = flattenFolderViews(folderData.data);
+  const parentId =
+    allViews.find((v) => v.isFolder && v.name?.trim().toLowerCase() === "blog posts")?.view_id ??
+    allViews.find((v) => v.isFolder && v.name?.trim().toLowerCase() === "blog")?.view_id ??
+    rootId;
 
-  // Convention: "[Review] <title>" queues the page for newsletter publication.
-  // "Draft" status means the page name is just the plain title.
-  const pageName = initialStatus === "In Review"
-    ? `[Review] ${article.title}`
-    : article.title;
+  // Editorial state is encoded in the page-name prefix — src/lib/appflowy-blog.ts
+  // only surfaces [Blog]/[Review]/[Draft]/[Archived] pages. A bare title is
+  // invisible to both the public blog and the admin table.
+  const pageName = `[${initialStatus === "In Review" ? "Review" : "Draft"}] ${article.title}`;
 
+  const viewId = randomUUID();
+  const pageMarkdown = `${buildMetadataMarkdown(article, category)}\n\n${article.content}`;
   const createRes = await fetch(
     `${base}/api/workspace/${workspaceId}/page-view`,
     {
@@ -579,8 +696,16 @@ async function createDraftPage(
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         parent_view_id: parentId,
-        layout: "Document",
+        layout: 0,
         name: pageName,
+        page_data: {
+          type: "page",
+          children: markdownToAppFlowyBlocks(pageMarkdown),
+        },
+        // view_id + collab_id must match so the page and its document collab
+        // share one id — same contract as scripts/lib/appflowy-page-content.mjs
+        view_id: viewId,
+        collab_id: viewId,
       }),
     }
   );
@@ -589,11 +714,14 @@ async function createDraftPage(
       `AppFlowy create page failed: ${createRes.status} ${await createRes.text().catch(() => "")}`
     );
   }
-  const created = (await createRes.json()) as { data: { view_id: string } };
-  const viewId = created.data?.view_id ?? "";
+  const created = (await createRes.json()) as { data: { view_id: string }; code?: number; message?: string };
+  if (created.code != null && created.code !== 0) {
+    throw new Error(`AppFlowy create page error: ${created.message ?? "unknown"} (code ${created.code})`);
+  }
+  const createdViewId = created.data?.view_id ?? viewId;
 
-  const afUrl = `${requireEnv("APPFLOWY_API_URL").replace(/\/$/, "")}/view/${viewId}`;
-  return { id: viewId, url: afUrl };
+  const afUrl = `${requireEnv("APPFLOWY_API_URL").replace(/\/$/, "")}/view/${createdViewId}`;
+  return { id: createdViewId, url: afUrl };
 }
 
 /**
@@ -821,5 +949,5 @@ if (process.argv[1]?.includes("generate-weekly-article")) {
   });
 }
 
-// NotionBlock kept as alias so markdownToNotionBlocks return type compiles unchanged.
-type NotionBlock = Record<string, unknown>;
+// AppFlowy editor block — `{type, data:{delta:[{insert,attributes?}]}}`.
+type AppFlowyBlock = Record<string, unknown>;
