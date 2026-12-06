@@ -22,6 +22,13 @@ try {
   // dotenv optional
 }
 
+// RETIRED 2026-12-07: Notion is no longer the live CMS (AppFlowy Cloud on omv
+// k3s is — see .cursor/rules/appflowy-cms.mdc). This script also carried the
+// fabricated testimonials/case studies removed in PR #2574; running it would
+// re-seed them. Hard-disabled until rewritten for AppFlowy or deleted.
+console.error("populate-cms.mjs is RETIRED: Notion CMS is dead, use AppFlowy lanes.");
+process.exit(1);
+
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
 if (!NOTION_API_KEY) {
   console.error("ERROR: NOTION_API_KEY is not set. Add it to .env.local or as an env var.");
