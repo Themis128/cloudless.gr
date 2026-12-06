@@ -964,7 +964,10 @@ const MIGRATION_FOOTER_RE =
   /^[*_]*\s*(Notion page ID:|Source:\s*https?:\/\/[^\s]*notion\.|Created:\s*\d{4}-\d{2}-\d{2}T).*$/gim;
 
 function stripMigrationFooters(markdown: string): string {
-  return markdown.replace(MIGRATION_FOOTER_RE, "").replace(/\n{3,}/g, "\n\n").trim();
+  return markdown
+    .replace(MIGRATION_FOOTER_RE, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export async function extractDocText(doc: unknown): Promise<string> {

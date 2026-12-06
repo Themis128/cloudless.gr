@@ -142,7 +142,7 @@ describe("admin ops", () => {
       stripe: true,
       email: true,
       slack: false,
-      notion: false,
+      appflowy: false,
       espocrm: true,
     });
 
