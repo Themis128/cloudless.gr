@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isMqttConfigured, publishAlertStatus } from "@/lib/mqtt";
 import { getConfig } from "@/lib/ssm-config";
+import { internalWebhookSecret } from "@/lib/cron-auth";
 import { notifyAdmin, type AdminAlertSeverity } from "@/lib/admin-alerts";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ const ALERTABLE_SEVERITIES: readonly AdminAlertSeverity[] = ["high", "critical"]
 
 async function verifySecret(req: NextRequest): Promise<boolean> {
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET;
+  const expected = internalWebhookSecret(cfg);
   if (!expected) return false;
   const got = req.headers.get("x-mqtt-publish-secret");
   if (!got || got.length !== expected.length) return false;

@@ -29,6 +29,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { triggerWorkflowByWebhookPath } from "@/lib/n8n";
 import { getConfig } from "@/lib/ssm-config";
+import { internalWebhookSecret } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -43,7 +44,7 @@ const NAME_TO_SSM_KEY: Record<string, keyof Awaited<ReturnType<typeof getConfig>
 
 async function verifySecret(req: NextRequest): Promise<boolean> {
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET;
+  const expected = internalWebhookSecret(cfg);
   if (!expected) return false;
   const got = req.headers.get("x-n8n-trigger-secret");
   if (!got || got.length !== expected.length) return false;

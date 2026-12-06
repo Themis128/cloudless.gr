@@ -23,3 +23,15 @@ export async function isCronAuthorized(request: NextRequest): Promise<boolean> {
 export function cronUnauthorized(): NextResponse {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
+
+/**
+ * Shared internal-webhook secret: ADMIN_ALERT_SECRET is canonical,
+ * CONTENT_WEBHOOK_SECRET remains as fallback for senders still presenting it.
+ * Returns "" when neither is configured so callers can treat falsy uniformly.
+ */
+export function internalWebhookSecret(cfg: {
+  ADMIN_ALERT_SECRET?: string;
+  CONTENT_WEBHOOK_SECRET?: string;
+}): string {
+  return cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
+}

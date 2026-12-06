@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getConfig } from "@/lib/ssm-config";
 import { SlackClient } from "@/lib/slack-notify";
+import { internalWebhookSecret } from "@/lib/cron-auth";
 import {
   formatDnsFlapSlack,
   getKumaDnsCoalescer,
@@ -80,7 +81,7 @@ const coalescer = getKumaDnsCoalescer((flush) => {
 
 export async function POST(request: NextRequest) {
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
+  const expected = internalWebhookSecret(cfg);
   if (!expected) {
     return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
   }
