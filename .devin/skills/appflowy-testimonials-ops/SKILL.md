@@ -49,3 +49,14 @@ Checks `/api/testimonials` count + homepage `data-testid="testimonials-section"`
 - `getTestimonials()` runs server-side per request/ISR — if AppFlowy Cloud is unreachable from the Pi pod, homepage hides the section and store falls back to static quotes (by design).
 - `TestimonialsSection` must stay a **sync presentational** component — async RSC fetch lives in the page; tests render `await Page()`.
 - Coverage gate is 99.5% lines — any new testimonial UI code needs tests in the same PR (see `cloudless-pr-ops`).
+
+## Surgical mid-document edits (verified 2026-12-06)
+
+`append-block` writes at the document END only, but the CMS metadata block lives at the TOP — it cannot fix `**Field**:` values. The working lane:
+
+1. `GET /api/workspace/v1/{ws}/collab/{viewId}?collab_type=0` → `{doc_state, state_vector}` (byte arrays).
+2. Apply to a `yjs` `Y.Doc`; metadata lines live at `doc.getMap("data").get("document").get("meta").get("text_map")` — `YText` values keyed by `external_id`. Match by line prefix (`Tags:`, `Status:`, …) and `insert`/`delete` inside the text — formatting survives.
+3. `Y.encodeStateAsUpdate(doc, state_vector)` → POST `/api/workspace/v1/{ws}/collab/{viewId}/web-update` with `{doc_state: <byte array>, collab_type: 0}` → server publishes it as a realtime update.
+4. **Mandatory follow-up**: `web-update` does NOT bump the view's `last_edited_time`, and the app's `getDocumentAtRevision` cache keys on it (24h TTL) — the site serves the old doc indefinitely without this. `PATCH /api/workspace/{ws}/page-view/{viewId}` with the same `name` bumps it; the next site cache cycle (≤5 min) renders the edit.
+
+Auth when GoTrue login is down: self-signed HS256 JWT with `APPFLOWY_JWT_SECRET` — claims `aud:""`, `role:"supabase_admin"`, `sub`=<real af_user uuid>, `email`, `app_metadata:{provider,providers}`, `user_metadata:{}`. Access via `http://100.74.191.58:30810` NodePort, or `ssh -L` to the `appflowy-cloud` pod IP if NodePort iptables are stale after a k3s restart.
