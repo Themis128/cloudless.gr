@@ -4,16 +4,18 @@
  * Focus on the two pieces of real business logic that are easy to break and
  * hard to notice in production:
  *   - pickLruCategory chooses the right next-up topic
- *   - markdownToNotionBlocks converts Claude's markdown output to the
- *     block shape Notion expects
+ *   - markdownToAppFlowyBlocks converts the model's markdown output to the
+ *     AppFlowy editor block shape (`{type, data:{delta:[...]}}`)
  */
 
 import { describe, it, expect } from "vitest";
 import {
   CATEGORIES,
   pickLruCategory,
-  markdownToNotionBlocks,
+  markdownToAppFlowyBlocks,
+  buildMetadataMarkdown,
   flattenFolderViews,
+  type GeneratedArticle,
   type RecentPost,
 } from "../scripts/generate-weekly-article";
 
@@ -53,66 +55,61 @@ describe("pickLruCategory", () => {
   });
 });
 
-describe("markdownToNotionBlocks", () => {
+describe("markdownToAppFlowyBlocks", () => {
   it("renders an empty string as zero blocks", () => {
-    expect(markdownToNotionBlocks("")).toEqual([]);
+    expect(markdownToAppFlowyBlocks("")).toEqual([]);
   });
 
   it("turns one paragraph line into a single paragraph block", () => {
-    const blocks = markdownToNotionBlocks("Hello world");
+    const blocks = markdownToAppFlowyBlocks("Hello world");
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatchObject({
       type: "paragraph",
-      paragraph: {
-        rich_text: [{ type: "text", text: { content: "Hello world" } }],
-      },
+      data: { delta: [{ insert: "Hello world" }] },
     });
   });
 
   it("joins consecutive non-empty lines into the same paragraph", () => {
-    const blocks = markdownToNotionBlocks("line one\nline two");
+    const blocks = markdownToAppFlowyBlocks("line one\nline two");
     expect(blocks).toHaveLength(1);
     expect(
-      (blocks[0] as { paragraph: { rich_text: { text: { content: string } }[] } }).paragraph
-        .rich_text[0].text.content
+      (blocks[0] as { data: { delta: { insert: string }[] } }).data.delta[0].insert
     ).toBe("line one line two");
   });
 
   it("starts a new paragraph after a blank line", () => {
-    const blocks = markdownToNotionBlocks("first\n\nsecond");
+    const blocks = markdownToAppFlowyBlocks("first\n\nsecond");
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toMatchObject({ type: "paragraph" });
     expect(blocks[1]).toMatchObject({ type: "paragraph" });
   });
 
   it("recognises H1, H2, and H3 headings", () => {
-    const blocks = markdownToNotionBlocks("# A\n## B\n### C");
-    expect(blocks.map((b) => (b as { type: string }).type)).toEqual([
-      "heading_1",
-      "heading_2",
-      "heading_3",
-    ]);
+    const blocks = markdownToAppFlowyBlocks("# A\n## B\n### C");
+    expect(
+      blocks.map((b) => `${(b as { type: string }).type}:${(b as { data: { level: number } }).data.level}`)
+    ).toEqual(["heading:1", "heading:2", "heading:3"]);
   });
 
   it("flushes a buffered paragraph before a heading", () => {
-    const blocks = markdownToNotionBlocks("intro line\n# Heading\nmore");
+    const blocks = markdownToAppFlowyBlocks("intro line\n# Heading\nmore");
     expect(blocks.map((b) => (b as { type: string }).type)).toEqual([
       "paragraph",
-      "heading_1",
+      "heading",
       "paragraph",
     ]);
   });
 
-  it("converts dash and asterisk bullets to bulleted_list_item", () => {
-    const blocks = markdownToNotionBlocks("- one\n* two");
+  it("converts dash and asterisk bullets to bulleted_list", () => {
+    const blocks = markdownToAppFlowyBlocks("- one\n* two");
     expect(blocks).toHaveLength(2);
-    expect(blocks.every((b) => (b as { type: string }).type === "bulleted_list_item")).toBe(true);
+    expect(blocks.every((b) => (b as { type: string }).type === "bulleted_list")).toBe(true);
   });
 
-  it("converts ordered list items to numbered_list_item", () => {
-    const blocks = markdownToNotionBlocks("1. first\n2. second");
+  it("converts ordered list items to numbered_list", () => {
+    const blocks = markdownToAppFlowyBlocks("1. first\n2. second");
     expect(blocks).toHaveLength(2);
-    expect(blocks.every((b) => (b as { type: string }).type === "numbered_list_item")).toBe(true);
+    expect(blocks.every((b) => (b as { type: string }).type === "numbered_list")).toBe(true);
   });
 
   it("handles a realistic mixed article", () => {
@@ -131,15 +128,15 @@ describe("markdownToNotionBlocks", () => {
       "",
       "Closing thought.",
     ].join("\n");
-    const types = markdownToNotionBlocks(md).map((b) => (b as { type: string }).type);
+    const types = markdownToAppFlowyBlocks(md).map((b) => (b as { type: string }).type);
     expect(types).toEqual([
-      "heading_1",
+      "heading",
       "paragraph",
-      "heading_2",
-      "bulleted_list_item",
-      "bulleted_list_item",
-      "numbered_list_item",
-      "numbered_list_item",
+      "heading",
+      "bulleted_list",
+      "bulleted_list",
+      "numbered_list",
+      "numbered_list",
       "paragraph",
     ]);
   });
@@ -227,5 +224,40 @@ describe("flattenFolderViews", () => {
   it("returns an empty array for nullish input", () => {
     expect(flattenFolderViews(null)).toEqual([]);
     expect(flattenFolderViews(undefined)).toEqual([]);
+  });
+});
+
+describe("buildMetadataMarkdown", () => {
+  const article: GeneratedArticle = {
+    title: "Test Post",
+    slug: "test-post",
+    excerpt: "An excerpt.",
+    readTime: "5 min read",
+    content: "Body",
+  };
+
+  it("emits each CMS field as its own paragraph block", () => {
+    // The CMS header parser reads leading `Key: value` lines — fields joined
+    // by a bare \n collapse into one paragraph block and every field is lost
+    // (Seer/HIGH on #2573).
+    const blocks = markdownToAppFlowyBlocks(buildMetadataMarkdown(article, "AI Marketing"));
+    expect(blocks.length).toBe(8);
+    expect(blocks[0]).toMatchObject({
+      type: "paragraph",
+      data: { delta: [{ insert: "Slug: test-post" }] },
+    });
+    const keys = blocks.map(
+      (b) => String((b.data.delta as Array<{ insert: string }>)[0].insert).split(":")[0]
+    );
+    expect(keys).toEqual([
+      "Slug",
+      "Excerpt",
+      "Author",
+      "Category",
+      "Read Time",
+      "Locale",
+      "Tags",
+      "GeneratedBy",
+    ]);
   });
 });
