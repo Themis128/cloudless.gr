@@ -49,7 +49,12 @@ function requireEnv(name: string): string {
 // ── AppFlowy (self-hosted Notion replacement) ─────────────────────────────────
 
 function slugify(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return name
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 async function appflowyLogin(): Promise<{ token: string; workspaceId: string }> {
@@ -125,11 +130,7 @@ function flattenFolderViews(node: unknown, out: FlatView[] = []): FlatView[] {
   return out;
 }
 
-async function listAllViews(
-  base: string,
-  token: string,
-  workspaceId: string
-): Promise<FlatView[]> {
+async function listAllViews(base: string, token: string, workspaceId: string): Promise<FlatView[]> {
   const res = await fetch(`${base}/api/workspace/${workspaceId}/folder?depth=10`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -175,9 +176,7 @@ async function markPublished(pageId: string, _today: string): Promise<void> {
   const { token, workspaceId } = await appflowyLogin();
   // Fetch current name to swap the [Review] prefix — walk the full tree;
   // blog pages sit nested under the Blog folder, deeper than depth=1 reaches.
-  const view = (await listAllViews(base, token, workspaceId)).find(
-    (v) => v.view_id === pageId
-  );
+  const view = (await listAllViews(base, token, workspaceId)).find((v) => v.view_id === pageId);
   if (!view) return;
   const newName = `[Blog] ${view.name.replace(/^\[Review\]\s*/, "").trim()}`;
   // PATCH on the collection path is 405 on our build — the route is
@@ -451,8 +450,7 @@ async function postNewsletter(subject: string, html: string, text: string): Prom
 
 async function revalidate(slug: string, pageId: string): Promise<void> {
   const siteUrl = process.env.SITE_URL || SITE_URL_DEFAULT;
-  const secret =
-    process.env.CONTENT_WEBHOOK_SECRET || process.env.NOTION_WEBHOOK_SECRET;
+  const secret = process.env.CONTENT_WEBHOOK_SECRET || process.env.NOTION_WEBHOOK_SECRET;
   if (!secret) {
     console.warn(
       "[publish-and-send-newsletter] CONTENT_WEBHOOK_SECRET not set — skipping revalidate"

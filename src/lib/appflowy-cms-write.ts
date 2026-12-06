@@ -37,8 +37,7 @@ export interface CmsWriteSpec {
 
 type Body = Record<string, unknown>;
 
-const str = (v: unknown): string | null =>
-  typeof v === "string" && v.trim() ? v.trim() : null;
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 const num = (v: unknown): string | null =>
   typeof v === "number" && Number.isFinite(v) ? String(v) : null;
@@ -51,13 +50,10 @@ const list = (v: unknown, sep: string): string | null => {
   return items.length ? items.join(sep) : null;
 };
 
-const flag = (v: unknown): string | null =>
-  v === undefined || v === null ? null : v ? "✅" : "☐";
+const flag = (v: unknown): string | null => (v === undefined || v === null ? null : v ? "✅" : "☐");
 
 function fieldLines(pairs: Array<[string, string | null]>): string[] {
-  return pairs
-    .filter((p): p is [string, string] => p[1] !== null)
-    .map(([k, v]) => `${k}: ${v}`);
+  return pairs.filter((p): p is [string, string] => p[1] !== null).map(([k, v]) => `${k}: ${v}`);
 }
 
 // --- per-surface serializers -------------------------------------------------
@@ -206,9 +202,7 @@ async function folderIndex(workspaceId: string): Promise<FolderIndex | null> {
 /** Parent for a new page: an existing sibling's folder, then a named folder,
  *  then "General", then the workspace root. */
 function resolveParent(index: FolderIndex, spec: CmsWriteSpec): string {
-  const sibling = index.views.find(
-    (v) => !v.isFolder && v.name.startsWith(`${spec.prefix} `)
-  );
+  const sibling = index.views.find((v) => !v.isFolder && v.name.startsWith(`${spec.prefix} `));
   if (sibling?.parent_id) return sibling.parent_id;
   for (const folderName of [...spec.folderNames, "General"]) {
     const folder = index.views.find(
@@ -314,4 +308,3 @@ export async function archiveCmsPage(
   const renamed = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
   return renamed ? { ok: true } : null;
 }
-

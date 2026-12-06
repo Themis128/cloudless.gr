@@ -83,7 +83,10 @@ export function createAppFlowyAdminHandlers(opts: {
         return NextResponse.json({ error: writeFailed }, { status: 502 });
       }
       if ("conflict" in result) {
-        return NextResponse.json({ error: "A page with this name already exists" }, { status: 409 });
+        return NextResponse.json(
+          { error: "A page with this name already exists" },
+          { status: 409 }
+        );
       }
       return NextResponse.json({ ok: true, pageId: result.view_id }, { status: 201 });
     } catch {
