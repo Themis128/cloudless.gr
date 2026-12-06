@@ -654,7 +654,7 @@ export function buildMetadataMarkdown(article: GeneratedArticle, category: Categ
   ].join("\n\n");
 }
 
-async function createDraftPage(
+export async function createDraftPage(
   article: GeneratedArticle,
   category: Category,
   initialStatus: "Draft" | "In Review" = "Draft"
@@ -664,20 +664,22 @@ async function createDraftPage(
   // Posts must live under the blog folder — a page parented at the workspace
   // root is a stray doc the editorial flow never sees. Prefer "Blog Posts"
   // (where generated articles land) and fall back to "Blog", then root.
+  // depth=3 because "Blog" also exists nested under "General" — a top-level
+  // scan misses it and silently falls back to the root.
   const folderRes = await fetch(
-    `${base}/api/workspace/${workspaceId}/folder?depth=1`,
+    `${base}/api/workspace/${workspaceId}/folder?depth=3`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!folderRes.ok) throw new Error(`AppFlowy folder fetch failed: ${folderRes.status}`);
   const folderData = (await folderRes.json()) as {
-    data: { view_id?: string; children?: Array<{ view_id: string; name?: string }> };
+    data: { view_id?: string; children?: FolderNode[] };
   };
   const rootId = folderData.data?.view_id ?? "";
   if (!rootId) throw new Error("AppFlowy workspace has no root view");
-  const topFolders = folderData.data?.children ?? [];
+  const allViews = flattenFolderViews(folderData.data);
   const parentId =
-    topFolders.find((v) => v.name?.trim().toLowerCase() === "blog posts")?.view_id ??
-    topFolders.find((v) => v.name?.trim().toLowerCase() === "blog")?.view_id ??
+    allViews.find((v) => v.isFolder && v.name?.trim().toLowerCase() === "blog posts")?.view_id ??
+    allViews.find((v) => v.isFolder && v.name?.trim().toLowerCase() === "blog")?.view_id ??
     rootId;
 
   // Editorial state is encoded in the page-name prefix — src/lib/appflowy-blog.ts
