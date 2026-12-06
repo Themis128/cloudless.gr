@@ -100,8 +100,8 @@ describe("untranslated detail metadata", () => {
     },
     {
       name: "case study",
-      params: { locale: "el", slug: "techflow-aws-cost-reduction" },
-      canonical: "https://cloudless.gr/el/case-studies/techflow-aws-cost-reduction",
+      params: { locale: "el", slug: "zero-cloud-automation-fleet" },
+      canonical: "https://cloudless.gr/el/case-studies/zero-cloud-automation-fleet",
       load: () => import("@/app/[locale]/case-studies/[slug]/page"),
     },
   ];
