@@ -89,62 +89,73 @@ export async function POST(request: NextRequest) {
 
   const sections: ReportSection[] = [];
 
+  // Each section is isolated: a failing or unreachable data source must not
+  // 500 the whole generation and wedge the report in "generating" forever
+  // (the cleanup cron would otherwise be the only way out).
+  async function buildInsights(
+    data: Record<string, unknown>,
+    section: string,
+  ): Promise<string> {
+    if (!anthropicKey) return "";
+    return generateInsights(data, section, period, anthropicKey);
+  }
+
   if (includeSections.includes("pipeline") && (await isEspoCRMConfigured())) {
-    const pipelineData = await getPipelineStats();
-    const insights = anthropicKey
-      ? await generateInsights(
+    try {
+      const pipelineData = await getPipelineStats();
+      sections.push({
+        id: "pipeline",
+        title: "Lead Pipeline",
+        data: pipelineData as unknown as Record<string, unknown>,
+        insights: await buildInsights(
           pipelineData as unknown as Record<string, unknown>,
           "Lead Pipeline",
-          period,
-          anthropicKey,
-        )
-      : "";
-    sections.push({
-      id: "pipeline",
-      title: "Lead Pipeline",
-      data: pipelineData as unknown as Record<string, unknown>,
-      insights,
-    });
+        ),
+      });
+    } catch (e) {
+      console.error("report generation: pipeline section failed", e);
+    }
   }
 
   if (
     includeSections.includes("email") &&
     (await isActiveCampaignConfigured())
   ) {
-    const emailData = await getEmailStats();
-    const insights = anthropicKey
-      ? await generateInsights(
+    try {
+      const emailData = await getEmailStats();
+      sections.push({
+        id: "email",
+        title: "Email Marketing",
+        data: emailData as unknown as Record<string, unknown>,
+        insights: await buildInsights(
           emailData as unknown as Record<string, unknown>,
           "Email Marketing",
-          period,
-          anthropicKey,
-        )
-      : "";
-    sections.push({
-      id: "email",
-      title: "Email Marketing",
-      data: emailData as unknown as Record<string, unknown>,
-      insights,
-    });
+        ),
+      });
+    } catch (e) {
+      console.error("report generation: email section failed", e);
+    }
   }
 
   if (includeSections.includes("gsc")) {
-    const gsc = await buildGoldGscReportSection(dateStart, dateEnd);
-    if (gsc) {
-      const insights = anthropicKey
-        ? await generateInsights(gsc.data, "Organic Search (GSC gold)", period, anthropicKey)
-        : "";
-      sections.push({ ...gsc, insights });
+    try {
+      const gsc = await buildGoldGscReportSection(dateStart, dateEnd);
+      if (gsc) {
+        sections.push({ ...gsc, insights: await buildInsights(gsc.data, "Organic Search (GSC gold)") });
+      }
+    } catch (e) {
+      console.error("report generation: gsc section failed", e);
     }
   }
 
   if (includeSections.includes("stripe")) {
-    const stripe = await buildGoldStripeReportSection(dateStart, dateEnd);
-    if (stripe) {
-      const insights = anthropicKey
-        ? await generateInsights(stripe.data, "Revenue (Stripe gold)", period, anthropicKey)
-        : "";
-      sections.push({ ...stripe, insights });
+    try {
+      const stripe = await buildGoldStripeReportSection(dateStart, dateEnd);
+      if (stripe) {
+        sections.push({ ...stripe, insights: await buildInsights(stripe.data, "Revenue (Stripe gold)") });
+      }
+    } catch (e) {
+      console.error("report generation: stripe section failed", e);
     }
   }
 
