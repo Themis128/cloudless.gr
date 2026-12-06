@@ -27,7 +27,7 @@ export async function GET(
     if (!appFlowyDoc) {
       return NextResponse.json({ error: "Doc not found" }, { status: 404 });
     }
-    const content = await getAppFlowyDocContentWithToc(appFlowyDoc.id);
+    const content = await getAppFlowyDocContentWithToc(appFlowyDoc.id, appFlowyDoc.lastModified);
     return NextResponse.json(
       {
         ...appFlowyDoc,

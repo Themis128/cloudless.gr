@@ -9,9 +9,11 @@ import {
   listAllWorkspaces,
   listAllViewsDeep,
   getDocument,
+  getDocumentAtRevision,
   extractDocText,
   markdownToHtml,
 } from "./appflowy";
+import type { GetDocumentOptions } from "./appflowy";
 import { isAppFlowyConfigured } from "./appflowy";
 
 export interface AppFlowyDocTocEntry {
@@ -185,7 +187,10 @@ function extractTocFromMarkdown(markdown: string): AppFlowyDocTocEntry[] {
   return toc;
 }
 
-export async function getDocContentWithToc(docId: string): Promise<AppFlowyDocContentWithToc> {
+export async function getDocContentWithToc(
+  docId: string,
+  revision?: string
+): Promise<AppFlowyDocContentWithToc> {
   const workspaceId = await getPrimaryWorkspaceId();
 
   if (!workspaceId) {
@@ -195,7 +200,15 @@ export async function getDocContentWithToc(docId: string): Promise<AppFlowyDocCo
     };
   }
 
-  const document = await getDocument(workspaceId, docId);
+  // Structured collab-JSON renders the full page body — the page-view
+  // heuristic (extractStringsFromCollab) early-returns on `**Field**:` lines
+  // and would drop any prose below them. Revision threading hits the 24h
+  // process-local document cache instead of re-fetching the collab blob on
+  // every ISR regen / API call.
+  const options: GetDocumentOptions = { preferCollabJson: true };
+  const document = revision
+    ? await getDocumentAtRevision(workspaceId, docId, revision, options)
+    : await getDocument(workspaceId, docId, options);
   const markdown = await extractDocText(document);
   const html = await markdownToHtml(markdown);
   const toc = extractTocFromMarkdown(markdown);

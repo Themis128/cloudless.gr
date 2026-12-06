@@ -62,7 +62,7 @@ export default async function DocPage({ params }: Props) {
   // Fetch content with TOC — gracefully degrade if AppFlowy fails
   let content = null;
   try {
-    content = await getDocContentWithToc(doc.id);
+    content = await getDocContentWithToc(doc.id, doc.lastModified);
   } catch (err) {
     console.error("[Docs] Failed to fetch content:", err);
   }
