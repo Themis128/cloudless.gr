@@ -157,5 +157,6 @@ class PiReleasePullDryRun(unittest.TestCase):
         self.assertNotIn("noop_already_live", r2.stdout)
         self.assertIn("pull_start", r2.stdout)
 
+
 if __name__ == "__main__":
     unittest.main()
