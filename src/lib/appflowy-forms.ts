@@ -18,7 +18,35 @@ import {
   getWorkspaceFolder,
   createPage,
   appendBlockToPage,
+  updateViewName,
 } from "./appflowy";
+
+/**
+ * Submission status is encoded in the page TITLE, not in document body
+ * blocks — AppFlowy's write API supports page renames (updateViewName, the
+ * same primitive the blog editorial [Draft]/[Review]/[Archived] prefixes
+ * use) but not in-place block edits. Format:
+ *   [Contact] Name - Email                 -> New (no marker, backward compat)
+ *   [Contact] [In Review] Name - Email     -> In Review
+ *   [Contact] [Done] Name - Email          -> Done
+ */
+const STATUS_VALUES = ["New", "In Review", "Done"] as const;
+type SubmissionStatus = (typeof STATUS_VALUES)[number];
+
+function statusFromTitle(title: string): SubmissionStatus {
+  const m = title.match(/^\[(?:Contact|Subscribe)\]\s*\[(In Review|Done)\]/i);
+  if (!m) return "New";
+  return m[1].toLowerCase() === "done" ? "Done" : "In Review";
+}
+
+function titleWithStatus(title: string, status: SubmissionStatus): string {
+  const stripped = title.replace(
+    /^(\[(?:Contact|Subscribe)\])\s*\[(?:In Review|Done)\]\s*/i,
+    "$1 "
+  );
+  if (status === "New") return stripped;
+  return stripped.replace(/^(\[(?:Contact|Subscribe)\])\s*/i, `$1 [${status}] `);
+}
 
 const SOURCE_CONTACT = "contact";
 const _SOURCE_SUBSCRIBE = "subscribe";
@@ -170,7 +198,7 @@ export async function listSubmissions(limit = 50): Promise<SubmissionRecord[]> {
           company: fields.company || "",
           service: fields.service || "",
           message: fields.message || "",
-          status: fields.status || "New",
+          status: statusFromTitle(view.name),
           source: fields.source || SOURCE_CONTACT,
           submittedAt: fields.submittedAt || view.last_edited_time,
           url: "", // AppFlowy doesn't have public URLs like Notion
@@ -192,17 +220,27 @@ export async function listSubmissions(limit = 50): Promise<SubmissionRecord[]> {
 }
 
 /**
- * Update the status of a submission in AppFlowy.
- * Note: This would require write API support in AppFlowy.
+ * Update the status of a submission in AppFlowy by renaming its page title
+ * with the status marker (see title-encoding note above). Idempotent —
+ * re-applying the current status is a no-op success.
  */
 export async function updateSubmissionStatus(
-  _pageId: string,
-  _status: "New" | "In Review" | "Done"
+  pageId: string,
+  status: "New" | "In Review" | "Done"
 ): Promise<boolean> {
   if (!(await isAppFlowyConfigured())) return false;
 
-  // AppFlowy write API not yet implemented in appflowy.ts
-  // This would update the document's Status field
-  console.warn("[AppFlowy Forms] Would update status (stub)");
-  return false;
+  const workspaceId = await getPrimaryWorkspaceId();
+  if (!workspaceId) return false;
+
+  const views = await listAllViewsDeep(workspaceId);
+  const view = views.find((v) => v.view_id === pageId);
+  if (!view) {
+    console.error("[AppFlowy Forms] updateSubmissionStatus: view not found:", pageId);
+    return false;
+  }
+
+  const newName = titleWithStatus(view.name, status);
+  if (newName === view.name) return true;
+  return updateViewName(workspaceId, pageId, newName);
 }

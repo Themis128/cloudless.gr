@@ -156,7 +156,7 @@ describe("appflowy-forms", () => {
 
   it("lists, parses and sorts submissions; skips bad docs", async () => {
     appflowy.listAllViewsDeep.mockResolvedValue([
-      { view_id: "v1", name: "[Contact] A", last_edited_time: "2026-01-02" },
+      { view_id: "v1", name: "[Contact] [Done] A", last_edited_time: "2026-01-02" },
       { view_id: "v2", name: "[Subscribe] B", last_edited_time: "2026-01-01" },
       { view_id: "v3", name: "not a submission", last_edited_time: "" },
       { view_id: "v4", name: "[Contact] bad", last_edited_time: "" },
