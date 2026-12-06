@@ -57,12 +57,7 @@ describe("multi-line answer round-trip", () => {
 
   it("stops at the first editorial field paragraph", async () => {
     m.fetchViewMarkdownMap.mockResolvedValue(
-      new Map([
-        [
-          "faq-1",
-          "**Answer**: The answer body.\n\n**Published**: true\n\n**Order**: 1",
-        ],
-      ])
+      new Map([["faq-1", "**Answer**: The answer body.\n\n**Published**: true\n\n**Order**: 1"]])
     );
     const faqs = await getAllFaqsAdmin();
     expect(faqs[0].answer).toBe("The answer body.");

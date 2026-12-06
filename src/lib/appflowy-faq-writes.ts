@@ -180,10 +180,14 @@ async function readOriginalFields(
       published: publishedRaw
         ? publishedRaw === "true" || publishedRaw === "yes" || publishedRaw === "\u2705"
         : undefined,
-      order: orderRaw && Number.isFinite(parseInt(orderRaw, 10)) ? parseInt(orderRaw, 10) : undefined,
+      order:
+        orderRaw && Number.isFinite(parseInt(orderRaw, 10)) ? parseInt(orderRaw, 10) : undefined,
       category: readField(markdown, "Category") || undefined,
       locales: localesRaw
-        ? localesRaw.split(",").map((l) => l.trim()).filter(Boolean)
+        ? localesRaw
+            .split(",")
+            .map((l) => l.trim())
+            .filter(Boolean)
         : undefined,
     };
   } catch {
