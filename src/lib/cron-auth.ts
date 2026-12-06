@@ -35,3 +35,18 @@ export function internalWebhookSecret(cfg: {
 }): string {
   return cfg.ADMIN_ALERT_SECRET || cfg.CONTENT_WEBHOOK_SECRET || "";
 }
+
+/**
+ * Header-secret check for internal webhooks: compares the named header
+ * against internalWebhookSecret() with a timing-safe comparison.
+ */
+export async function internalWebhookAuthorized(
+  req: NextRequest,
+  headerName: string
+): Promise<boolean> {
+  const cfg = await getConfig();
+  const expected = internalWebhookSecret(cfg);
+  const got = req.headers.get(headerName);
+  if (!expected || !got) return false;
+  return safeEqual(got, expected);
+}

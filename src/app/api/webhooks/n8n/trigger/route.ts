@@ -29,7 +29,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { triggerWorkflowByWebhookPath } from "@/lib/n8n";
 import { getConfig } from "@/lib/ssm-config";
-import { internalWebhookSecret } from "@/lib/cron-auth";
+import { internalWebhookAuthorized } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -42,18 +42,8 @@ const NAME_TO_SSM_KEY: Record<string, keyof Awaited<ReturnType<typeof getConfig>
   "newsletter-nurture": "N8N_WORKFLOW_NEWSLETTER_NURTURE_ID",
 };
 
-async function verifySecret(req: NextRequest): Promise<boolean> {
-  const cfg = await getConfig();
-  const expected = internalWebhookSecret(cfg);
-  if (!expected) return false;
-  const got = req.headers.get("x-n8n-trigger-secret");
-  if (!got || got.length !== expected.length) return false;
-  const { timingSafeEqual } = await import("node:crypto");
-  return timingSafeEqual(Buffer.from(got, "utf8"), Buffer.from(expected, "utf8"));
-}
-
 export async function POST(req: NextRequest) {
-  if (!(await verifySecret(req))) {
+  if (!(await internalWebhookAuthorized(req, "x-n8n-trigger-secret"))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
