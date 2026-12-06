@@ -19,7 +19,12 @@ const USER_CFG = {
   APPFLOWY_EMAIL: "u@x.co",
   APPFLOWY_PASSWORD: "pw",
 };
-const JWT_CFG = { APPFLOWY_API_URL: BASE, APPFLOWY_JWT_SECRET: "s3cret" };
+const JWT_CFG = {
+  APPFLOWY_API_URL: BASE,
+  APPFLOWY_JWT_SECRET: "s3cret",
+  APPFLOWY_USER_UUID: "u-uuid",
+  APPFLOWY_EMAIL: "u@x.co",
+};
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -93,7 +98,9 @@ describe("auth", () => {
       typ: "JWT",
     });
     expect(JSON.parse(Buffer.from(body, "base64url").toString())).toMatchObject({
-      role: "supabase_admin",
+      role: "authenticated",
+      sub: "u-uuid",
+      email: "u@x.co",
     });
     expect(sig).toMatch(/^[A-Za-z0-9_-]+$/);
   });

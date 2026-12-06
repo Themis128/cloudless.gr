@@ -29,6 +29,8 @@ function cfgSecret() {
   m.getConfig.mockResolvedValue({
     APPFLOWY_API_URL: "https://af.example",
     APPFLOWY_JWT_SECRET: "secret",
+    APPFLOWY_USER_UUID: "11111111-2222-3333-4444-555555555555",
+    APPFLOWY_EMAIL: "a@b.c",
   });
 }
 function gotrue() {
@@ -342,6 +344,37 @@ describe("views/search/update", () => {
     expect(await mod.updateViewName("w", "v", "New")).toBe(false);
     expect(err).toHaveBeenCalledWith(expect.stringContaining("updateViewName"), expect.any(Error));
     err.mockRestore();
+  });
+
+  it("mints service JWTs with the full GoTrue claim set", async () => {
+    cfgSecret();
+    mockFetch.mockResolvedValueOnce(json({ data: [{ workspace_id: "w1" }] }));
+    const mod = await import("@/lib/appflowy");
+    await mod.listAllWorkspaces();
+    const auth = String(mockFetch.mock.calls[0][1].headers.Authorization);
+    const claims = JSON.parse(
+      Buffer.from(auth.replace("Bearer ", "").split(".")[1], "base64url").toString()
+    );
+    expect(claims).toMatchObject({
+      sub: "11111111-2222-3333-4444-555555555555",
+      aud: "",
+      email: "a@b.c",
+      phone: "",
+      role: "authenticated",
+      aal: "aal1",
+      is_anonymous: false,
+    });
+    expect(claims.user_metadata).toEqual({ email_verified: true });
+  });
+
+  it("jwtSecret without APPFLOWY_USER_UUID behaves as not configured", async () => {
+    m.getConfig.mockResolvedValue({
+      APPFLOWY_API_URL: "https://af.example",
+      APPFLOWY_JWT_SECRET: "secret",
+    });
+    const mod = await import("@/lib/appflowy");
+    expect(await mod.updateViewName("w", "v", "x")).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("throws AppFlowyNotConfiguredError through the whole surface", async () => {

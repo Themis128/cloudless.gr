@@ -34,7 +34,12 @@ async function load(cfg: Record<string, string>): Promise<Mod> {
 }
 
 const USER_CFG = { APPFLOWY_API_URL: BASE, APPFLOWY_EMAIL: "u@x.co", APPFLOWY_PASSWORD: "pw" };
-const JWT_CFG = { APPFLOWY_API_URL: BASE, APPFLOWY_JWT_SECRET: "jwt-secret" };
+const JWT_CFG = {
+  APPFLOWY_API_URL: BASE,
+  APPFLOWY_JWT_SECRET: "jwt-secret",
+  APPFLOWY_USER_UUID: "u-uuid",
+  APPFLOWY_EMAIL: "u@x.co",
+};
 
 function tokenOk(token = "tok-1") {
   return jsonRes({ access_token: token, expires_in: 3600 });
@@ -127,7 +132,7 @@ describe("auth: GoTrue user token + service JWT", () => {
     await expect(m.listAllUsers()).rejects.toThrow(/missing access_token/);
   });
 
-  it("service JWT path signs HS256 with supabase_admin role when no user creds", async () => {
+  it("service JWT path signs HS256 with the full GoTrue claim set when no user creds", async () => {
     const m = await load(JWT_CFG);
     mockFetch.mockResolvedValueOnce(jsonRes({ data: [] }));
     await m.listAllUsers();
@@ -136,7 +141,7 @@ describe("auth: GoTrue user token + service JWT", () => {
     const dec = (s: string) =>
       JSON.parse(Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString());
     expect(dec(head).alg).toBe("HS256");
-    expect(dec(body).role).toBe("supabase_admin");
+    expect(dec(body)).toMatchObject({ role: "authenticated", sub: "u-uuid", email: "u@x.co" });
     expect(sig).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 });
@@ -875,7 +880,8 @@ describe("writes", () => {
     expect(await m.updateViewName("w", "v", "[Draft] X")).toBe(true);
     const init = mockFetch.mock.calls[0]![1] as RequestInit;
     expect(init.method).toBe("PATCH");
-    expect(JSON.parse(init.body as string)).toEqual({ view_id: "v", name: "[Draft] X" });
+    expect(String(mockFetch.mock.calls[0]![0])).toContain("/page-view/v");
+    expect(JSON.parse(init.body as string)).toEqual({ name: "[Draft] X" });
     mockFetch.mockResolvedValueOnce(jsonRes("e", 403));
     expect(await m.updateViewName("w", "v", "N")).toBe(false);
     expect(await (await load({})).updateViewName("w", "v", "N")).toBe(false);
