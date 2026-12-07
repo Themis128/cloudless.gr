@@ -243,6 +243,10 @@ def cmd_set(key: str, value: str) -> int:
                     f"ok (GH secret — dispatch to reach the pod: "
                     f"gh workflow run {sync_wf} -R Themis128/cloudless.gr)"
                 )
+                # Verification reads D1/pod env, which only update after the
+                # sync workflow + rollout — checking now would report a false
+                # "not configured". Landed via GH lane: done.
+                return 0
             else:
                 print("GH-secret lane failed too — check gh auth status")
         else:
