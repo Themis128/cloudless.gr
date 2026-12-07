@@ -324,10 +324,20 @@ export async function replaceCmsPage(
   const stripped = old.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
   const archived = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
   if (!archived) {
-    // The replacement exists but the original is still live — surfacing the
-    // failure beats silently leaving two live pages diverging.
+    // The replacement is live but the original never archived — without a
+    // rollback two live pages of the same surface diverge silently (sentry).
+    // Best-effort: rename the replacement out of its prefix so the workspace
+    // returns to the pre-edit state, then surface the failure either way.
+    const rolledBack = await updateViewName(
+      workspaceId,
+      created.view_id,
+      `${ARCHIVED_PREFIX} ${stripped} (rolled back)`
+    ).catch(() => false);
     console.error(
-      `[cms-write] replacement created but archive rename failed for ${viewId.replace(/[\r\n]/g, " ")}`
+      `[cms-write] archive rename failed for ${viewId.replace(/[\r\n]/g, " ")}; ` +
+        (rolledBack
+          ? "replacement rolled back"
+          : "rollback failed — manual cleanup of the duplicate page required")
     );
     return null;
   }

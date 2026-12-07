@@ -299,6 +299,34 @@ describe("replaceCmsPage", () => {
     expect(createPage).not.toHaveBeenCalled();
   });
 
+  it("rolls back the replacement when archiving the original fails", async () => {
+    // First rename (archive original) fails; second (rollback) must target
+    // the NEW view id so no duplicate live page survives (sentry).
+    updateViewName.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const res = await replaceCmsPage(SERVICE_WRITE_SPEC, "s1", { name: "V2" });
+    expect(res).toBeNull();
+    expect(updateViewName).toHaveBeenNthCalledWith(1, "ws1", "s1", "[Archived] Cloud Audit");
+    expect(updateViewName).toHaveBeenNthCalledWith(
+      2,
+      "ws1",
+      "new-id",
+      "[Archived] Cloud Audit (rolled back)"
+    );
+  });
+
+  it("surfaces failure even when the rollback itself fails", async () => {
+    updateViewName.mockResolvedValue(false);
+    const res = await replaceCmsPage(SERVICE_WRITE_SPEC, "s1", { name: "V2" });
+    expect(res).toBeNull();
+    expect(updateViewName).toHaveBeenCalledTimes(2);
+  });
+
+  it("tolerates a rejecting rollback rename", async () => {
+    updateViewName.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("boom"));
+    const res = await replaceCmsPage(SERVICE_WRITE_SPEC, "s1", { name: "V2" });
+    expect(res).toBeNull();
+  });
+
   it("no self-conflict when the title is unchanged", async () => {
     // s1 already IS "[Service] Cloud Audit" — replacing it with the same title
     // must not trip the conflict guard (self-exclusion).
