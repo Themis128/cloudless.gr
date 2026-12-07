@@ -93,10 +93,13 @@ export function buildLeadCommunications(
 
   const out: LeadCommunication[] = [];
   for (const lead of leads) {
-    const touches = (byLead.get(lead.id ?? "") ?? [])
-      .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
-      .slice(0, MAX_TOUCHES_KEPT);
-    const kinds = [...new Set(touches.map((t) => t.kind))];
+    // Count/kinds come from the FULL touch list — slicing first would cap
+    // touchCount at MAX_TOUCHES_KEPT and drop older kinds silently.
+    const allTouches = (byLead.get(lead.id ?? "") ?? []).sort((a, b) =>
+      (b.at ?? "").localeCompare(a.at ?? "")
+    );
+    const touches = allTouches.slice(0, MAX_TOUCHES_KEPT);
+    const kinds = [...new Set(allTouches.map((t) => t.kind))];
     out.push({
       leadId: lead.id ?? "",
       name: [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || "(unnamed)",
@@ -104,8 +107,8 @@ export function buildLeadCommunications(
       status: lead.status ?? "",
       profileUrl: profileUrlOf(lead.description),
       emailAddress: lead.emailAddress ?? null,
-      touchCount: touches.length,
-      lastTouchAt: touches[0]?.at ?? null,
+      touchCount: allTouches.length,
+      lastTouchAt: allTouches[0]?.at ?? null,
       kinds,
       touches,
     });
