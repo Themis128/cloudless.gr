@@ -253,6 +253,16 @@ export async function updateSubmissionStatus(
     return false;
   }
 
+  // Status is encoded in the [Contact]/[Subscribe] title prefix — a view
+  // without one is not a submission, and reporting success here would be a
+  // lie: nothing was updated (sentry). Surface the failure instead.
+  if (!/^\[(?:Contact|Subscribe)\]/i.test(view.name)) {
+    console.error(
+      "[AppFlowy Forms] updateSubmissionStatus: view lacks a submission prefix:",
+      pageId.replace(/[\r\n]/g, " ")
+    );
+    return false;
+  }
   const newName = titleWithStatus(view.name, status);
   if (newName === view.name) return true;
   return updateViewName(workspaceId, pageId, newName);

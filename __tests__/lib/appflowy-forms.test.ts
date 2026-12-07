@@ -77,6 +77,18 @@ describe("appflowy-forms status lifecycle (title-encoded)", () => {
     );
   });
 
+  it("returns false for a view without a submission prefix", async () => {
+    const appflowy = await import("@/lib/appflowy");
+    (appflowy.isAppFlowyConfigured as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true);
+    (appflowy.listAllViewsDeep as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { view_id: "p9", name: "Random editorial page" },
+    ]);
+    // The status lives in the [Contact]/[Subscribe] title prefix — a view
+    // without one is not a submission, and reporting success would be a lie.
+    await expect(updateSubmissionStatus("p9", "Done")).resolves.toBe(false);
+    expect(appflowy.updateViewName).not.toHaveBeenCalled();
+  });
+
   it("is a no-op success when status is unchanged", async () => {
     const appflowy = await import("@/lib/appflowy");
     (appflowy.isAppFlowyConfigured as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true);
@@ -105,7 +117,11 @@ describe("listSubmissions title-derived status", () => {
     (appflowy.listAllViewsDeep as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { view_id: "v1", name: "[Contact] New Lead - new@x.com", last_edited_time: "2026-12-01" },
       { view_id: "v2", name: "[Contact] [Done] Old - old@x.com", last_edited_time: "2026-11-01" },
-      { view_id: "v3", name: "[Contact] [In Review] Mid - mid@x.com", last_edited_time: "2026-11-15" },
+      {
+        view_id: "v3",
+        name: "[Contact] [In Review] Mid - mid@x.com",
+        last_edited_time: "2026-11-15",
+      },
     ]);
     const subs = await listSubmissions(10);
     expect(subs).toHaveLength(3);
