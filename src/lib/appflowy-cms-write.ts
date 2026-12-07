@@ -211,6 +211,13 @@ interface FolderIndex {
   views: WalkView[];
 }
 
+// Public listers match prefixes case-insensitively — writes must agree, or a
+// page renamed with different casing renders on the site but can't be edited.
+const lc = (s: string) => s.toLowerCase();
+const hasSpecPrefix = (name: string, spec: CmsWriteSpec) =>
+  lc(name).startsWith(`${lc(spec.prefix)} `);
+const isArchivedName = (name: string) => lc(name).startsWith(lc(ARCHIVED_PREFIX));
+
 async function folderIndex(workspaceId: string): Promise<FolderIndex | null> {
   const folder = await getWorkspaceFolder(workspaceId, 10);
   if (!folder?.view_id) return null;
@@ -222,7 +229,7 @@ async function folderIndex(workspaceId: string): Promise<FolderIndex | null> {
 /** Parent for a new page: an existing sibling's folder, then a named folder,
  *  then "General", then the workspace root. */
 function resolveParent(index: FolderIndex, spec: CmsWriteSpec): string {
-  const sibling = index.views.find((v) => !v.isFolder && v.name.startsWith(`${spec.prefix} `));
+  const sibling = index.views.find((v) => !v.isFolder && hasSpecPrefix(v.name, spec));
   if (sibling?.parent_id) return sibling.parent_id;
   for (const folderName of [...spec.folderNames, "General"]) {
     const folder = index.views.find(
@@ -262,7 +269,7 @@ export async function createCmsPage(
   if (!index) return null;
 
   const pageName = `${spec.prefix} ${title}`;
-  if (index.views.some((v) => !v.isFolder && v.name === pageName)) {
+  if (index.views.some((v) => !v.isFolder && lc(v.name) === lc(pageName))) {
     return { conflict: true };
   }
 
@@ -297,7 +304,7 @@ export async function replaceCmsPage(
   if (!old) return { notFound: true };
   // Only replace a live page of this surface — a stale or already-archived
   // target must not spawn a live duplicate.
-  if (!old.name.startsWith(`${spec.prefix} `) || old.name.startsWith(ARCHIVED_PREFIX)) {
+  if (!hasSpecPrefix(old.name, spec) || isArchivedName(old.name)) {
     return { notFound: true };
   }
 
@@ -306,7 +313,11 @@ export async function replaceCmsPage(
   // duplicate the title (sentry). The page being replaced is excluded — its
   // own current name legitimately matches when the title is unchanged.
   const replacementName = `${spec.prefix} ${title}`;
-  if (index.views.some((v) => !v.isFolder && v.view_id !== viewId && v.name === replacementName)) {
+  if (
+    index.views.some(
+      (v) => !v.isFolder && v.view_id !== viewId && lc(v.name) === lc(replacementName)
+    )
+  ) {
     return { conflict: true };
   }
 
@@ -324,6 +335,13 @@ export async function replaceCmsPage(
   const stripped = old.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
   const archived = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
   if (!archived) {
+    // The rename may have committed upstream despite the failed response
+    // (timeout/proxy error after apply). Re-read before rolling back —
+    // archiving the replacement when the original is already archived
+    // would remove the page from every surface.
+    const recheck = await folderIndex(workspaceId);
+    const nowArchived = recheck?.views.some((v) => v.view_id === viewId && isArchivedName(v.name));
+    if (nowArchived) return { view_id: created.view_id };
     // The replacement is live but the original never archived — without a
     // rollback two live pages of the same surface diverge silently (sentry).
     // Best-effort: rename the replacement out of its prefix so the workspace
@@ -359,7 +377,7 @@ export async function archiveCmsPage(
   if (!view) return { notFound: true };
   // Spec-scoped: only archive a live page of this surface — a bare view_id
   // must never let a caller retire arbitrary workspace pages (sentry).
-  if (!view.name.startsWith(`${spec.prefix} `) || view.name.startsWith(ARCHIVED_PREFIX)) {
+  if (!hasSpecPrefix(view.name, spec) || isArchivedName(view.name)) {
     return { notFound: true };
   }
   const stripped = view.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();

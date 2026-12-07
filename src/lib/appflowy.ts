@@ -436,6 +436,8 @@ const CMS_FIELD_KEYS = [
   "Date",
   "Title",
   "CTA",
+  "Avatar",
+  "Question",
 ] as const;
 
 // Keys whose values are short scalars/tokens — eligible for the tail-delta
