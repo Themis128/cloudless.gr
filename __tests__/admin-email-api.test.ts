@@ -9,6 +9,7 @@ const {
   mockRequireAdmin,
   mockIsHubSpotConfigured,
   mockListNewsletterSubscribers,
+  mockCountLinkedInNewsletterSubscribers,
   mockSearchContacts,
   mockListContacts,
   mockIsActiveCampaignConfigured,
@@ -21,6 +22,7 @@ const {
   mockRequireAdmin: vi.fn(),
   mockIsHubSpotConfigured: vi.fn(),
   mockListNewsletterSubscribers: vi.fn(),
+  mockCountLinkedInNewsletterSubscribers: vi.fn(),
   mockSearchContacts: vi.fn(),
   mockListContacts: vi.fn(),
   mockIsActiveCampaignConfigured: vi.fn(),
@@ -40,6 +42,7 @@ vi.mock("@/lib/espocrm", () => ({
   isEspoCRMConfigured: mockIsHubSpotConfigured,
   isEspoCRMConfigured: mockIsHubSpotConfigured,
   listNewsletterSubscribers: mockListNewsletterSubscribers,
+  countLinkedInNewsletterSubscribers: mockCountLinkedInNewsletterSubscribers,
   // /api/admin/email/contacts switched from raw fetch → searchContacts /
   // listContacts (lib/espocrm) after the EspoCRM decom. Mock both so the
   // route's `try { … }` branch resolves instead of throwing → 500.
@@ -115,11 +118,13 @@ describe("Admin Email API routes", () => {
 
     it("returns subscriber stats", async () => {
       mockListNewsletterSubscribers.mockResolvedValueOnce([{ id: "1" }, { id: "2" }, { id: "3" }]);
+      mockCountLinkedInNewsletterSubscribers.mockResolvedValueOnce(7);
       const { GET } = await import("@/app/api/admin/email/stats/route");
       const res = await GET(makeGet("/api/admin/email/stats"));
       const data = await res.json();
       expect(res.status).toBe(200);
       expect(data.totalSubscribers).toBe(3);
+      expect(data.linkedinSubscribers).toBe(7);
       expect(data.fetchedAt).toBeTruthy();
     });
   });
