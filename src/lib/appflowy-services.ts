@@ -77,7 +77,17 @@ function parseListField(markdown: string, key: string): string[] {
     if (!inList) continue;
     const t = line.trim();
     if (!t) continue;
-    if (FIELD_LINE_RE.test(t) || t.startsWith("_")) break;
+    // Field lines and meta lines terminate — but so do document-structure
+    // lines (headings, dash-rules): without them an unterminated list would
+    // absorb trailing prose/dividers as phantom features.
+    if (
+      FIELD_LINE_RE.test(t) ||
+      t.startsWith("_") ||
+      t.startsWith("#") ||
+      /^-{3,}$/.test(t) ||
+      /^\*{3,}$/.test(t)
+    )
+      break;
     items.push(
       ...t
         .split(";")

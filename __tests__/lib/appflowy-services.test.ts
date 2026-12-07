@@ -197,6 +197,17 @@ describe("parseListField — migrated multi-line Features", () => {
     expect(services[0].features).toEqual(["item"]);
   });
 
+  it("stops at headings and horizontal rules after the list", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Struct" }]);
+    extractDocText.mockResolvedValue(
+      ["**Features**: alpha", "", "## Details", "prose that is not a feature"].join("\n")
+    );
+    expect((await getServices())[0].features).toEqual(["alpha"]);
+
+    extractDocText.mockResolvedValue(["**Features**: alpha", "---", "divider tail"].join("\n"));
+    expect((await getServices())[0].features).toEqual(["alpha"]);
+  });
+
   it("handles an empty Features line followed by list items", async () => {
     listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] EmptyHead" }]);
     extractDocText.mockResolvedValue(
