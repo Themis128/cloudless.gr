@@ -36,10 +36,9 @@ describe("ssm-config.ts", () => {
     expect(cfg.GOOGLE_PRIVATE_KEY).not.toContain("\\n");
   });
 
-  it("NOTION_CALENDAR_DB_ID is a string property", async () => {
+  it("APPFLOWY_API_URL is a string property", async () => {
     const cfg = await getConfig();
-    expect(typeof cfg.NOTION_CALENDAR_DB_ID).toBe("string");
-    // NOTION_REPORTS_DB_ID was removed from AppConfig in PR #1044 (Notion DB decom).
+    expect(typeof cfg.APPFLOWY_API_URL).toBe("string");
   });
 
   it("resetSsmCache() does not throw", () => {

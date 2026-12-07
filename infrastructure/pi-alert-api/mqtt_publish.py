@@ -43,7 +43,7 @@ MQTT_TOPIC_EVENTS = "homelab/alerts/events"
 
 _AUTH = {"username": MQTT_USERNAME, "password": MQTT_PASSWORD} if MQTT_USERNAME else None
 
-# Severity ordering worst-first — matches Notion spec
+# Severity ordering worst-first — matches alert spec
 _SEVERITY_RANK: dict[str, int] = {
     "critical": 8,
     "high": 7,

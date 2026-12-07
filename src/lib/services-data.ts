@@ -211,7 +211,7 @@ export const getServices = (
       "Custom design — no themes or templates",
       "Next.js + Tailwind, fully responsive",
       "WCAG AA accessible by default",
-      "CMS integration (Notion / Sanity / Contentful)",
+      "CMS integration (AppFlowy)",
       "Analytics + CRM wiring (EspoCRM, Meta Pixel)",
     ]),
     stats: ta("servicesPage.s5StatLabels", [
@@ -224,7 +224,7 @@ export const getServices = (
       "$ cloudless web build --target prod",
       "  ✓ Next.js 15 app scaffolded",
       "  ✓ Design system applied",
-      "  ✓ CMS connected (Notion)",
+      "  ✓ CMS connected (AppFlowy)",
       "  ✓ Analytics events wired",
       "  ✓ Lighthouse: 98 / 100 / 95 / 100",
       "  ---",

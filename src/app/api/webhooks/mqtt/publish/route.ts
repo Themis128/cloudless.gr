@@ -6,7 +6,7 @@
  * without needing a native MQTT client.
  *
  * Auth: shared secret in `x-mqtt-publish-secret` checked against SSM
- * `NOTION_WEBHOOK_SECRET` (reused as the generic internal-webhook secret —
+ * `ADMIN_ALERT_SECRET` (the generic internal-webhook secret —
  * same pattern used by /api/webhooks/n8n/trigger).
  *
  * Body:
@@ -21,7 +21,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { isMqttConfigured, publishAlertStatus } from "@/lib/mqtt";
-import { getConfig } from "@/lib/ssm-config";
+import { internalWebhookAuthorized } from "@/lib/cron-auth";
 import { notifyAdmin, type AdminAlertSeverity } from "@/lib/admin-alerts";
 
 export const dynamic = "force-dynamic";
@@ -30,18 +30,8 @@ export const runtime = "nodejs";
 /** Sevs that wake the operator — `notifyAdmin()` fan-out fires for these only. */
 const ALERTABLE_SEVERITIES: readonly AdminAlertSeverity[] = ["high", "critical"] as const;
 
-async function verifySecret(req: NextRequest): Promise<boolean> {
-  const cfg = await getConfig();
-  const expected = cfg.NOTION_WEBHOOK_SECRET;
-  if (!expected) return false;
-  const got = req.headers.get("x-mqtt-publish-secret");
-  if (!got || got.length !== expected.length) return false;
-  const { timingSafeEqual } = await import("node:crypto");
-  return timingSafeEqual(Buffer.from(got, "utf8"), Buffer.from(expected, "utf8"));
-}
-
 export async function POST(req: NextRequest) {
-  if (!(await verifySecret(req))) {
+  if (!(await internalWebhookAuthorized(req, "x-mqtt-publish-secret"))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

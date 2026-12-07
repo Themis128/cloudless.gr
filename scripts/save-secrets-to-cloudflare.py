@@ -22,11 +22,13 @@ ALL_SECRETS = [
     "SLACK_SIGNING_SECRET",
     "POSTIZ_API_KEY",
     "ADMIN_ALERT_SECRET",
+    "CONTENT_WEBHOOK_SECRET",
+    # DEPRECATED: pre-rename name kept so senders still presenting it verify.
+    "NOTION_WEBHOOK_SECRET",
     "ESPOCRM_API_KEY",
     "ESPOCRM_BASE_URL",
     "ANTHROPIC_API_KEY",
     "ACTIVECAMPAIGN_API_TOKEN",
-    "NOTION_API_KEY",
 ]
 
 GH_SECRETS = [
@@ -42,6 +44,12 @@ print("=========================================")
 
 if not shutil.which("wrangler") and not shutil.which("npx"):
     sys.exit("❌ wrangler not found\nInstall with: npm install -g wrangler")
+
+# Legacy carry-over: NOTION_WEBHOOK_SECRET was the pre-rename name for the
+# internal-webhook secret that live senders still present.
+if os.environ.get("NOTION_WEBHOOK_SECRET"):
+    os.environ.setdefault("ADMIN_ALERT_SECRET", os.environ["NOTION_WEBHOOK_SECRET"])
+    os.environ.setdefault("CONTENT_WEBHOOK_SECRET", os.environ["NOTION_WEBHOOK_SECRET"])
 
 with_values = [s for s in ALL_SECRETS if os.environ.get(s)]
 

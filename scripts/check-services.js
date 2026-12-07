@@ -1,5 +1,5 @@
 // Service connectivity check script for Cloudless.gr
-// Checks Stripe, Notion, EspoCRM, Google Calendar, Slack, Sentry, and legacy SES/SSM if configured.
+// Checks Stripe, EspoCRM, Google Calendar, Slack, Sentry, and legacy SES/SSM if configured.
 // Auth is Cloudflare D1 (no Cognito check).
 
 const fs = require('fs');
@@ -52,19 +52,6 @@ async function checkHubSpot() {
     headers: { Authorization: `Bearer ${key}` },
   });
   if (!res.ok) throw new Error(`EspoCRM API unreachable (${res.status})`);
-}
-
-async function checkNotion() {
-  const key = process.env.NOTION_API_KEY;
-  const db = process.env.NOTION_BLOG_DB_ID;
-  if (!key || !db) throw new Error('NOTION_API_KEY or NOTION_BLOG_DB_ID missing');
-  const res = await fetch(`https://api.notion.com/v1/databases/${db}`, {
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Notion-Version': '2022-06-28',
-    },
-  });
-  if (!res.ok) throw new Error(`Notion API unreachable (${res.status})`);
 }
 
 async function checkGoogleCalendar() {
@@ -139,7 +126,6 @@ async function main() {
     [checkStripe, 'Stripe', false],
     [checkSlack, 'Slack', false],
     [checkHubSpot, 'EspoCRM', false],
-    [checkNotion, 'Notion', false],
     [checkGoogleCalendar, 'Google Calendar', false],
     [checkClouflareEmail, 'Cloudflare Email', false],
     [checkD1, 'D1 (Cloudflare)', false],

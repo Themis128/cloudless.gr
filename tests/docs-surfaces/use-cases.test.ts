@@ -52,9 +52,6 @@ const EXTRA_SURFACES: string[] = [
 /** Public static assets the docs reference. */
 const PUBLIC_ASSETS: string[] = ["/playbooks/cloud-migration-playbook.pdf"];
 
-/** Paths that are known legacy redirect shims — must exist, checked separately. */
-const REDIRECT_SHIMS = ["/admin/notion/*"];
-
 function dirHasRouteEntry(dir: string): boolean {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
   return readdirSync(dir, { recursive: true }).some((f) =>
@@ -122,15 +119,6 @@ describe("Documented public assets", () => {
   for (const p of PUBLIC_ASSETS) {
     it(`serves ${p} from public/`, () => {
       expect(existsSync(path.join(PUBLIC, p)), `missing public${p}`).toBe(true);
-    });
-  }
-});
-
-describe("Legacy shims stay in place", () => {
-  for (const p of REDIRECT_SHIMS) {
-    it(`${p} redirects to AppFlowy`, () => {
-      const r = resolveRoute(p);
-      expect(r.found, `${p} shim removed`).toBe(true);
     });
   }
 });

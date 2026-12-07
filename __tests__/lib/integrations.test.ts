@@ -46,9 +46,9 @@ describe("getIntegrations", () => {
 
 describe("isConfigured", () => {
   it("returns false for a key not present in env", () => {
-    delete process.env.NOTION_API_KEY;
+    delete process.env.APPFLOWY_API_URL;
     resetIntegrationCache();
-    expect(isConfigured("NOTION_API_KEY")).toBe(false);
+    expect(isConfigured("APPFLOWY_API_URL")).toBe(false);
   });
 
   it("returns true when all specified keys are present", () => {
@@ -71,11 +71,11 @@ describe("isConfigured", () => {
 
 describe("IntegrationNotConfiguredError", () => {
   it("is an Error instance with correct name and keys", () => {
-    const err = new IntegrationNotConfiguredError(["NOTION_API_KEY", "STRIPE_SECRET_KEY"]);
+    const err = new IntegrationNotConfiguredError(["APPFLOWY_API_URL", "STRIPE_SECRET_KEY"]);
     expect(err).toBeInstanceOf(Error);
     expect(err.name).toBe("IntegrationNotConfiguredError");
-    expect(err.keys).toEqual(["NOTION_API_KEY", "STRIPE_SECRET_KEY"]);
-    expect(err.message).toContain("NOTION_API_KEY");
+    expect(err.keys).toEqual(["APPFLOWY_API_URL", "STRIPE_SECRET_KEY"]);
+    expect(err.message).toContain("APPFLOWY_API_URL");
   });
 });
 

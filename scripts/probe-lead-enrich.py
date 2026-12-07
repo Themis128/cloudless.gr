@@ -2,7 +2,7 @@
 """probe-lead-enrich.py — dry-run the EspoCRM Lead → n8n → Apollo
 enrich loop.
 
-1. Reads NOTION_WEBHOOK_SECRET from SSM (the internal-webhook secret
+1. Reads ADMIN_ALERT_SECRET from SSM (the internal-webhook secret
    reused by the n8n trigger receiver).
 2. POSTs a synthetic Lead payload to /api/webhooks/n8n/trigger with
    the lead-enrich alias.
@@ -44,9 +44,9 @@ def ssm(name: str, decrypt: bool = True) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-secret = ssm("NOTION_WEBHOOK_SECRET")
+secret = ssm("ADMIN_ALERT_SECRET")
 if not secret:
-    sys.exit("ERROR: NOTION_WEBHOOK_SECRET not in SSM — cannot authenticate the probe.")
+    sys.exit("ERROR: ADMIN_ALERT_SECRET not in SSM — cannot authenticate the probe.")
 
 payload = json.dumps(
     {
@@ -89,7 +89,7 @@ elif code == 204:
         "ℹ️  workflow ID not in SSM yet — graceful no-op; see infrastructure/n8n/workflows/README.md"
     )
 elif code == 401:
-    print("❌ secret rejected (NOTION_WEBHOOK_SECRET mismatch between SSM + receiver)")
+    print("❌ secret rejected (ADMIN_ALERT_SECRET mismatch between SSM + receiver)")
 elif code == 503:
     print("❌ n8n not configured (N8N_API_URL or N8N_API_KEY missing in SSM)")
 elif code == 502:

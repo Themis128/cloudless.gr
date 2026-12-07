@@ -820,7 +820,7 @@
       "Προσαρμοσμένος σχεδιασμός — όχι themes ή templates",
       "Next.js + Tailwind, πλήρως responsive",
       "WCAG AA προσβάσιμο εξ ορισμού",
-      "Ενσωμάτωση CMS (Notion / Sanity / Contentful)",
+      "Ενσωμάτωση CMS (AppFlowy)",
       "Σύνδεση analytics + CRM (EspoCRM, Meta Pixel)"
     ],
     "s5StatLabels": ["Time to Interactive", "Lighthouse Score", "AA Συμμόρφωση", "Μέση Κυκλοφορία"],

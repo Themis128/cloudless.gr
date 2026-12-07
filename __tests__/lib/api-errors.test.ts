@@ -17,21 +17,21 @@ describe("mapIntegrationError", () => {
   });
 
   it("returns a 503 JSON response for IntegrationNotConfiguredError", async () => {
-    const err = new IntegrationNotConfiguredError(["NOTION_API_KEY"]);
+    const err = new IntegrationNotConfiguredError(["APPFLOWY_API_URL"]);
     const res = mapIntegrationError(err);
     expect(res).not.toBeNull();
     expect(res!.status).toBe(503);
     const body = await res!.json();
     expect(body.error).toBe("Service unavailable");
     expect(body.reason).toBe("integration_not_configured");
-    expect(body.missing).toContain("NOTION_API_KEY");
+    expect(body.missing).toContain("APPFLOWY_API_URL");
   });
 
   it("includes all missing keys in the response", async () => {
-    const err = new IntegrationNotConfiguredError(["NOTION_API_KEY", "ANTHROPIC_API_KEY"]);
+    const err = new IntegrationNotConfiguredError(["APPFLOWY_API_URL", "ANTHROPIC_API_KEY"]);
     const res = mapIntegrationError(err);
     const body = await res!.json();
-    expect(body.missing).toContain("NOTION_API_KEY");
+    expect(body.missing).toContain("APPFLOWY_API_URL");
     expect(body.missing).toContain("ANTHROPIC_API_KEY");
   });
 });

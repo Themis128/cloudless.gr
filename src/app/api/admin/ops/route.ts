@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
           stripe: !!config.STRIPE_SECRET_KEY,
           email: true, // Cloudflare Email available via EMAIL binding
           slack: !!config.SLACK_BOT_TOKEN,
-          notion: !!config.NOTION_API_KEY,
+          appflowy: !!config.APPFLOWY_API_URL,
           espocrm: !!(config.ESPOCRM_BASE_URL && config.ESPOCRM_API_KEY),
         };
 

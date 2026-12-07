@@ -100,11 +100,11 @@ describe("ssm-config.ts", () => {
       },
       GetParametersByPathCommand: class {},
     }));
-    process.env.NOTION_API_KEY = "test-notion-key";
+    process.env.APPFLOWY_API_URL = "test-appflowy-url";
     const { getConfig, resetSsmCache } = await import("@/lib/ssm-config");
     resetSsmCache();
     const cfg = await getConfig();
-    expect(cfg.NOTION_API_KEY).toBe("test-notion-key");
+    expect(cfg.APPFLOWY_API_URL).toBe("test-appflowy-url");
   });
 
   it("resetSsmCache clears cached config", async () => {

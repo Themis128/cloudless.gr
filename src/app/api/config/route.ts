@@ -20,8 +20,6 @@ function buildConfig(): Record<string, string> {
     "SLACK_WEBHOOK_URL",
     "SLACK_BOT_TOKEN",
     "SLACK_SIGNING_SECRET",
-    "NOTION_API_KEY",
-    "NOTION_BLOG_DB_ID",
     "GSC_SITE_URL",
     "SENTRY_AUTH_TOKEN",
     "SENTRY_ORG",

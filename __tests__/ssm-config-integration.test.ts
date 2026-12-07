@@ -15,7 +15,7 @@ describe("ssm-config (env / D1 — no AWS SSM)", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("SES_FROM_EMAIL", "noreply@cloudless.test");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_from_env_abc");
-    vi.stubEnv("NOTION_API_KEY", "secret_test_notion");
+    vi.stubEnv("APPFLOWY_API_URL", "secret_test_notion");
     vi.stubEnv("AUTH_SECRET", "x".repeat(32));
 
     vi.resetModules();
@@ -25,7 +25,7 @@ describe("ssm-config (env / D1 — no AWS SSM)", () => {
     const cfg = await getConfig();
     expect(cfg.SES_FROM_EMAIL).toBe("noreply@cloudless.test");
     expect(cfg.STRIPE_SECRET_KEY).toMatch(/^sk_test_/);
-    expect(cfg.NOTION_API_KEY).toMatch(/^secret_test_/);
+    expect(cfg.APPFLOWY_API_URL).toMatch(/^secret_test_/);
     expect(cfg.AUTH_SECRET.length).toBeGreaterThanOrEqual(32);
   });
 
