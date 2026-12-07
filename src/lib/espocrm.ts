@@ -677,7 +677,11 @@ export async function listAllLeads(): Promise<unknown[]> {
       { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
     );
     return value;
-  } catch {
+  } catch (err) {
+    // Genuine outages must surface: returning [] here makes admin surfaces
+    // render an empty inbox with HTTP 200 while EspoCRM is down. Both callers
+    // already handle throws (Promise.allSettled / route try-catch -> 5xx).
+    if (err instanceof Error && !/not configured/i.test(err.message)) throw err;
     return [];
   }
 }

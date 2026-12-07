@@ -12,6 +12,7 @@ const {
   mockCountLinkedInNewsletterSubscribers,
   mockSearchContacts,
   mockListContacts,
+  mockListAllLeads,
   mockIsActiveCampaignConfigured,
   mockListACLists,
   mockListAutomations,
@@ -25,6 +26,7 @@ const {
   mockCountLinkedInNewsletterSubscribers: vi.fn(),
   mockSearchContacts: vi.fn(),
   mockListContacts: vi.fn(),
+  mockListAllLeads: vi.fn(),
   mockIsActiveCampaignConfigured: vi.fn(),
   mockListACLists: vi.fn(),
   mockListAutomations: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock("@/lib/espocrm", () => ({
   // route's `try { … }` branch resolves instead of throwing → 500.
   searchContacts: mockSearchContacts,
   listAllContacts: mockListContacts,
+  listAllLeads: mockListAllLeads,
 }));
 
 vi.mock("@/lib/activecampaign", () => ({
@@ -142,11 +145,15 @@ describe("Admin Email API routes", () => {
 
     it("returns contacts from EspoCRM (subscribers tab → searchContacts)", async () => {
       // Route at `?tab=subscribers` calls searchContacts("leadSource",
-      // "Email") and returns the .results slice + .total.
-      // Schema mirrors the old EspoCRM shape (id + properties.email) so the
-      // admin UI didn't need to change.
+      // "Email") — the convention setNewsletterStatus writes — and returns
+      // the .results slice + .total.
+      // Rows are flattened to the top-level shape the admin table reads
+      // (emailAddress/firstName/leadSource) — the raw nested properties
+      // object rendered every cell as a placeholder.
       mockSearchContacts.mockResolvedValueOnce({
-        results: [{ id: "1", properties: { email: "a@b.com" } }],
+        results: [
+          { id: "1", properties: { emailAddress: "a@b.com", firstName: "A", leadSource: "Email" } },
+        ],
         total: 1,
       });
       const { GET } = await import("@/app/api/admin/email/contacts/route");
@@ -154,8 +161,51 @@ describe("Admin Email API routes", () => {
       const data = await res.json();
       expect(res.status).toBe(200);
       expect(data.contacts).toHaveLength(1);
-      expect(data.contacts[0].properties.email).toBe("a@b.com");
+      expect(data.contacts[0].emailAddress).toBe("a@b.com");
+      expect(data.contacts[0].firstName).toBe("A");
+      expect(data.contacts[0].properties).toBeUndefined();
       expect(mockSearchContacts).toHaveBeenCalledWith("leadSource", "Email");
+    });
+
+    it("leads tab returns only emailable non-test leads", async () => {
+      mockListAllLeads.mockResolvedValueOnce([
+        {
+          id: "l1",
+          emailAddress: "real@prospect.com",
+          firstName: "Real",
+          lastName: "Prospect",
+          source: "Web Site",
+          createdAt: "2026-01-01",
+        },
+        { id: "l2", firstName: "No", lastName: "Email" },
+        {
+          id: "l4",
+          emailAddress: "psid.abc@messenger.local",
+          firstName: "Messenger",
+          lastName: "Lead",
+        },
+        { id: "l3", emailAddress: "e2e-test@example.com", firstName: "E2E" },
+      ]);
+      const { GET } = await import("@/app/api/admin/email/contacts/route");
+      const res = await GET(makeGet("/api/admin/email/contacts?tab=leads"));
+      const data = await res.json();
+      expect(res.status).toBe(200);
+      expect(data.contacts).toHaveLength(1);
+      expect(data.contacts[0].emailAddress).toBe("real@prospect.com");
+      expect(data.contacts[0].leadSource).toBe("Web Site");
+      expect(data.total).toBe(1);
+      expect(data.testLeadsHidden).toBe(1);
+    });
+
+    it("leads tab surfaces empty set when no leads are emailable", async () => {
+      mockListAllLeads.mockResolvedValueOnce([{ id: "l1", firstName: "NoEmail" }]);
+      const { GET } = await import("@/app/api/admin/email/contacts/route");
+      const res = await GET(makeGet("/api/admin/email/contacts?tab=leads"));
+      const data = await res.json();
+      expect(res.status).toBe(200);
+      expect(data.contacts).toHaveLength(0);
+      expect(data.total).toBe(0);
+      expect(data.testLeadsHidden).toBe(0);
     });
   });
 
