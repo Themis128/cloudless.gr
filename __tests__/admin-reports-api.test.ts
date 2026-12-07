@@ -357,8 +357,10 @@ describe("section failure isolation", () => {
     );
     expect(res.status).toBe(201);
     const data = await res.json();
-    expect(data.report.status).toBe("ready");
+    // every requested section failed — the report must not present as ready
+    expect(data.report.status).toBe("error");
     expect(data.report.sections).toEqual([]);
+    expect(data.report.failedSections).toEqual(["pipeline", "email", "gsc", "stripe"]);
     errSpy.mockRestore();
   });
 

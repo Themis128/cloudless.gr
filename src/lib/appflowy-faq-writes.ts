@@ -114,7 +114,9 @@ async function findView(
   views: AppFlowyView[],
   pageId: string
 ): Promise<AppFlowyView | null> {
-  return views.find((v) => v.view_id === pageId) ?? null;
+  // Restrict mutations to live [FAQ] pages — an arbitrary workspace view_id
+  // must not be editable/archivable through the FAQ admin lane.
+  return views.find((v) => v.view_id === pageId && /^\[FAQ\]\s/i.test(v.name)) ?? null;
 }
 
 /** Remove a page from the CMS listing: trash it, else prefix-rename as archived. */

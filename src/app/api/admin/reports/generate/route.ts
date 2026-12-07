@@ -100,6 +100,8 @@ export async function POST(request: NextRequest) {
     return generateInsights(data, section, period, anthropicKey);
   }
 
+  const failedSections: string[] = [];
+
   if (includeSections.includes("pipeline") && (await isEspoCRMConfigured())) {
     try {
       const pipelineData = await getPipelineStats();
@@ -114,6 +116,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (e) {
       console.error("report generation: pipeline section failed", e);
+      failedSections.push("pipeline");
     }
   }
 
@@ -134,6 +137,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (e) {
       console.error("report generation: email section failed", e);
+      failedSections.push("email");
     }
   }
 
@@ -145,6 +149,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (e) {
       console.error("report generation: gsc section failed", e);
+      failedSections.push("gsc");
     }
   }
 
@@ -156,9 +161,17 @@ export async function POST(request: NextRequest) {
       }
     } catch (e) {
       console.error("report generation: stripe section failed", e);
+      failedSections.push("stripe");
     }
   }
 
-  const updated = await updateReport(report.id, { sections, status: "ready" });
+  // A report whose requested sections all failed is not "ready" — and even
+  // partial failures are recorded on the report so the surface can say so.
+  const status = sections.length === 0 && failedSections.length > 0 ? "error" : "ready";
+  const updated = await updateReport(report.id, {
+    sections,
+    status,
+    ...(failedSections.length > 0 ? { failedSections } : {}),
+  });
   return NextResponse.json({ report: updated }, { status: 201 });
 }

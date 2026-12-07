@@ -9,7 +9,7 @@
  */
 
 import { secureId } from "@/lib/secure-id";
-import { readJsonConfig, writeJsonConfig } from "@/lib/app-config-json";
+import { readJsonConfigStrict, writeJsonConfig } from "@/lib/app-config-json";
 
 const CONFIG_KEY = "CLIENT_REPORTS_JSON";
 /** Cap the stored list — the admin UI only ever surfaces the newest first. */
@@ -29,6 +29,9 @@ export interface Report {
   sections: ReportSection[];
   createdAt: string;
   status: "generating" | "ready" | "error";
+  /** Section ids whose generation failed — surfacing partial data honestly
+   *  instead of presenting an incomplete report as a complete one. */
+  failedSections?: string[];
 }
 
 export interface GenerateReportInput {
@@ -39,8 +42,22 @@ export interface GenerateReportInput {
 }
 
 async function readStore(): Promise<Report[]> {
-  const parsed = await readJsonConfig<unknown>(CONFIG_KEY, []);
+  const parsed = await readJsonConfigStrict<unknown>(CONFIG_KEY, []);
   return Array.isArray(parsed) ? (parsed as Report[]) : [];
+}
+
+// Mutations are read-modify-write cycles on a single JSON blob — concurrent
+// invocations overwrite each other (lost creates/deletes). Serialize them
+// through a process-local chain; failure of one mutation must not block the
+// next, so the chain swallows individual rejections after propagation.
+let mutationChain: Promise<void> = Promise.resolve();
+function serialize<T>(fn: () => Promise<T>): Promise<T> {
+  const run = mutationChain.then(fn, fn);
+  mutationChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
 }
 
 async function writeStore(reports: Report[]): Promise<void> {
@@ -69,28 +86,34 @@ export async function createReport(input: GenerateReportInput): Promise<Report> 
     createdAt: new Date().toISOString(),
     status: "generating",
   };
-  const reports = await readStore();
-  reports.push(report);
-  await writeStore(reports);
-  return report;
+  return serialize(async () => {
+    const reports = await readStore();
+    reports.push(report);
+    await writeStore(reports);
+    return report;
+  });
 }
 
 export async function updateReport(id: string, updates: Partial<Report>): Promise<Report | null> {
-  const reports = await readStore();
-  const idx = reports.findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const existing = reports[idx];
-  if (!existing) return null;
-  const next = { ...existing, ...updates };
-  reports[idx] = next;
-  await writeStore(reports);
-  return next;
+  return serialize(async () => {
+    const reports = await readStore();
+    const idx = reports.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    const existing = reports[idx];
+    if (!existing) return null;
+    const next = { ...existing, ...updates };
+    reports[idx] = next;
+    await writeStore(reports);
+    return next;
+  });
 }
 
 export async function deleteReport(id: string): Promise<boolean> {
-  const reports = await readStore();
-  const next = reports.filter((r) => r.id !== id);
-  if (next.length === reports.length) return false;
-  await writeStore(next);
-  return true;
+  return serialize(async () => {
+    const reports = await readStore();
+    const next = reports.filter((r) => r.id !== id);
+    if (next.length === reports.length) return false;
+    await writeStore(next);
+    return true;
+  });
 }
