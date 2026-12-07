@@ -687,9 +687,12 @@ export async function listAllLeads(): Promise<unknown[]> {
 }
 
 /**
- * Every Note attached to a Lead, newest first — the per-lead communication
- * log both LinkedIn nurture lanes write into. Powers the funnel
- * communications surface; paginated like every other full-set read.
+ * Every user-authored Note attached to a Lead, newest first — the per-lead
+ * communication log both LinkedIn nurture lanes write into. Filtered to
+ * type=Post: EspoCRM also stores system stream entries (create/assign/
+ * status/email-receipt) on the Lead, which are not communications.
+ * Powers the funnel communications surface; paginated like every other
+ * full-set read.
  */
 export async function listAllLeadNotes(): Promise<unknown[]> {
   try {
@@ -704,11 +707,19 @@ export async function listAllLeadNotes(): Promise<unknown[]> {
           "where[0][type]": "equals",
           "where[0][attribute]": "parentType",
           "where[0][value]": "Lead",
+          "where[1][type]": "equals",
+          "where[1][attribute]": "type",
+          "where[1][value]": "Post",
         }),
       { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
     );
     return value;
-  } catch {
+  } catch (err) {
+    // Same contract as listAllLeads: a genuine outage must surface (route
+    // -> 5xx) rather than silently report every lead as "never
+    // contacted" and trigger spurious follow-up mail. Only the
+    // unconfigured case degrades to an empty log.
+    if (err instanceof Error && !/not configured/i.test(err.message)) throw err;
     return [];
   }
 }
