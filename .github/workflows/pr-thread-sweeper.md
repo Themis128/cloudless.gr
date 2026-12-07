@@ -17,8 +17,7 @@ network:
     - node
     - node-cdns
     - github
-engine: gemini
-model: gemini-3.5-flash
+engine: claude
 tools:
   github:
     toolsets: [default]
@@ -41,8 +40,6 @@ safe-outputs:
     max: 20
   threat-detection:
     continue-on-error: true
-    engine:
-      id: gemini
 timeout-minutes: 25
 ---
 
