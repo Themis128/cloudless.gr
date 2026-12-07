@@ -28,6 +28,7 @@ interface ACCampaign {
 
 export default function EmailCampaignsPage() {
   const [totalSubscribers, setTotalSubscribers] = useState<number | null>(null);
+  const [linkedinSubscribers, setLinkedinSubscribers] = useState<number | null>(null);
   const [lists, setLists] = useState<ACList[]>([]);
   const [automations, setAutomations] = useState<ACAutomation[]>([]);
   const [campaigns, setCampaigns] = useState<ACCampaign[]>([]);
@@ -46,9 +47,12 @@ export default function EmailCampaignsPage() {
         fetchWithAuth("/api/admin/email/campaigns"),
       ]);
       if (statsRes.ok) {
-        setTotalSubscribers(
-          ((await statsRes.json()) as { totalSubscribers: number | null }).totalSubscribers ?? null
-        );
+        const stats = (await statsRes.json()) as {
+          totalSubscribers: number | null;
+          linkedinSubscribers?: number | null;
+        };
+        setTotalSubscribers(stats.totalSubscribers ?? null);
+        setLinkedinSubscribers(stats.linkedinSubscribers ?? null);
       }
 
       if (listsRes.ok) {
@@ -111,10 +115,14 @@ export default function EmailCampaignsPage() {
 
       {!loading && !error && (
         <div className="space-y-10">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <MetricCard
               label="Newsletter Subscribers"
               value={totalSubscribers === null ? "—" : totalSubscribers.toLocaleString()}
+            />
+            <MetricCard
+              label="LinkedIn Newsletter"
+              value={linkedinSubscribers === null ? "—" : linkedinSubscribers.toLocaleString()}
             />
             <MetricCard label="Campaigns" value={campaigns.length.toLocaleString()} />
             <MetricCard label="ActiveCampaign Lists" value={lists.length.toLocaleString()} />
