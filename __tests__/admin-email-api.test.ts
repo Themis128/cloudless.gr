@@ -137,7 +137,7 @@ describe("Admin Email API routes", () => {
 
     it("returns contacts from EspoCRM (subscribers tab → searchContacts)", async () => {
       // Route at `?tab=subscribers` calls searchContacts("leadSource",
-      // "newsletter_signup") and returns the .results slice + .total.
+      // "Email") and returns the .results slice + .total.
       // Schema mirrors the old EspoCRM shape (id + properties.email) so the
       // admin UI didn't need to change.
       mockSearchContacts.mockResolvedValueOnce({
@@ -150,7 +150,7 @@ describe("Admin Email API routes", () => {
       expect(res.status).toBe(200);
       expect(data.contacts).toHaveLength(1);
       expect(data.contacts[0].properties.email).toBe("a@b.com");
-      expect(mockSearchContacts).toHaveBeenCalledWith("leadSource", "newsletter_signup");
+      expect(mockSearchContacts).toHaveBeenCalledWith("leadSource", "Email");
     });
   });
 
