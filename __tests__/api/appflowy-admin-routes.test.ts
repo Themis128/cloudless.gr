@@ -21,9 +21,6 @@ const appflowy = vi.hoisted(() => ({
   listWorkspaceViews: vi.fn(),
   searchDocuments: vi.fn(),
   listAllUsers: vi.fn(),
-  getWorkspaceFolder: vi.fn(),
-  createPage: vi.fn(),
-  updateViewName: vi.fn(),
 }));
 vi.mock("@/lib/appflowy", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appflowy")>();
@@ -51,6 +48,12 @@ vi.mock("@/lib/appflowy-faqs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appflowy-faqs")>();
   return { ...actual, getAllFaqsAdmin: libs.getAllFaqsAdmin };
 });
+const faqWrites = vi.hoisted(() => ({
+  createFaq: vi.fn(),
+  updateFaq: vi.fn(),
+  archiveFaq: vi.fn(),
+}));
+vi.mock("@/lib/appflowy-faq-writes", () => faqWrites);
 vi.mock("@/lib/appflowy-forms", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appflowy-forms")>();
   return {
@@ -142,28 +145,7 @@ describe("shared CMS handlers (faqs surface)", () => {
     expect((await faqsGet(new NextRequest(`${B}/faqs`))).status).toBe(500);
   });
 
-  function mockWriteLane() {
-    // Workspace tree with one live [FAQ] sibling inside a FAQs folder —
-    // drives folderIndex/resolveParent/conflict detection in the write lane.
-    appflowy.listAllWorkspaces.mockResolvedValue([{ workspace_id: "w1" }]);
-    appflowy.getWorkspaceFolder.mockResolvedValue({
-      view_id: "root1",
-      name: "workspace",
-      has_children: true,
-      children: [
-        {
-          view_id: "folder-faqs",
-          name: "FAQs",
-          has_children: true,
-          children: [{ view_id: "faq-existing", name: "[FAQ] Existing?", layout: 0 }],
-        },
-      ],
-    });
-    appflowy.createPage.mockResolvedValue({ view_id: "created-1" });
-    appflowy.updateViewName.mockResolvedValue(true);
-  }
-
-  it("POST: 503, bad JSON, missing required field, write lane", async () => {
+  it("POST: 503, bad JSON, missing required field, write paths", async () => {
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
     expect((await faqsPost(post(`${B}/faqs`, {}))).status).toBe(503);
     appflowy.isAppFlowyConfigured.mockResolvedValue(true);
@@ -172,95 +154,68 @@ describe("shared CMS handlers (faqs surface)", () => {
     expect((await faqsPost(post(`${B}/faqs`, {}))).status).toBe(400);
     expect((await faqsPost(post(`${B}/faqs`, { question: "  " }))).status).toBe(400);
 
-    mockWriteLane();
-    const ok = await faqsPost(post(`${B}/faqs`, { question: "q?" }));
-    expect(ok.status).toBe(201);
-    expect((await ok.json()).pageId).toBe("created-1");
-    // a live sibling with the same prefixed name conflicts
-    const dup = await faqsPost(post(`${B}/faqs`, { question: "Existing?" }));
-    expect(dup.status).toBe(409);
+    faqWrites.createFaq.mockResolvedValue({ view_id: "v-new" });
+    const created = await faqsPost(post(`${B}/faqs`, { question: "q?" }));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ view_id: "v-new" });
+    expect(faqWrites.createFaq).toHaveBeenCalledWith({ question: "q?" });
+
+    faqWrites.createFaq.mockResolvedValue(null);
+    expect((await faqsPost(post(`${B}/faqs`, { question: "q?" }))).status).toBe(502);
+    faqWrites.createFaq.mockRejectedValue(new Error("x"));
+    expect((await faqsPost(post(`${B}/faqs`, { question: "q?" }))).status).toBe(502);
   });
 
-  it("PATCH: bad JSON, missing pageId, write lane replace", async () => {
+  it("PATCH: bad JSON, missing pageId/question, write paths", async () => {
     expect((await faqsPatch(post(`${B}/faqs`, "{bad", "PATCH"))).status).toBe(400);
     expect((await faqsPatch(post(`${B}/faqs`, {}, "PATCH"))).status).toBe(400);
+    expect((await faqsPatch(post(`${B}/faqs`, { pageId: "p" }, "PATCH"))).status).toBe(400);
 
-    mockWriteLane();
-    // unknown pageId -> notFound 404
+    faqWrites.updateFaq.mockResolvedValue({ view_id: "v2" });
+    const updated = await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"));
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({ view_id: "v2" });
+    expect(faqWrites.updateFaq).toHaveBeenCalledWith("p", {
+      pageId: "p",
+      question: "new?",
+    });
+
+    // backend write failure -> 502; only an explicit notFound -> 404
+    faqWrites.updateFaq.mockResolvedValue(null);
     expect(
-      (await faqsPatch(post(`${B}/faqs`, { pageId: "nope", question: "q?" }, "PATCH"))).status
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(502);
+    faqWrites.updateFaq.mockResolvedValue({ notFound: true });
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
     ).toBe(404);
-    // known page -> replacement created, original archived, new id returned
-    const ok = await faqsPatch(
-      post(`${B}/faqs`, { pageId: "faq-existing", question: "Edited?" }, "PATCH")
-    );
-    expect(ok.status).toBe(200);
-    expect((await ok.json()).pageId).toBe("created-1");
-    expect(appflowy.updateViewName).toHaveBeenCalledWith(
-      "w1",
-      "faq-existing",
-      "[Archived] Existing?"
-    );
+    faqWrites.updateFaq.mockRejectedValue(new Error("x"));
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(502);
   });
 
-  it("DELETE: pageId required, write lane archive", async () => {
+  it("DELETE: pageId required, archive paths", async () => {
     expect((await faqsDelete(new NextRequest(`${B}/faqs`, { method: "DELETE" }))).status).toBe(400);
 
-    mockWriteLane();
-    expect(
-      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=nope`, { method: "DELETE" }))).status
-    ).toBe(404);
-    const ok = await faqsDelete(
-      new NextRequest(`${B}/faqs?pageId=faq-existing`, { method: "DELETE" })
-    );
-    expect(ok.status).toBe(200);
-    expect(appflowy.updateViewName).toHaveBeenCalledWith(
-      "w1",
-      "faq-existing",
-      "[Archived] Existing?"
-    );
-  });
+    faqWrites.archiveFaq.mockResolvedValue({ archived: true });
+    const del = await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }));
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ archived: true });
+    expect(faqWrites.archiveFaq).toHaveBeenCalledWith("p");
 
-  it("PATCH/DELETE refuse already-archived targets — no duplicate live pages", async () => {
-    mockWriteLane();
-    appflowy.getWorkspaceFolder.mockResolvedValue({
-      view_id: "root1",
-      name: "workspace",
-      has_children: true,
-      children: [
-        {
-          view_id: "folder-faqs",
-          name: "FAQs",
-          has_children: true,
-          children: [
-            { view_id: "faq-arch", name: "[Archived] Old?", layout: 0 },
-            { view_id: "faq-foreign", name: "[Service] Not a faq", layout: 0 },
-          ],
-        },
-      ],
-    });
-    // archived target -> notFound on both lanes
+    faqWrites.archiveFaq.mockResolvedValue({ notFound: true });
     expect(
-      (await faqsPatch(post(`${B}/faqs`, { pageId: "faq-arch", question: "q?" }, "PATCH"))).status
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
     ).toBe(404);
+    faqWrites.archiveFaq.mockResolvedValue(null);
     expect(
-      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=faq-arch`, { method: "DELETE" }))).status
-    ).toBe(404);
-    // wrong-prefix target -> notFound on replace
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(502);
+    faqWrites.archiveFaq.mockRejectedValue(new Error("x"));
     expect(
-      (await faqsPatch(post(`${B}/faqs`, { pageId: "faq-foreign", question: "q?" }, "PATCH")))
-        .status
-    ).toBe(404);
-    expect(appflowy.createPage).not.toHaveBeenCalled();
-  });
-
-  it("PATCH surfaces failure when the archive rename fails", async () => {
-    mockWriteLane();
-    appflowy.updateViewName.mockResolvedValue(false);
-    const res = await faqsPatch(
-      post(`${B}/faqs`, { pageId: "faq-existing", question: "Edited?" }, "PATCH")
-    );
-    expect(res.status).toBe(502);
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(502);
   });
 });
 

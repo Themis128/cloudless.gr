@@ -41,6 +41,28 @@ export async function readJsonConfig<T>(key: string, fallback: T): Promise<T> {
   /* v8 ignore stop -- lib-app-config-json */
 }
 
+/**
+ * Strict variant for read-modify-write stores: throws on DB/parse failure
+ * instead of silently substituting the fallback. A transient read failure
+ * must never look like an empty store — the lenient variant plus one write
+ * is exactly how a full store gets overwritten with a single new entry.
+ * The fallback is still returned when the key is genuinely absent.
+ */
+export async function readJsonConfigStrict<T>(key: string, fallback: T): Promise<T> {
+  const db = getDb();
+  if (db) {
+    const row = await db
+      .prepare("SELECT value FROM app_config WHERE key = ?")
+      .bind(key)
+      .first<{ value: string }>();
+    if (!row?.value) return fallback;
+    return JSON.parse(row.value) as T;
+  }
+  const raw = memory.get(key);
+  if (!raw) return fallback;
+  return JSON.parse(raw) as T;
+}
+
 export async function writeJsonConfig(
   key: string,
   value: unknown,

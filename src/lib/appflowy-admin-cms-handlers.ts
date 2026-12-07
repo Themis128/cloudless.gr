@@ -1,19 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
-import { isAppFlowyConfigured, listAllWorkspaces } from "@/lib/appflowy";
+import { isAppFlowyConfigured } from "@/lib/appflowy";
 import { appflowyWriteNotImplemented } from "@/lib/appflowy-admin-stub";
-import {
-  archiveCmsPage,
-  createCmsPage,
-  replaceCmsPage,
-  type CmsWriteSpec,
-} from "@/lib/appflowy-cms-write";
 
 type ListResult = Record<string, unknown>;
 
-async function primaryWorkspaceId(): Promise<string | null> {
-  const workspaces = await listAllWorkspaces();
-  return workspaces[0]?.workspace_id ?? null;
+/** Optional real write implementations; absent → the 501 stub stays. */
+export interface AppFlowyAdminWrites {
+  create: (
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { conflict: true } | null>;
+  update: (
+    pageId: string,
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { notFound: true } | { conflict: true } | null>;
+  archive: (pageId: string) => Promise<{ archived: true } | { notFound: true } | boolean | null>;
 }
 
 /**
@@ -29,10 +30,9 @@ export function createAppFlowyAdminHandlers(opts: {
     message: string;
     read: (body: Record<string, unknown>) => unknown;
   };
-  /** When present, POST/PATCH/DELETE write through to AppFlowy. */
-  write?: CmsWriteSpec;
+  writes?: AppFlowyAdminWrites;
 }) {
-  const { surface, listKey, list, createRequired, write } = opts;
+  const { surface, listKey, list, createRequired, writes } = opts;
   const notConfigured = `AppFlowy ${surface} not configured`;
   const listFailed = `Failed to list ${surface.toLowerCase()}`;
   const writeFailed = `Failed to write ${surface.toLowerCase()}`;
@@ -75,23 +75,28 @@ export function createAppFlowyAdminHandlers(opts: {
       return NextResponse.json({ error: createRequired.message }, { status: 400 });
     }
 
-    if (!write) return appflowyWriteNotImplemented(surface);
-
+    if (!writes) return appflowyWriteNotImplemented(surface);
     try {
-      const result = await createCmsPage(write, body);
-      if (result === null) {
-        return NextResponse.json({ error: writeFailed }, { status: 502 });
-      }
-      if ("conflict" in result) {
+      const created = await writes.create(body);
+      if (created && "conflict" in created) {
         return NextResponse.json(
-          { error: "A page with this name already exists" },
+          { error: `A live ${surface.toLowerCase()} page with that name already exists` },
           { status: 409 }
         );
       }
-      return NextResponse.json({ ok: true, pageId: result.view_id }, { status: 201 });
+      if (!created?.view_id) {
+        return NextResponse.json(
+          { error: `Failed to create ${surface.toLowerCase()}` },
+          { status: 502 }
+        );
+      }
+      return NextResponse.json({ view_id: created.view_id }, { status: 201 });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] POST failed`);
-      return NextResponse.json({ error: writeFailed }, { status: 500 });
+      return NextResponse.json(
+        { error: `Failed to create ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 
@@ -106,30 +111,36 @@ export function createAppFlowyAdminHandlers(opts: {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
 
-    if (!body.pageId || typeof body.pageId !== "string") {
+    if (!body.pageId) {
       return NextResponse.json({ error: "pageId is required" }, { status: 400 });
     }
+    const updateValue = createRequired.read(body);
+    if (typeof updateValue !== "string" || !updateValue.trim()) {
+      return NextResponse.json({ error: createRequired.message }, { status: 400 });
+    }
 
-    if (!write) return appflowyWriteNotImplemented(surface);
-
+    if (!writes) return appflowyWriteNotImplemented(surface);
     try {
-      const result = await replaceCmsPage(write, body.pageId, body);
-      if (result === null) {
-        return NextResponse.json({ error: writeFailed }, { status: 502 });
-      }
-      if ("notFound" in result) {
-        return NextResponse.json({ error: "Page not found" }, { status: 404 });
-      }
-      if ("conflict" in result) {
+      const updated = await writes.update(String(body.pageId), body);
+      if (updated && "conflict" in updated) {
         return NextResponse.json(
-          { error: "A live page with that name already exists" },
+          { error: `A live ${surface.toLowerCase()} page with that name already exists` },
           { status: 409 }
         );
       }
-      return NextResponse.json({ ok: true, pageId: result.view_id });
+      if (updated && "notFound" in updated) {
+        return NextResponse.json({ error: `${surface} entry not found` }, { status: 404 });
+      }
+      if (!updated || !("view_id" in updated) || !updated.view_id) {
+        return NextResponse.json({ error: writeFailed }, { status: 502 });
+      }
+      return NextResponse.json({ view_id: updated.view_id });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] PATCH failed`);
-      return NextResponse.json({ error: writeFailed }, { status: 500 });
+      return NextResponse.json(
+        { error: `Failed to update ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 
@@ -142,24 +153,25 @@ export function createAppFlowyAdminHandlers(opts: {
       return NextResponse.json({ error: "pageId query parameter is required" }, { status: 400 });
     }
 
-    if (!write) return appflowyWriteNotImplemented(surface);
-
+    if (!writes) return appflowyWriteNotImplemented(surface);
     try {
-      const workspaceId = await primaryWorkspaceId();
-      if (!workspaceId) {
-        return NextResponse.json({ error: notConfigured }, { status: 503 });
+      const result = await writes.archive(pageId);
+      if (result === null || result === false) {
+        return NextResponse.json(
+          { error: `Failed to archive ${surface.toLowerCase()}` },
+          { status: 502 }
+        );
       }
-      const result = await archiveCmsPage(workspaceId, pageId);
-      if (result === null) {
-        return NextResponse.json({ error: writeFailed }, { status: 502 });
+      if (typeof result === "object" && "notFound" in result) {
+        return NextResponse.json({ error: `${surface} entry not found` }, { status: 404 });
       }
-      if ("notFound" in result) {
-        return NextResponse.json({ error: "Page not found" }, { status: 404 });
-      }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ archived: true });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] DELETE failed`);
-      return NextResponse.json({ error: writeFailed }, { status: 500 });
+      return NextResponse.json(
+        { error: `Failed to archive ${surface.toLowerCase()}` },
+        { status: 502 }
+      );
     }
   }
 

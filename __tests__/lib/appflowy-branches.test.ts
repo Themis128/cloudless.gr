@@ -177,7 +177,13 @@ describe("user API → admin API fallbacks", () => {
     const { listAllViewsDeep } = await lib();
     expect(await listAllViewsDeep("w2")).toEqual([
       { view_id: "root", name: "Root", type: "folder", last_edited_time: "" },
-      { view_id: "d1", name: "Doc", type: "document", last_edited_time: "" },
+      {
+        view_id: "d1",
+        name: "Doc",
+        type: "document",
+        last_edited_time: "",
+        parent_view_id: "root",
+      },
     ]);
   });
 

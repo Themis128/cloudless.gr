@@ -1,6 +1,6 @@
 import { getCaseStudies } from "@/lib/appflowy-case-studies";
 import { createAppFlowyAdminHandlers } from "@/lib/appflowy-admin-cms-handlers";
-import { CASE_STUDY_WRITE_SPEC } from "@/lib/appflowy-cms-write";
+import { CASE_STUDY_WRITE_SPEC, cmsSpecWrites } from "@/lib/appflowy-cms-write";
 
 export const { GET, POST, PATCH, DELETE } = createAppFlowyAdminHandlers({
   surface: "Case Studies",
@@ -11,5 +11,5 @@ export const { GET, POST, PATCH, DELETE } = createAppFlowyAdminHandlers({
     message: "title is required",
     read: (body) => body.title,
   },
-  write: CASE_STUDY_WRITE_SPEC,
+  writes: cmsSpecWrites(CASE_STUDY_WRITE_SPEC),
 });

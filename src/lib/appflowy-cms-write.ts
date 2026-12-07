@@ -328,13 +328,46 @@ export async function replaceCmsPage(
  */
 export async function archiveCmsPage(
   workspaceId: string,
-  viewId: string
+  viewId: string,
+  spec: CmsWriteSpec
 ): Promise<{ ok: true } | { notFound: true } | null> {
   const index = await folderIndex(workspaceId);
   if (!index) return null;
   const view = index.views.find((v) => v.view_id === viewId);
-  if (!view || view.name.startsWith(ARCHIVED_PREFIX)) return { notFound: true };
+  if (!view) return { notFound: true };
+  // Spec-scoped: only archive a live page of this surface — a bare view_id
+  // must never let a caller retire arbitrary workspace pages (sentry).
+  if (!view.name.startsWith(`${spec.prefix} `) || view.name.startsWith(ARCHIVED_PREFIX)) {
+    return { notFound: true };
+  }
   const stripped = view.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
   const renamed = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
   return renamed ? { ok: true } : null;
+}
+
+/** Adapt a CmsWriteSpec to the generic AppFlowyAdminWrites interface the
+ *  shared admin handlers consume — the spec lane does the AppFlowy mechanics,
+ *  the handlers stay transport-only. */
+export function cmsSpecWrites(spec: CmsWriteSpec): {
+  create: (
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { conflict: true } | null>;
+  update: (
+    pageId: string,
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { notFound: true } | { conflict: true } | null>;
+  archive: (pageId: string) => Promise<{ archived: true } | { notFound: true } | null>;
+} {
+  return {
+    create: (body) => createCmsPage(spec, body as Body),
+    update: (pageId, body) => replaceCmsPage(spec, pageId, body as Body),
+    archive: async (pageId) => {
+      const workspaceId = await primaryWorkspaceId();
+      if (!workspaceId) return null;
+      const result = await archiveCmsPage(workspaceId, pageId, spec);
+      if (result === null) return null;
+      if ("notFound" in result) return result;
+      return { archived: true as const };
+    },
+  };
 }

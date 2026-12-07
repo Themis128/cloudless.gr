@@ -32,6 +32,7 @@ import {
   FAQ_WRITE_SPEC,
   CASE_STUDY_WRITE_SPEC,
   TESTIMONIAL_WRITE_SPEC,
+  cmsSpecWrites,
 } from "@/lib/appflowy-cms-write";
 import { createAppFlowyAdminHandlers } from "@/lib/appflowy-admin-cms-handlers";
 import { NextRequest } from "next/server";
@@ -316,18 +317,24 @@ describe("replaceCmsPage", () => {
 
 describe("archiveCmsPage", () => {
   it("renames a live page out of its prefix", async () => {
-    expect(await archiveCmsPage("ws1", "s1")).toEqual({ ok: true });
+    expect(await archiveCmsPage("ws1", "s1", SERVICE_WRITE_SPEC)).toEqual({ ok: true });
     expect(updateViewName).toHaveBeenCalledWith("ws1", "s1", "[Archived] Cloud Audit");
   });
 
+  it("spec-scoped: refuses pages outside the surface prefix", async () => {
+    // t1 is a [Testimonial] page — a Services archive must not retire it.
+    expect(await archiveCmsPage("ws1", "t1", SERVICE_WRITE_SPEC)).toEqual({ notFound: true });
+    expect(updateViewName).not.toHaveBeenCalled();
+  });
+
   it("notFound for missing or already-archived views, null on failure", async () => {
-    expect(await archiveCmsPage("ws1", "nope")).toEqual({ notFound: true });
-    expect(await archiveCmsPage("ws1", "arch1")).toEqual({ notFound: true });
+    expect(await archiveCmsPage("ws1", "nope", SERVICE_WRITE_SPEC)).toEqual({ notFound: true });
+    expect(await archiveCmsPage("ws1", "arch1", SERVICE_WRITE_SPEC)).toEqual({ notFound: true });
     getWorkspaceFolder.mockResolvedValue(null);
-    expect(await archiveCmsPage("ws1", "s1")).toBeNull();
+    expect(await archiveCmsPage("ws1", "s1", SERVICE_WRITE_SPEC)).toBeNull();
     getWorkspaceFolder.mockResolvedValue(FOLDER);
     updateViewName.mockResolvedValue(false);
-    expect(await archiveCmsPage("ws1", "s1")).toBeNull();
+    expect(await archiveCmsPage("ws1", "s1", SERVICE_WRITE_SPEC)).toBeNull();
   });
 });
 
@@ -338,7 +345,7 @@ describe("admin handlers write paths", () => {
     listKey: "services",
     list: vi.fn().mockResolvedValue([]),
     createRequired: { field: "name", message: "name is required", read: (b) => b.name },
-    write: spec,
+    writes: cmsSpecWrites(spec),
   });
   const req = (method: string, body?: unknown, url = "http://x/api") =>
     new NextRequest(url, {
@@ -355,11 +362,11 @@ describe("admin handlers write paths", () => {
     expect((await handlers.POST(req("POST", "not-json"))).status).toBe(400);
   });
 
-  it("POST 502/500 on write failure/throw, 503/401 branches", async () => {
+  it("POST 502 on write failure/throw, 503/401 branches", async () => {
     createPage.mockResolvedValue(null);
     expect((await handlers.POST(req("POST", { name: "New" }))).status).toBe(502);
     createPage.mockRejectedValue(new Error("boom"));
-    expect((await handlers.POST(req("POST", { name: "New" }))).status).toBe(500);
+    expect((await handlers.POST(req("POST", { name: "New" }))).status).toBe(502);
     isAppFlowyConfigured.mockResolvedValue(false);
     expect((await handlers.POST(req("POST", { name: "New" }))).status).toBe(503);
     isAppFlowyConfigured.mockResolvedValue(true);
@@ -371,7 +378,7 @@ describe("admin handlers write paths", () => {
     requireAdmin.mockResolvedValue({ ok: true });
   });
 
-  it("PATCH replaces page, 400/404/502/500 branches", async () => {
+  it("PATCH replaces page, 400/404/502 branches", async () => {
     expect((await handlers.PATCH(req("PATCH", { pageId: "s1", name: "V2" }))).status).toBe(200);
     expect((await handlers.PATCH(req("PATCH", { name: "V2" }))).status).toBe(400);
     expect((await handlers.PATCH(req("PATCH", "not-json"))).status).toBe(400);
@@ -379,10 +386,10 @@ describe("admin handlers write paths", () => {
     createPage.mockResolvedValue(null);
     expect((await handlers.PATCH(req("PATCH", { pageId: "s1", name: "V2" }))).status).toBe(502);
     createPage.mockRejectedValue(new Error("boom"));
-    expect((await handlers.PATCH(req("PATCH", { pageId: "s1", name: "V2" }))).status).toBe(500);
+    expect((await handlers.PATCH(req("PATCH", { pageId: "s1", name: "V2" }))).status).toBe(502);
   });
 
-  it("DELETE archives, 400/404/503/502/500 branches", async () => {
+  it("DELETE archives, 400/404/502 branches", async () => {
     expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
       200
     );
@@ -392,7 +399,7 @@ describe("admin handlers write paths", () => {
     ).toBe(404);
     listAllWorkspaces.mockResolvedValue([]);
     expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
-      503
+      502
     );
     listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
     updateViewName.mockResolvedValue(false);
@@ -401,7 +408,7 @@ describe("admin handlers write paths", () => {
     );
     updateViewName.mockRejectedValue(new Error("boom"));
     expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
-      500
+      502
     );
   });
 
@@ -417,7 +424,7 @@ describe("admin handlers write paths", () => {
       createRequired: { field: "question", message: "q required", read: (b) => b.question },
     });
     expect((await stubbed.POST(req("POST", { question: "Q" }))).status).toBe(501);
-    expect((await stubbed.PATCH(req("PATCH", { pageId: "x" }))).status).toBe(501);
+    expect((await stubbed.PATCH(req("PATCH", { pageId: "x", question: "Q" }))).status).toBe(501);
     expect((await stubbed.DELETE(req("DELETE", undefined, "http://x/api?pageId=x"))).status).toBe(
       501
     );

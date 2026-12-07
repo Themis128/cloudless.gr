@@ -22,7 +22,7 @@ export type { Faq, FaqCategory, FaqInput } from "./cms-static";
 export { staticFaqs } from "./cms-static";
 
 /** AppFlowy FAQ entry — Notion `Faq` plus AppFlowy-specific editorial fields. */
-interface AppFlowyFaq extends Faq {
+export interface AppFlowyFaq extends Faq {
   published: boolean;
   order?: number;
   /** ISO timestamp of the AppFlowy view's last edit — used for stable ordering. */
@@ -40,9 +40,58 @@ function isFaqPage(name: string): boolean {
 function parseField(markdown: string, key: string): string {
   // Template literals are not regex literals — escapes must be doubled (\\*, \\s).
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:\\s*(.+)`, "i");
-  const match = re.exec(markdown);
-  return match?.[1]?.trim() ?? "";
+  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "gi");
+  // Fields are positional (trailing block) — the LAST match is the real field;
+  // earlier lookalikes inside the answer body must not win (sentry).
+  let match: RegExpExecArray | null;
+  let last: RegExpExecArray | null = null;
+  while ((match = re.exec(markdown)) !== null) last = match;
+  return last?.[1]?.trim() ?? "";
+}
+
+/** Multi-paragraph answer extraction: the write side emits continuation lines
+ *  as separate paragraph blocks after the `**Answer**:` line, so a single-line
+ *  parseField lookup truncates every multi-line answer on read-back. Collect
+ *  the Answer paragraph plus following paragraphs up to the next editorial
+ *  field paragraph (Category/Locale/Published/Order). */
+export function parseAnswer(markdown: string): string {
+  // Line-based state machine — fallback views join field lines with single
+  // newlines (no blank line between paragraphs), so paragraph-splitting on
+  // \n\n would swallow trailing metadata lines into the answer. Continuation
+  // lines are collected until the next editorial field line; blank lines are
+  // preserved as paragraph separators within the answer itself.
+  const lines = markdown.split(/\r?\n/);
+  const startIdx = lines.findIndex((l) => /^\s*\*\*Answer\*\*:/i.test(l));
+  if (startIdx === -1) return "";
+  const rest = lines.slice(startIdx + 1);
+  // Editorial fields are positional: they only count as fields when they form
+  // the trailing block. A `**Published**:`-looking line inside the answer body
+  // (literal bold text) must not truncate the answer (sentry).
+  const isFieldLine = (l: string) => /^\s*\*\*(?:Category|Locale|Published|Order)\*\*:/i.test(l);
+  let fieldStart = rest.length;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    if (!rest[i].trim()) continue;
+    if (isFieldLine(rest[i])) {
+      fieldStart = i;
+      continue;
+    }
+    break;
+  }
+  const first = lines[startIdx].replace(/^\s*\*\*Answer\*\*:[^\S\n]*/i, "");
+  const parts: string[] = [];
+  if (first.trim()) parts.push(first.trimEnd());
+  let pendingBlanks = 0;
+  for (let i = 0; i < fieldStart; i++) {
+    const line = rest[i];
+    if (!line.trim()) {
+      pendingBlanks += 1;
+      continue;
+    }
+    if (parts.length > 0 && pendingBlanks > 0) parts.push("");
+    pendingBlanks = 0;
+    parts.push(line.trimEnd());
+  }
+  return parts.join("\n").trim();
 }
 
 async function getPrimaryWorkspaceId(): Promise<string | null> {
@@ -74,7 +123,13 @@ function mapMarkdownToFaq(
   return {
     id: viewId,
     question: stripPrefix(viewName),
-    answer: parseField(markdown, "Answer") || markdown || "",
+    // Raw-markdown fallback is only for unstructured legacy pages — on a
+    // field-delimited doc it would dump every `**Key**:` line in as answer.
+    answer:
+      parseAnswer(markdown) ||
+      parseField(markdown, "Answer") ||
+      (/\*\*(?:Category|Locale|Published|Order)\*\*:/.test(markdown) ? "" : markdown) ||
+      "",
     category: (parseField(markdown, "Category") || "general") as FaqCategory,
     locales,
     published,

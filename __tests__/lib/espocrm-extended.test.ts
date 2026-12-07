@@ -44,10 +44,29 @@ beforeEach(() => {
 });
 
 describe("newsletter helpers", () => {
+  it("countLinkedInNewsletterSubscribers: total → n; non-ok + error → null", async () => {
+    const { countLinkedInNewsletterSubscribers } = await lib();
+    mockFetch.mockResolvedValueOnce(json({ total: 12 }));
+    expect(await countLinkedInNewsletterSubscribers()).toBe(12);
+    expect(url()).toContain("/Lead?");
+    expect(url()).toContain("LI-URN");
+
+    mockFetch.mockResolvedValueOnce(json({}, 500));
+    expect(await countLinkedInNewsletterSubscribers()).toBeNull();
+
+    mockFetch.mockRejectedValueOnce(new Error("down"));
+    expect(await countLinkedInNewsletterSubscribers()).toBeNull();
+  });
+
   it("listNewsletterSubscribers dedupes + filters; error → []", async () => {
     const { listNewsletterSubscribers } = await lib();
     mockFetch.mockResolvedValueOnce(
-      listResp([{ emailAddress: "a@x" }, { emailAddress: "a@x" }, { emailAddress: null }, { emailAddress: "b@x" }])
+      listResp([
+        { emailAddress: "a@x" },
+        { emailAddress: "a@x" },
+        { emailAddress: null },
+        { emailAddress: "b@x" },
+      ])
     );
     expect(await listNewsletterSubscribers()).toEqual(["a@x", "b@x"]);
     mockFetch.mockRejectedValueOnce(new Error("down"));
@@ -64,9 +83,7 @@ describe("newsletter helpers", () => {
     expect(mockFetch.mock.calls[1][1].method).toBe("PUT");
 
     mockFetch.mockClear();
-    mockFetch
-      .mockResolvedValueOnce(listResp([]))
-      .mockResolvedValueOnce(listResp([])); // textFilter fallback also misses
+    mockFetch.mockResolvedValueOnce(listResp([])).mockResolvedValueOnce(listResp([])); // textFilter fallback also misses
     expect(await setNewsletterStatus("ghost@x", "newsletter_unsubscribed")).toBe(true);
     expect(mockFetch).toHaveBeenCalledTimes(2);
 
@@ -135,7 +152,9 @@ describe("tickets + companies", () => {
     expect(body.contactId).toBe("c1");
 
     mockFetch.mockResolvedValue(new Response("oops", { status: 500 })); // persistent — espoFetch retries 5xx
-    await expect(createTicket({ name: "n", description: "d" })).rejects.toThrow("Case create failed 500");
+    await expect(createTicket({ name: "n", description: "d" })).rejects.toThrow(
+      "Case create failed 500"
+    );
   });
 
   it("getPipelines returns the static 6-stage shape", async () => {
@@ -153,16 +172,12 @@ describe("tickets + companies", () => {
     expect(await upsertCompany("Acme")).toBe("a1");
 
     mockFetch.mockClear();
-    mockFetch
-      .mockResolvedValueOnce(listResp([]))
-      .mockResolvedValueOnce(json({ id: "a2" }));
+    mockFetch.mockResolvedValueOnce(listResp([])).mockResolvedValueOnce(json({ id: "a2" }));
     expect(await upsertCompany("New Co")).toBe("a2");
     expect(mockFetch.mock.calls[1][0]).toContain("/Account");
 
     mockFetch.mockClear();
-    mockFetch
-      .mockResolvedValueOnce(listResp([]))
-      .mockResolvedValueOnce(json({}, 500));
+    mockFetch.mockResolvedValueOnce(listResp([])).mockResolvedValueOnce(json({}, 500));
     expect(await upsertCompany("Fail Co")).toBeNull();
 
     mockFetch.mockRejectedValueOnce(new Error("down"));
@@ -173,7 +188,9 @@ describe("tickets + companies", () => {
 describe("search + config", () => {
   it("searchContacts maps property aliases and stringifies values", async () => {
     const { searchContacts } = await lib();
-    mockFetch.mockResolvedValueOnce(json({ total: 1, list: [{ id: "c1", firstName: "Ana", age: 5, x: null }] }));
+    mockFetch.mockResolvedValueOnce(
+      json({ total: 1, list: [{ id: "c1", firstName: "Ana", age: 5, x: null }] })
+    );
     const r = await searchContacts("email", "a@x");
     expect(url()).toContain(encodeURIComponent('"emailAddress"'));
     expect(r.results[0].properties).toEqual({ id: "c1", firstName: "Ana", age: "5", x: "" });
@@ -194,25 +211,19 @@ describe("lead + deal ops", () => {
 
   it("createLead dedup: existing → PUT + id; fresh → POST; !ok → null; throw → null", async () => {
     const { createLead } = await lib();
-    mockFetch
-      .mockResolvedValueOnce(listResp([{ id: "dup" }]))
-      .mockResolvedValueOnce(json({}));
+    mockFetch.mockResolvedValueOnce(listResp([{ id: "dup" }])).mockResolvedValueOnce(json({}));
     expect(await createLead(lead)).toBe("dup");
     expect(mockFetch.mock.calls[1][1].method).toBe("PUT");
 
     mockFetch.mockClear();
-    mockFetch
-      .mockResolvedValueOnce(listResp([]))
-      .mockResolvedValueOnce(json({ id: "new" }));
+    mockFetch.mockResolvedValueOnce(listResp([])).mockResolvedValueOnce(json({ id: "new" }));
     expect(await createLead(lead)).toBe("new");
     const body = JSON.parse(mockFetch.mock.calls[1][1].body as string);
     expect(body.description).toContain("Campaign: c");
     expect(body.description).toContain("utm_source: s");
 
     mockFetch.mockClear();
-    mockFetch
-      .mockResolvedValueOnce(listResp([]))
-      .mockResolvedValueOnce(json({}, 500));
+    mockFetch.mockResolvedValueOnce(listResp([])).mockResolvedValueOnce(json({}, 500));
     expect(await createLead(lead)).toBeNull();
 
     mockFetch.mockRejectedValueOnce(new Error("down"));
@@ -242,7 +253,14 @@ describe("lead + deal ops", () => {
   it("updateDeal maps snake_case fields; !ok/throw → null", async () => {
     const { updateDeal } = await lib();
     mockFetch.mockResolvedValueOnce(json({ id: "d1" }));
-    expect(await updateDeal("d1", { dealname: "N", dealstage: "Qualification", closedate: "2026-10-20T00:00:00Z", custom: 1 })).toEqual({ id: "d1" });
+    expect(
+      await updateDeal("d1", {
+        dealname: "N",
+        dealstage: "Qualification",
+        closedate: "2026-10-20T00:00:00Z",
+        custom: 1,
+      })
+    ).toEqual({ id: "d1" });
     const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
     expect(body).toEqual({ name: "N", stage: "Qualification", closeDate: "2026-10-20", custom: 1 });
     mockFetch.mockResolvedValueOnce(json({}, 500));

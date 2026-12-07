@@ -540,6 +540,31 @@ export async function countNewsletterSubscribers(): Promise<number | null> {
   }
 }
 
+/** Count LinkedIn newsletter subscribers — EspoCRM Leads carrying the
+ *  `LI-URN:` marker the SocialAuto newsletter-subs-sync stamps into the
+ *  Lead description. The user's real newsletter lives on LinkedIn
+ *  ("The Cloudless Build Log"); synced subs are Leads, not Contacts, so
+ *  leadSource=Email never sees them. Returns null on upstream failure. */
+export async function countLinkedInNewsletterSubscribers(): Promise<number | null> {
+  try {
+    const res = await espoFetch(
+      `/Lead?` +
+        new URLSearchParams({
+          "where[0][type]": "contains",
+          "where[0][attribute]": "description",
+          "where[0][value]": "LI-URN:",
+          maxSize: "1",
+          select: "id",
+        }).toString()
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { total: number };
+    return data.total ?? 0;
+  } catch {
+    return null;
+  }
+}
+
 /** Flip a contact's newsletter state. Maps to leadSource = Email / Other. */
 export async function setNewsletterStatus(
   email: string,
@@ -652,7 +677,11 @@ export async function listAllLeads(): Promise<unknown[]> {
       { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
     );
     return value;
-  } catch {
+  } catch (err) {
+    // Genuine outages must surface: returning [] here makes admin surfaces
+    // render an empty inbox with HTTP 200 while EspoCRM is down. Both callers
+    // already handle throws (Promise.allSettled / route try-catch -> 5xx).
+    if (err instanceof Error && !/not configured/i.test(err.message)) throw err;
     return [];
   }
 }

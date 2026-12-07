@@ -18,6 +18,8 @@ Requirements: wrangler CLI with Cloudflare API token.
 """
 
 import json
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -211,10 +213,47 @@ def cmd_set(key: str, value: str) -> int:
         print(f"Refusing to set '{key}' — not an activation key. Allowed: {' '.join(ALLOWED_KEYS)}")
         sys.exit(2)
     if cf_verify_auth():
-        sys.exit(1)
+        print("warn: wrangler/CF-token lane unavailable — trying remaining lanes")
     print(f"Writing {key} to Cloudflare... ", end="", flush=True)
-    print("ok (Wrangler)" if cf_secret_set(key, value) == 0 else "Wrangler failed")
-    print("ok (D1)" if cf_config_set(key, value) else "D1 failed")
+    wrangler_ok = cf_secret_set(key, value) == 0
+    print("ok (Wrangler)" if wrangler_ok else "Wrangler failed")
+    d1_ok = cf_config_set(key, value)
+    print("ok (D1)" if d1_ok else "D1 failed")
+
+    if not (wrangler_ok or d1_ok):
+        # Both legacy lanes are stale (wrangler tokens lack Workers-secrets
+        # scope; /api/config has no PUT). The lane that actually reaches the
+        # pi pod: GH secret -> sync-contact-pipeline-secrets.yml -> k8s
+        # cloudless-secrets -> rollout restart (env wins over D1 in
+        # mergeD1AndEnv). gh secret set is idempotent and safe here.
+        gh = shutil.which("gh")
+        sync_wf = (
+            "sync-campaign-ads-pi-secrets.yml"
+            if key.startswith(("TIKTOK_", "X_", "META_", "LINKEDIN_", "GOOGLE_ADS_"))
+            else "sync-contact-pipeline-secrets.yml"
+        )
+        if gh:
+            rc = subprocess.run(
+                [gh, "secret", "set", key, "-R", "Themis128/cloudless.gr"],
+                input=value.encode(),
+                capture_output=True,
+            ).returncode
+            if rc == 0:
+                print(
+                    f"ok (GH secret — dispatch to reach the pod: "
+                    f"gh workflow run {sync_wf} -R Themis128/cloudless.gr)"
+                )
+                # Verification reads D1/pod env, which only update after the
+                # sync workflow + rollout — checking now would report a false
+                # "not configured". Landed via GH lane: done.
+                return 0
+            else:
+                print("GH-secret lane failed too — check gh auth status")
+        else:
+            print(
+                "Hint: set it as a GH secret, then dispatch "
+                f"{sync_wf} to sync it into cloudless-secrets"
+            )
 
     if key.startswith("ACTIVECAMPAIGN_"):
         return cmd_verify("activecampaign")
