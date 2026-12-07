@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   createPage: vi.fn(),
   movePageToTrash: vi.fn(),
   updateViewName: vi.fn(),
+  fetchViewMarkdownMap: vi.fn(),
 }));
 
 vi.mock("@/lib/appflowy", () => ({
@@ -20,6 +21,7 @@ vi.mock("@/lib/appflowy", () => ({
   createPage: m.createPage,
   movePageToTrash: m.movePageToTrash,
   updateViewName: m.updateViewName,
+  fetchViewMarkdownMap: m.fetchViewMarkdownMap,
 }));
 
 import { archiveFaq, createFaq, updateFaq } from "@/lib/appflowy-faq-writes";
@@ -41,6 +43,7 @@ function configured() {
 beforeEach(() => {
   vi.clearAllMocks();
   m.isAppFlowyConfigured.mockResolvedValue(false);
+  m.fetchViewMarkdownMap.mockResolvedValue(new Map());
 });
 
 describe("createFaq", () => {
@@ -128,10 +131,11 @@ describe("createFaq", () => {
 });
 
 describe("updateFaq", () => {
-  it("returns null when the pageId is unknown", async () => {
+  it("returns notFound when the pageId is unknown", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
-    expect(await updateFaq("missing", { question: "Q?" })).toBeNull();
+    // distinguished from backend failure (null) so the route can 404 vs 502
+    expect(await updateFaq("missing", { question: "Q?" })).toEqual({ notFound: true });
     expect(m.createPage).not.toHaveBeenCalled();
   });
 
@@ -174,9 +178,69 @@ describe("updateFaq", () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([]);
     expect(await updateFaq("faq-1", {})).toBeNull();
-    expect(await updateFaq("x", { question: "Q?" })).toBeNull();
+    // absent from the views list -> notFound, not a write failure
+    expect(await updateFaq("x", { question: "Q?" })).toEqual({ notFound: true });
     m.isAppFlowyConfigured.mockResolvedValue(false);
     expect(await updateFaq("x", { question: "Q?" })).toBeNull();
+  });
+
+  it("preserves order/published from the original page when the edit omits them", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: Original answer\n\n**Category**: Billing\n\n**Locale**: en, el\n\n**Published**: true\n\n**Order**: 7",
+        ],
+      ])
+    );
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    const out = await updateFaq("faq-1", { question: "Edited?", answer: "New answer" });
+    expect(out).toEqual({ view_id: "new-9" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const text = JSON.stringify(children);
+    expect(text).toContain("**Order**: 7");
+    expect(text).toContain("**Published**: true");
+    expect(text).toContain("**Category**: Billing");
+  });
+
+  it("uses payload values over the original when both are present", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([["faq-1", "**Published**: true\n\n**Order**: 7"]])
+    );
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    await updateFaq("faq-1", { question: "Edited?", answer: "A", published: false, order: 2 });
+    const text = JSON.stringify(m.createPage.mock.calls[0][1].page_data.children);
+    expect(text).toContain("**Order**: 2");
+    expect(text).toContain("**Published**: false");
+    expect(text).not.toContain("**Order**: 7");
+  });
+
+  it("preserves the original answer when the edit omits it", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: Original first line.\nOriginal second line.\n\n**Published**: true\n\n**Order**: 3",
+        ],
+      ])
+    );
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    await updateFaq("faq-1", { question: "Edited?" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const texts = children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    expect(texts).toContain("**Answer**: Original first line.");
+    expect(texts).toContain("Original second line.");
   });
 
   it("still returns the new view_id when the old page cannot be archived", async () => {

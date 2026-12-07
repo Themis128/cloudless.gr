@@ -8,7 +8,10 @@ type ListResult = Record<string, unknown>;
 /** Optional real write implementations; absent → the 501 stub stays. */
 export interface AppFlowyAdminWrites {
   create: (body: Record<string, unknown>) => Promise<{ view_id?: string } | null>;
-  update: (pageId: string, body: Record<string, unknown>) => Promise<{ view_id?: string } | null>;
+  update: (
+    pageId: string,
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { notFound: true } | null>;
   archive: (pageId: string) => Promise<boolean>;
 }
 
@@ -30,6 +33,7 @@ export function createAppFlowyAdminHandlers(opts: {
   const { surface, listKey, list, createRequired, writes } = opts;
   const notConfigured = `AppFlowy ${surface} not configured`;
   const listFailed = `Failed to list ${surface.toLowerCase()}`;
+  const writeFailed = `Failed to write ${surface.toLowerCase()}`;
 
   async function GET(request: NextRequest) {
     const auth = await requireAdmin(request);
@@ -110,8 +114,11 @@ export function createAppFlowyAdminHandlers(opts: {
     if (!writes) return appflowyWriteNotImplemented(surface);
     try {
       const updated = await writes.update(String(body.pageId), body);
-      if (!updated?.view_id) {
+      if (updated && "notFound" in updated) {
         return NextResponse.json({ error: `${surface} entry not found` }, { status: 404 });
+      }
+      if (!updated || !("view_id" in updated) || !updated.view_id) {
+        return NextResponse.json({ error: writeFailed }, { status: 502 });
       }
       return NextResponse.json({ view_id: updated.view_id });
     } catch {
