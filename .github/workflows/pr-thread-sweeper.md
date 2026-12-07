@@ -7,8 +7,11 @@ on:
     - cron: '17 * * * *'
   # Primary trigger: fire when a review thread lands on a PR — the sweeper's
   # actual workload arrives as events, not on a clock.
-  pull_request_review_comment:
-    types: [created]
+  # pull_request_review submitted ONLY — never the comment lane: when a bot
+  # submits a review WITH inline comments, GitHub fires both events, so the
+  # review lane covers the full sentry workload; and the sweeper's own
+  # safe-output replies are comments, not reviews — so this lane can never
+  # self-trigger, killing the cancel-in-progress self-doom loop structurally.
   pull_request_review:
     types: [submitted]
   workflow_dispatch:
