@@ -7,11 +7,13 @@ type ListResult = Record<string, unknown>;
 
 /** Optional real write implementations; absent → the 501 stub stays. */
 export interface AppFlowyAdminWrites {
-  create: (body: Record<string, unknown>) => Promise<{ view_id?: string } | null>;
+  create: (
+    body: Record<string, unknown>
+  ) => Promise<{ view_id?: string } | { conflict: true } | null>;
   update: (
     pageId: string,
     body: Record<string, unknown>
-  ) => Promise<{ view_id?: string } | { notFound: true } | null>;
+  ) => Promise<{ view_id?: string } | { notFound: true } | { conflict: true } | null>;
   archive: (pageId: string) => Promise<{ archived: true } | { notFound: true } | boolean | null>;
 }
 
@@ -76,6 +78,12 @@ export function createAppFlowyAdminHandlers(opts: {
     if (!writes) return appflowyWriteNotImplemented(surface);
     try {
       const created = await writes.create(body);
+      if (created && "conflict" in created) {
+        return NextResponse.json(
+          { error: `A live ${surface.toLowerCase()} page with that name already exists` },
+          { status: 409 }
+        );
+      }
       if (!created?.view_id) {
         return NextResponse.json(
           { error: `Failed to create ${surface.toLowerCase()}` },
@@ -114,6 +122,12 @@ export function createAppFlowyAdminHandlers(opts: {
     if (!writes) return appflowyWriteNotImplemented(surface);
     try {
       const updated = await writes.update(String(body.pageId), body);
+      if (updated && "conflict" in updated) {
+        return NextResponse.json(
+          { error: `A live ${surface.toLowerCase()} page with that name already exists` },
+          { status: 409 }
+        );
+      }
       if (updated && "notFound" in updated) {
         return NextResponse.json({ error: `${surface} entry not found` }, { status: 404 });
       }
