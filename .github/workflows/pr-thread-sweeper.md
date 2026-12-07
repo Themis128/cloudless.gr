@@ -64,6 +64,17 @@ non-draft PR targeting `main`, fixing real findings in code when they are real.
 
 ## Procedure
 
+### 0. Bootstrap (once per run, before anything else)
+
+The runner starts from a bare checkout — `node_modules` does not exist, so
+prettier and vitest will fail until you install. Do this first:
+
+```
+corepack enable 2>/dev/null; CI=true pnpm install --frozen-lockfile --prefer-offline
+```
+
+Budget ~4 minutes for it. Every later test/prettier step depends on this.
+
 ### 1. Inventory
 
 ```
@@ -75,7 +86,7 @@ For each eligible PR, fetch unresolved threads:
 ```
 gh api graphql -f query='query{repository(owner:"Themis128",name:"cloudless.gr"){
   pullRequest(number:NUMBER){reviewThreads(first:50){nodes{
-    id isResolved path line comments(first:1){nodes{body author{login}}}
+    id isResolved path line comments(first:1){nodes{databaseId body author{login}}}
   }}}}}'
 ```
 
@@ -90,15 +101,17 @@ gh api graphql -f query='query{repository(owner:"Themis128",name:"cloudless.gr")
 
 ### 3. Fix real findings
 
-Work in a detached worktree so parallel lanes are undisturbed:
+Work directly in the workflow's checkout — `push_to_pull_request_branch`
+captures commits made on the checked-out working tree, so commits inside
+detached worktrees or other directories are invisible to it and produce empty
+pushes. Do:
 
 ```
 git fetch origin BRANCH
-git worktree add /tmp/gh-aw/agent/sweep-NUMBER origin/BRANCH --detach -f
-cd /tmp/gh-aw/agent/sweep-NUMBER && ln -sf REPO/node_modules node_modules
+git checkout -B BRANCH origin/BRANCH
 ```
 
-(REPO is the workspace checkout root.) Then:
+Then:
 
 - Implement the minimal correct fix following existing code conventions.
 - Run the nearest vitest suites: `node_modules/.bin/vitest run <testfiles>`.
@@ -110,11 +123,11 @@ cd /tmp/gh-aw/agent/sweep-NUMBER && ln -sf REPO/node_modules node_modules
   output applies your committed changes onto the PR branch with a scoped
   token). If it fails because the branch moved, re-fetch, re-apply on the new
   head, and call the tool again.
-- Clean up: `git worktree remove --force /tmp/gh-aw/agent/sweep-NUMBER`.
+- When done with a PR, `git checkout -q main` before moving to the next one.
 
 ### 4. Reply and resolve
 
-Use the safe-output tools — `reply_to_pull_request_review_comment` with the
+Use the safe-output tools — `reply_to_pull_request_review_comment` (pass the integer `databaseId` of the thread's first comment as `comment_id`, NOT the GraphQL node id) with the
 evidence (commit SHA + what changed and why, or the justification for a wrong
 finding), then `resolve_pull_request_review_thread`. Never resolve silently.
 
