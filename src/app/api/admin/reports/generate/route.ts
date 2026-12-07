@@ -10,38 +10,20 @@ import {
   buildGoldGscReportSection,
   buildGoldStripeReportSection,
 } from "@/lib/report-gold-sections";
-import { getConfig } from "@/lib/ssm-config";
+import { generateAdminAiText } from "@/lib/admin-ai";
 import { mapIntegrationError } from "@/lib/api-errors";
 
 async function generateInsights(
   data: Record<string, unknown>,
   section: string,
   period: string,
-  apiKey: string,
 ): Promise<string> {
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 300,
-        messages: [
-          {
-            role: "user",
-            content: `Write 2-3 sentence plain English insights for this ${section} data from ${period}: ${JSON.stringify(data)}. Be specific with numbers and professional.`,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!res.ok) return "";
-    const d = await res.json() as { content?: Array<{ text?: string }> };
-    return d.content?.[0]?.text ?? "";
+    const { text } = await generateAdminAiText(
+      `Write 2-3 sentence plain English insights for this ${section} data from ${period}: ${JSON.stringify(data)}. Be specific with numbers and professional.`,
+      { maxTokens: 300 }
+    );
+    return text;
   } catch {
     return "";
   }
@@ -82,9 +64,6 @@ export async function POST(request: NextRequest) {
     includeSections,
   });
 
-  const cfg = await getConfig();
-  const anthropicKey =
-    cfg.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || "";
   const period = `${dateStart} to ${dateEnd}`;
 
   const sections: ReportSection[] = [];
@@ -96,8 +75,7 @@ export async function POST(request: NextRequest) {
     data: Record<string, unknown>,
     section: string,
   ): Promise<string> {
-    if (!anthropicKey) return "";
-    return generateInsights(data, section, period, anthropicKey);
+    return generateInsights(data, section, period);
   }
 
   const failedSections: string[] = [];
