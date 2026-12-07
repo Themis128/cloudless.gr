@@ -294,7 +294,23 @@ describe("updateFaq", () => {
     expect(texts.some((t: string) => t === "**Published**: false")).toBe(false);
   });
 
-  it("still returns the new view_id when the old page cannot be archived", async () => {
+  it("rolls back the replacement when the old page cannot be archived", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    // Trash fails for the old page but succeeds for the rollback target.
+    m.movePageToTrash.mockImplementation((_ws: string, id: string) =>
+      Promise.resolve(id === "new-9")
+    );
+    m.updateViewName.mockResolvedValue(false);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.movePageToTrash).toHaveBeenCalledWith(WS, "new-9");
+    err.mockRestore();
+  });
+
+  it("still reports failure when the rollback archive also fails", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.createPage.mockResolvedValue({ view_id: "new-9" });
@@ -302,10 +318,12 @@ describe("updateFaq", () => {
     m.updateViewName.mockResolvedValue(false);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const out = await updateFaq("faq-1", { question: "Edited?" });
-    expect(out).toEqual({ view_id: "new-9" });
+    expect(out).toBeNull();
     expect(err).toHaveBeenCalledWith(
-      "[AppFlowy FAQs] replacement created but old page could not be archived:",
-      "faq-1"
+      "[AppFlowy FAQs] replacement created but old page could not be archived;",
+      "rolled back new page:",
+      "faq-1",
+      "(rollback also failed — manual cleanup needed)"
     );
     err.mockRestore();
   });

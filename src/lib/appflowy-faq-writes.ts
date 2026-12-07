@@ -122,7 +122,10 @@ async function findView(
 }
 
 /** Remove a page from the CMS listing: trash it, else prefix-rename as archived. */
-async function archiveView(workspaceId: string, view: AppFlowyView): Promise<boolean> {
+async function archiveView(
+  workspaceId: string,
+  view: { view_id: string; name: string }
+): Promise<boolean> {
   if (await movePageToTrash(workspaceId, view.view_id)) return true;
   const name = view.name.startsWith(ARCHIVED_PREFIX)
     ? view.name
@@ -252,10 +255,20 @@ export async function updateFaq(
   // Replacement created — retire the original so the CMS never lists both.
   const archived = await archiveView(ctx.workspaceId, old);
   if (!archived) {
+    // A live duplicate is worse than a failed edit: roll back by retiring the
+    // replacement too, then surface the failure instead of reporting success
+    // with two [FAQ] entries in the folder (sentry).
+    const rolledBack = await archiveView(ctx.workspaceId, {
+      view_id: page.view_id,
+      name: `${FAQ_PREFIX} ${input.question}`,
+    });
     console.error(
-      "[AppFlowy FAQs] replacement created but old page could not be archived:",
-      pageId
+      "[AppFlowy FAQs] replacement created but old page could not be archived;",
+      "rolled back new page:",
+      pageId,
+      rolledBack ? "" : "(rollback also failed — manual cleanup needed)"
     );
+    return null;
   }
   return { view_id: page.view_id };
 }
