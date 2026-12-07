@@ -8,6 +8,7 @@
  *   **Price**: From €1,500
  *   **Category**: audit
  *   **Features**: feature one; feature two
+ *   (migrated docs also spread one feature per following line)
  *   **CTA**: Book an audit
  *   **Icon**: 🔍
  */
@@ -44,6 +45,59 @@ function parseField(markdown: string, key: string): string {
   return match?.[1]?.trim() ?? "";
 }
 
+const FIELD_LINE_RE = /\*\*[^*\n]+\*\*:/;
+
+/**
+ * Migrated docs store each list item on its own paragraph line — only the
+ * first sits on the `Features:` line itself. Collect that line's values plus
+ * every following plain-text line until the next field/meta line — blank
+ * lines are tolerated because collab-JSON renders one paragraph per block.
+ */
+function parseListField(markdown: string, key: string): string[] {
+  // [^\S\n]* not \s* — an empty field value must not eat the newline and
+  // capture the next line's content. Blank lines are tolerated between list
+  // items: collab-JSON rendering separates every paragraph block with a
+  // blank line, so list items arrive blank-line-separated there. Parsing
+  // stops only at the next field line or an underscore meta line.
+  const keyRe = new RegExp(`\\*\\*${key}\\*\\*:[^\\S\\n]*(.*)`, "i");
+  const items: string[] = [];
+  let inList = false;
+  for (const line of markdown.split("\n")) {
+    const match = keyRe.exec(line);
+    if (match) {
+      inList = true;
+      items.push(
+        ...match[1]
+          .split(";")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      continue;
+    }
+    if (!inList) continue;
+    const t = line.trim();
+    if (!t) continue;
+    // Field lines and meta lines terminate — but so do document-structure
+    // lines (headings, dash-rules): without them an unterminated list would
+    // absorb trailing prose/dividers as phantom features.
+    if (
+      FIELD_LINE_RE.test(t) ||
+      t.startsWith("_") ||
+      t.startsWith("#") ||
+      /^-{3,}$/.test(t) ||
+      /^\*{3,}$/.test(t)
+    )
+      break;
+    items.push(
+      ...t
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+  }
+  return items;
+}
+
 async function getPrimaryWorkspaceId(): Promise<string | null> {
   try {
     const workspaces = await listAllWorkspaces();
@@ -68,7 +122,6 @@ export async function getServices(): Promise<CloudlessService[]> {
       const markdown = docs.get(view.view_id) ?? "";
 
       const category = (parseField(markdown, "Category") || "consulting") as ServiceCategory;
-      const featuresRaw = parseField(markdown, "Features");
       return {
         id: view.view_id,
         slug: parseField(markdown, "Slug") || slugify(title),
@@ -76,12 +129,7 @@ export async function getServices(): Promise<CloudlessService[]> {
         description: parseField(markdown, "Description") || "",
         price: parseField(markdown, "Price") || "",
         category,
-        features: featuresRaw
-          ? featuresRaw
-              .split(/[;\n]/)
-              .map((f) => f.trim())
-              .filter(Boolean)
-          : [],
+        features: parseListField(markdown, "Features"),
         cta: parseField(markdown, "CTA") || "Contact us",
         icon: parseField(markdown, "Icon") || "⚡",
         stripePriceId: parseField(markdown, "StripePriceId") || undefined,
