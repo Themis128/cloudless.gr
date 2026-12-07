@@ -702,7 +702,7 @@ export async function listAllLeadNotes(): Promise<unknown[]> {
           "where[1][attribute]": "type",
           "where[1][value]": "Post",
         }),
-      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+      { ttlSeconds: ESPO_CACHE_TTL.leadNotes, acceptStaleSeconds: 300 }
     );
     return value;
   } catch (err) {
