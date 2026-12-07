@@ -142,10 +142,13 @@ describe("Admin Email API routes", () => {
       // Route at `?tab=subscribers` calls searchContacts("leadSource",
       // "Email") — the convention setNewsletterStatus writes — and returns
       // the .results slice + .total.
-      // Schema mirrors the old EspoCRM shape (id + properties.email) so the
-      // admin UI didn't need to change.
+      // Rows are flattened to the top-level shape the admin table reads
+      // (emailAddress/firstName/leadSource) — the raw nested properties
+      // object rendered every cell as a placeholder.
       mockSearchContacts.mockResolvedValueOnce({
-        results: [{ id: "1", properties: { email: "a@b.com" } }],
+        results: [
+          { id: "1", properties: { emailAddress: "a@b.com", firstName: "A", leadSource: "Email" } },
+        ],
         total: 1,
       });
       const { GET } = await import("@/app/api/admin/email/contacts/route");
@@ -153,7 +156,9 @@ describe("Admin Email API routes", () => {
       const data = await res.json();
       expect(res.status).toBe(200);
       expect(data.contacts).toHaveLength(1);
-      expect(data.contacts[0].properties.email).toBe("a@b.com");
+      expect(data.contacts[0].emailAddress).toBe("a@b.com");
+      expect(data.contacts[0].firstName).toBe("A");
+      expect(data.contacts[0].properties).toBeUndefined();
       expect(mockSearchContacts).toHaveBeenCalledWith("leadSource", "Email");
     });
 

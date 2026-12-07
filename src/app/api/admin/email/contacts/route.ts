@@ -28,8 +28,11 @@ export async function GET(request: NextRequest) {
       // listNewsletterSubscribers read. (This endpoint previously searched the
       // never-written literal "newsletter_signup", so the surface showed 0 forever.)
       const data = await searchContacts("leadSource", "Email");
+      // searchContacts nests row fields under `properties` — flatten to the
+      // same top-level shape the leads branch returns, or the admin table
+      // renders empty/placeholder cells.
       return NextResponse.json({
-        contacts: data.results.slice(0, limit),
+        contacts: data.results.slice(0, limit).map((c) => ({ id: c.id, ...c.properties })),
         total: data.total,
         fetchedAt: new Date().toISOString(),
       });
