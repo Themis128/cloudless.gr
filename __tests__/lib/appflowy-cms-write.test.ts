@@ -163,6 +163,14 @@ describe("serializers", () => {
     expect(lines).toContain("CoverImage: https://x/img.png");
   });
 
+  it("num coerces numeric strings from form inputs, drops non-numerics", () => {
+    // HTML form inputs submit strings — "5" must serialize, "abc" must not.
+    const lines = TESTIMONIAL_WRITE_SPEC.serialize({ name: "Zara", rating: "5" });
+    expect(lines).toContain("Rating: 5");
+    const bad = TESTIMONIAL_WRITE_SPEC.serialize({ name: "Zara", rating: "abc" });
+    expect(bad.some((l) => l.startsWith("Rating:"))).toBe(false);
+  });
+
   it("testimonial spec serializes scalar fields", () => {
     const lines = TESTIMONIAL_WRITE_SPEC.serialize({
       name: "Zara",
