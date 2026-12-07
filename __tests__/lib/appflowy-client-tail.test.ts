@@ -29,6 +29,8 @@ function cfgSecret() {
   m.getConfig.mockResolvedValue({
     APPFLOWY_API_URL: "https://af.example",
     APPFLOWY_JWT_SECRET: "secret",
+    APPFLOWY_USER_UUID: "u-uuid",
+    APPFLOWY_EMAIL: "a@b.c",
   });
 }
 function gotrue() {

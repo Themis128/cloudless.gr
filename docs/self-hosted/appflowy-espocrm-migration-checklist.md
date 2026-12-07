@@ -68,7 +68,7 @@ Promote AppFlowy as primary only when parity counts/slugs match and public pages
 
 **Auth note:** `APPFLOWY_PASSWORD` must match k8s `appflowy-secrets` / `GOTRUE_ADMIN_PASSWORD` (not a stale longer `.env` value). Prefer LAN NodePort (`http://<omv-ip>:30810`) when `appflowy.cloudless.gr` returns a Cloudflare bot challenge.
 
-**Prod config:** Lambda/Pi must have `APPFLOWY_API_URL`, `APPFLOWY_EMAIL`, `APPFLOWY_PASSWORD`, and `APPFLOWY_JWT_SECRET` from SSM (`/cloudless/production/APPFLOWY_*`). Without them the dual-run path falls back to Notion/static.
+**Prod config:** Lambda/Pi must have `APPFLOWY_API_URL`, `APPFLOWY_EMAIL`, `APPFLOWY_PASSWORD`, `APPFLOWY_JWT_SECRET`, and `APPFLOWY_USER_UUID` from SSM (`/cloudless/production/APPFLOWY_*`). The minted service token path requires the UUID + email — GoTrue rejects tokens whose `sub` does not resolve against `af_user`, so JWT_SECRET alone is not sufficient. Without them the dual-run path falls back to Notion/static.
 
 ## 4) CRM semantic standardization
 

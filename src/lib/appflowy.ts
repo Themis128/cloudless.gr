@@ -14,7 +14,10 @@
  * Config (SSM or env):
  * APPFLOWY_API_URL base URL, e.g. https://appflowy.cloudless.gr
  * APPFLOWY_EMAIL + APPFLOWY_PASSWORD for user-JWT reads (preferred)
- * APPFLOWY_JWT_SECRET same value as cluster Secret GOTRUE_JWT_SECRET
+ * APPFLOWY_JWT_SECRET same value as cluster Secret GOTRUE_JWT_SECRET —
+ *   minted service tokens ALSO need APPFLOWY_USER_UUID (the af_user.uuid of
+ *   APPFLOWY_EMAIL): GoTrue decodes the full user-JWT claim set and resolves
+ *   `sub` against af_user, so a bare supabase_admin token 401s.
  *
  * Both unconfigured → typed `AppFlowyNotConfiguredError` so callers can fall
  * back to "not wired yet" without crashing.
@@ -44,6 +47,8 @@ export class AppFlowyApiError extends Error {
 interface AppFlowyConfig {
   baseUrl: string;
   jwtSecret: string;
+  /** af_user.uuid of APPFLOWY_EMAIL — required for the jwtSecret mint lane. */
+  userUuid: string;
   email: string;
   password: string;
 }
@@ -58,12 +63,13 @@ async function getAppFlowyConfig(): Promise<AppFlowyConfig> {
   const cfg = await getConfig();
   const baseUrl = (cfg.APPFLOWY_API_URL ?? "").replace(/\/$/, "");
   const jwtSecret = cfg.APPFLOWY_JWT_SECRET ?? "";
+  const userUuid = cfg.APPFLOWY_USER_UUID ?? "";
   const email = cfg.APPFLOWY_EMAIL ?? "";
   const password = cfg.APPFLOWY_PASSWORD ?? "";
   if (!baseUrl || (!jwtSecret && !(email && password))) {
     throw new AppFlowyNotConfiguredError();
   }
-  return { baseUrl, jwtSecret, email, password };
+  return { baseUrl, jwtSecret, userUuid, email, password };
 }
 
 function b64url(input: Buffer | string): string {
@@ -74,19 +80,31 @@ function b64url(input: Buffer | string): string {
     .replace(/\//g, "_");
 }
 
-function signServiceJwt(secret: string): string {
+// The deployed GoTrue build decodes the full user-JWT claim set —
+// `sub` must be a real af_user.uuid (server-side user lookup), and
+// email/app_metadata/user_metadata/phone/aal/is_anonymous are required
+// fields or the middleware 401s with "fail to decode token". A bare
+// supabase_admin-role token is rejected.
+function signServiceJwt(cfg: AppFlowyConfig): string | null {
+  if (!cfg.userUuid || !cfg.email) return null;
   const header = { alg: "HS256", typ: "JWT" };
   const now = Math.floor(Date.now() / 1000);
   const payload = {
+    sub: cfg.userUuid,
     aud: "",
-    role: "supabase_admin",
-    iss: "cloudless-appflowy-client",
+    email: cfg.email,
+    phone: "",
+    app_metadata: {},
+    user_metadata: { email_verified: true },
+    role: "authenticated",
+    aal: "aal1",
+    is_anonymous: false,
     iat: now,
     exp: now + 300,
   };
   const head = b64url(JSON.stringify(header));
   const body = b64url(JSON.stringify(payload));
-  const sig = b64url(createHmac("sha256", secret).update(`${head}.${body}`).digest());
+  const sig = b64url(createHmac("sha256", cfg.jwtSecret).update(`${head}.${body}`).digest());
   return `${head}.${body}.${sig}`;
 }
 
@@ -123,8 +141,10 @@ async function getUserAccessToken(cfg: AppFlowyConfig): Promise<string | null> {
 async function resolveBearerToken(cfg: AppFlowyConfig): Promise<string> {
   const userToken = await getUserAccessToken(cfg);
   if (userToken) return userToken;
-  if (cfg.jwtSecret) return signServiceJwt(cfg.jwtSecret);
-  /* v8 ignore next -- unreachable: getAppFlowyConfig guarantees jwtSecret or email+password */
+  if (cfg.jwtSecret) {
+    const serviceToken = signServiceJwt(cfg);
+    if (serviceToken) return serviceToken;
+  }
   throw new AppFlowyNotConfiguredError();
 }
 
@@ -157,8 +177,13 @@ async function callThrowing<T>(
 
 export async function isAppFlowyConfigured(): Promise<boolean> {
   try {
-    await getAppFlowyConfig();
-    return true;
+    const cfg = await getAppFlowyConfig();
+    // Config presence is not enough: with only APPFLOWY_JWT_SECRET set, every
+    // call still fails because signServiceJwt needs the user uuid + email for
+    // the deployed GoTrue. "Configured" must mean a bearer token is resolvable
+    // — structurally, without a network probe: either the user-login path has
+    // credentials or the service-JWT triple is complete.
+    return Boolean((cfg.email && cfg.password) || (cfg.jwtSecret && cfg.userUuid && cfg.email));
   } catch {
     return false;
   }
@@ -382,8 +407,15 @@ const CMS_FIELD_KEYS = [
   "Features",
   "Industry",
   "Summary",
+  "Services",
   "Company",
   "Service",
+  "Metric1Label",
+  "Metric1Value",
+  "Metric2Label",
+  "Metric2Value",
+  "Metric3Label",
+  "Metric3Value",
   "Featured",
   "Published",
   "Excerpt",
@@ -404,11 +436,16 @@ const CMS_FIELD_KEYS = [
   "Date",
   "Title",
   "CTA",
+  "Avatar",
+  "Question",
 ] as const;
 
 // Keys whose values are short scalars/tokens — eligible for the tail-delta
 // fallback when no `'` terminator follows the value in the collab blob.
 const SCALAR_CMS_KEYS = new Set<string>([
+  "Metric1Value",
+  "Metric2Value",
+  "Metric3Value",
   "Featured",
   "Published",
   "Status",
@@ -1178,6 +1215,7 @@ export async function updateViewName(
   name: string
 ): Promise<boolean> {
   try {
+    // PATCH on the collection resource is 405 — the route is /page-view/{id}.
     const res = await appflowyFetch(`/workspace/${workspaceId}/page-view/${viewId}`, {
       method: "PATCH",
       body: JSON.stringify({ name }),

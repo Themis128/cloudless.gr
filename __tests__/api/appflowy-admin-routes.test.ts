@@ -189,6 +189,11 @@ describe("shared CMS handlers (faqs surface)", () => {
     expect(
       (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
     ).toBe(404);
+    faqWrites.updateFaq.mockResolvedValue({ conflict: true });
+    const conflictRes = await faqsPatch(
+      post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH")
+    );
+    expect(conflictRes.status).toBe(409);
     faqWrites.updateFaq.mockRejectedValue(new Error("x"));
     expect(
       (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
