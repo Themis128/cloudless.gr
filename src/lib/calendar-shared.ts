@@ -33,6 +33,6 @@ export const PLATFORM_LABELS: Record<CalendarPlatform, string> = {
   x: "X",
   google: "Google Ads",
   activecampaign: "Email",
-  notion: "Blog",
+  notion: "Blog", // legacy tag on pre-AppFlowy calendar rows
   google_calendar: "Calendar",
 };

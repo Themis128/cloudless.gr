@@ -112,7 +112,7 @@ export default async function WorkPage({ params }: { params: Promise<{ locale: s
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {labProjects.map((p) => (
               <ScrollReveal key={p.id}>
-                <ProjectCard project={p} linkToNotion={Boolean(p.url)} />
+                <ProjectCard project={p} linkToCms={Boolean(p.url)} />
               </ScrollReveal>
             ))}
           </div>

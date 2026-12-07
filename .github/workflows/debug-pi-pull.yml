@@ -69,6 +69,11 @@ jobs:
             $SSH "uptime && mpstat 1 1 2>/dev/null | tail -3 || echo '(mpstat unavailable)'"
             echo '```'
             echo ""
+            echo "#### Top CPU consumers + memory"
+            echo '```'
+            $SSH "ps aux --sort=-%cpu | head -12; echo '---'; free -m"
+            echo '```'
+            echo ""
             echo "#### Current symlink / health"
             echo '```'
             $SSH "readlink /home/tbaltzakis/cloudless-standalone 2>/dev/null || echo '(symlink missing)'; curl -sS --max-time 5 http://127.0.0.1:30300/api/health 2>/dev/null || echo '(health unreachable)'"

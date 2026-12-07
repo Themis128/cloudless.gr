@@ -298,7 +298,7 @@ describe("getDocument + collab extraction", () => {
 
   it("extractDocText returns '' for docs without text/content", async () => {
     expect(await extractDocText({ other: 1 })).toBe("");
-    expect(await extractDocText({ content: [5, null] })).toBe("\n");
+    expect(await extractDocText({ content: [5, null] })).toBe("");
   });
 });
 

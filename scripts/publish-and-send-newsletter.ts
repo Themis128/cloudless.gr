@@ -46,15 +46,10 @@ function requireEnv(name: string): string {
   return v;
 }
 
-// ── AppFlowy (self-hosted Notion replacement) ─────────────────────────────────
+// ── AppFlowy (self-hosted CMS) ─────────────────────────────────
 
 function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+  return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
 }
 
 async function appflowyLogin(): Promise<{ token: string; workspaceId: string }> {
@@ -130,7 +125,11 @@ function flattenFolderViews(node: unknown, out: FlatView[] = []): FlatView[] {
   return out;
 }
 
-async function listAllViews(base: string, token: string, workspaceId: string): Promise<FlatView[]> {
+async function listAllViews(
+  base: string,
+  token: string,
+  workspaceId: string
+): Promise<FlatView[]> {
   const res = await fetch(`${base}/api/workspace/${workspaceId}/folder?depth=10`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -164,7 +163,7 @@ async function fetchApprovedPosts(): Promise<ApprovedPost[]> {
 
 // AppFlowy document content is stored as rich-text delta, not block-tree.
 // Return an empty block list — the email template will use title + slug link only.
-async function fetchAllBlocks(_pageId: string): Promise<NotionBlock[]> {
+async function fetchAllBlocks(_pageId: string): Promise<CmsBlock[]> {
   return [];
 }
 
@@ -176,7 +175,9 @@ async function markPublished(pageId: string, _today: string): Promise<void> {
   const { token, workspaceId } = await appflowyLogin();
   // Fetch current name to swap the [Review] prefix — walk the full tree;
   // blog pages sit nested under the Blog folder, deeper than depth=1 reaches.
-  const view = (await listAllViews(base, token, workspaceId)).find((v) => v.view_id === pageId);
+  const view = (await listAllViews(base, token, workspaceId)).find(
+    (v) => v.view_id === pageId
+  );
   if (!view) return;
   const newName = `[Blog] ${view.name.replace(/^\[Review\]\s*/, "").trim()}`;
   // PATCH on the collection path is 405 on our build — the route is
@@ -190,10 +191,10 @@ async function markPublished(pageId: string, _today: string): Promise<void> {
 
 // ── Block → HTML/plaintext renderer ───────────────────────────────────────────
 
-function richTextToString(rt: NotionRichText[] | undefined): string {
+function richTextToString(rt: CmsRichText[] | undefined): string {
   return (rt ?? []).map((t) => t.plain_text ?? "").join("");
 }
-function richTextToHtml(rt: NotionRichText[] | undefined): string {
+function richTextToHtml(rt: CmsRichText[] | undefined): string {
   return (rt ?? [])
     .map((t) => {
       let s = escapeHtml(t.plain_text ?? "");
@@ -219,7 +220,7 @@ function escapeAttr(s: string): string {
   return escapeHtml(s);
 }
 
-export function blocksToHtml(blocks: NotionBlock[]): {
+export function blocksToHtml(blocks: CmsBlock[]): {
   html: string;
   text: string;
 } {
@@ -237,7 +238,7 @@ export function blocksToHtml(blocks: NotionBlock[]): {
   for (const block of blocks) {
     const type = block.type as string;
     const payload = (block[type] ?? {}) as {
-      rich_text?: NotionRichText[];
+      rich_text?: CmsRichText[];
     };
     const rt = payload.rich_text;
     const text = richTextToString(rt);
@@ -450,7 +451,8 @@ async function postNewsletter(subject: string, html: string, text: string): Prom
 
 async function revalidate(slug: string, pageId: string): Promise<void> {
   const siteUrl = process.env.SITE_URL || SITE_URL_DEFAULT;
-  const secret = process.env.CONTENT_WEBHOOK_SECRET || process.env.NOTION_WEBHOOK_SECRET;
+  const secret =
+    process.env.CONTENT_WEBHOOK_SECRET || process.env.ADMIN_ALERT_SECRET;
   if (!secret) {
     console.warn(
       "[publish-and-send-newsletter] CONTENT_WEBHOOK_SECRET not set — skipping revalidate"
@@ -597,12 +599,12 @@ if (process.argv[1]?.includes("publish-and-send-newsletter")) {
   });
 }
 
-// ── Inline Notion shape declarations ──────────────────────────────────────────
+// ── Inline AppFlowy page-shape declarations ──────────────────────────────────────────
 
-interface NotionRichText {
+interface CmsRichText {
   plain_text?: string;
 }
-interface RichTextAnnotated extends NotionRichText {
+interface RichTextAnnotated extends CmsRichText {
   annotations?: {
     bold?: boolean;
     italic?: boolean;
@@ -612,16 +614,16 @@ interface RichTextAnnotated extends NotionRichText {
   };
   href?: string;
 }
-interface NotionPage {
+interface CmsPage {
   id: string;
   created_time?: string;
-  properties: Record<string, NotionProperty>;
+  properties: Record<string, CmsProperty>;
 }
-interface NotionProperty {
-  title?: NotionRichText[];
-  rich_text?: NotionRichText[];
+interface CmsProperty {
+  title?: CmsRichText[];
+  rich_text?: CmsRichText[];
   select?: { name?: string };
   date?: { start?: string };
   [key: string]: unknown;
 }
-type NotionBlock = Record<string, unknown>;
+type CmsBlock = Record<string, unknown>;

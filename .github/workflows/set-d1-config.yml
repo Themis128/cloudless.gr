@@ -7,7 +7,7 @@ name: Set D1 config value
 #
 # Usage: Actions → "Set D1 config value" → Run workflow → fill key + value.
 #
-# Common keys: CAL_API_KEY, NOTION_API_KEY, STRIPE_SECRET_KEY, ANTHROPIC_API_KEY
+# Common keys: CAL_API_KEY, APPFLOWY_API_URL, STRIPE_SECRET_KEY, ANTHROPIC_API_KEY
 # See src/lib/ssm-config.ts AppConfig for the full list.
 #
 # Requires GitHub Secrets: CLOUDFLARE_API_TOKEN (with D1:Edit permission),

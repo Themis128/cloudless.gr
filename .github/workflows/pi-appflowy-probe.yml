@@ -1,6 +1,6 @@
 name: Pi AppFlowy probe (actual auth call from the pod)
 
-# The /api/blog/posts route still returns x-cms-source: notion even though
+# The /api/blog/posts route can still return a legacy x-cms-source value even though
 # APPFLOWY_API_URL / EMAIL / PASSWORD / JWT_SECRET are all present in the
 # pod and blog-source.ts prefers AppFlowy when isAppFlowyConfigured(). That
 # means getAppFlowyPosts() is either throwing or returning zero *published*

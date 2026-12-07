@@ -57,13 +57,13 @@ function formatDate(iso: string) {
 interface ProjectCardProps {
   project: Project;
   /** Render as an anchor tag linking to the project URL */
-  linkToNotion?: boolean;
+  linkToCms?: boolean;
   className?: string;
 }
 
 export default function ProjectCard({
   project,
-  linkToNotion = false,
+  linkToCms = false,
   className = "",
 }: ProjectCardProps) {
   const statusStyle = STATUS_STYLES[project.status] ?? STATUS_STYLES.Planning;
@@ -175,7 +175,7 @@ export default function ProjectCard({
     </div>
   );
 
-  if (linkToNotion && project.url) {
+  if (linkToCms && project.url) {
     return (
       <a href={project.url} target="_blank" rel="noopener noreferrer">
         {inner}
