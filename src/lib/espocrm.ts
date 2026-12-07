@@ -641,18 +641,9 @@ export async function listLeads(limit = 20): Promise<unknown[]> {
   return value;
 }
 
-/**
- * Parse an EspoCRM datetime to epoch millis. EspoCRM renders DATETIME fields
- * as "YYYY-MM-DD HH:MM:SS" (UTC, space-separated) while most callers compare
- * against `toISOString()` output — naive string comparison drops same-day
- * records because " " sorts before "T". Returns null for unparseable input.
- */
-export function espoDateToMs(value: string | undefined | null): number | null {
-  if (!value) return null;
-  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
-  const ms = Date.parse(normalized);
-  return Number.isNaN(ms) ? null : ms;
-}
+// Canonical implementation lives in @/lib/espo-date so client components can
+// use it without bundling this server-only module.
+export { espoDateToMs } from "@/lib/espo-date";
 
 /**
  * Every Lead record, newest first. listLeads caps at MAX_LIMIT (100) — the
