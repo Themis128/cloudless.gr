@@ -473,3 +473,44 @@ describe("testimonials — residual branches", () => {
     expect(body.published).toBe(false);
   });
 });
+
+describe("cms faqs — edit preserves draft state", () => {
+  beforeEach(() => {
+    routes = {
+      "/api/admin/appflowy/faqs": okJson({
+        faqs: [
+          {
+            id: "f1",
+            question: "Draft Q?",
+            answer: "draft answer",
+            category: "general",
+            locales: [],
+            published: false,
+            order: 7,
+          },
+        ],
+      }),
+    };
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("editing a draft keeps published:false instead of hardcoding true", async () => {
+    let c!: HTMLElement;
+    await act(async () => {
+      c = render(<AdminFaqsPage />).container;
+    });
+    await click(screen.getByText("Edit"));
+    await click(screen.getByText("Save Changes"));
+    const patch = fetchWithAuthMock.mock.calls.find(
+      ([u, i]) => String(u).startsWith("/api/admin/appflowy/faqs") && i?.method === "PATCH"
+    );
+    const body = JSON.parse(String(patch![1]!.body));
+    expect(body.published).toBe(false);
+    expect(body.order).toBe(7);
+    expect(body.pageId).toBe("f1");
+  });
+});

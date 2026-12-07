@@ -48,6 +48,12 @@ vi.mock("@/lib/appflowy-faqs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appflowy-faqs")>();
   return { ...actual, getAllFaqsAdmin: libs.getAllFaqsAdmin };
 });
+const faqWrites = vi.hoisted(() => ({
+  createFaq: vi.fn(),
+  updateFaq: vi.fn(),
+  archiveFaq: vi.fn(),
+}));
+vi.mock("@/lib/appflowy-faq-writes", () => faqWrites);
 vi.mock("@/lib/appflowy-forms", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appflowy-forms")>();
   return {
@@ -57,8 +63,7 @@ vi.mock("@/lib/appflowy-forms", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/appflowy-comments", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/appflowy-comments")>();
+  const actual = await importOriginal<typeof import("@/lib/appflowy-comments")>();
   return {
     ...actual,
     listComments: libs.listComments,
@@ -75,15 +80,9 @@ import {
   DELETE as faqsDelete,
 } from "@/app/api/admin/appflowy/faqs/route";
 import { GET as searchGet } from "@/app/api/admin/appflowy/search/route";
-import {
-  GET as subsGet,
-  PATCH as subsPatch,
-} from "@/app/api/admin/appflowy/submissions/route";
+import { GET as subsGet, PATCH as subsPatch } from "@/app/api/admin/appflowy/submissions/route";
 import { GET as analyticsGet } from "@/app/api/admin/appflowy/analytics/route";
-import {
-  GET as commentsGet,
-  POST as commentsPost,
-} from "@/app/api/admin/appflowy/comments/route";
+import { GET as commentsGet, POST as commentsPost } from "@/app/api/admin/appflowy/comments/route";
 
 const B = "http://localhost/api/admin/appflowy";
 const post = (url: string, body: unknown, method = "POST") =>
@@ -146,58 +145,88 @@ describe("shared CMS handlers (faqs surface)", () => {
     expect((await faqsGet(new NextRequest(`${B}/faqs`))).status).toBe(500);
   });
 
-  it("POST: 503, bad JSON, missing required field, 501 write", async () => {
+  it("POST: 503, bad JSON, missing required field, write paths", async () => {
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
     expect((await faqsPost(post(`${B}/faqs`, {}))).status).toBe(503);
     appflowy.isAppFlowyConfigured.mockResolvedValue(true);
 
     expect((await faqsPost(post(`${B}/faqs`, "{bad"))).status).toBe(400);
     expect((await faqsPost(post(`${B}/faqs`, {}))).status).toBe(400);
-    expect(
-      (await faqsPost(post(`${B}/faqs`, { question: "  " }))).status
-    ).toBe(400);
-    expect(
-      (await faqsPost(post(`${B}/faqs`, { question: "q?" }))).status
-    ).toBe(501);
+    expect((await faqsPost(post(`${B}/faqs`, { question: "  " }))).status).toBe(400);
+
+    faqWrites.createFaq.mockResolvedValue({ view_id: "v-new" });
+    const created = await faqsPost(post(`${B}/faqs`, { question: "q?" }));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ view_id: "v-new" });
+    expect(faqWrites.createFaq).toHaveBeenCalledWith({ question: "q?" });
+
+    faqWrites.createFaq.mockResolvedValue(null);
+    expect((await faqsPost(post(`${B}/faqs`, { question: "q?" }))).status).toBe(502);
+    faqWrites.createFaq.mockRejectedValue(new Error("x"));
+    expect((await faqsPost(post(`${B}/faqs`, { question: "q?" }))).status).toBe(502);
   });
 
-  it("PATCH: bad JSON, missing pageId, 501 write", async () => {
-    expect((await faqsPatch(post(`${B}/faqs`, "{bad", "PATCH"))).status).toBe(
-      400
-    );
+  it("PATCH: bad JSON, missing pageId/question, write paths", async () => {
+    expect((await faqsPatch(post(`${B}/faqs`, "{bad", "PATCH"))).status).toBe(400);
     expect((await faqsPatch(post(`${B}/faqs`, {}, "PATCH"))).status).toBe(400);
+    expect((await faqsPatch(post(`${B}/faqs`, { pageId: "p" }, "PATCH"))).status).toBe(400);
+
+    faqWrites.updateFaq.mockResolvedValue({ view_id: "v2" });
+    const updated = await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"));
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({ view_id: "v2" });
+    expect(faqWrites.updateFaq).toHaveBeenCalledWith("p", {
+      pageId: "p",
+      question: "new?",
+    });
+
+    // backend write failure -> 502; only an explicit notFound -> 404
+    faqWrites.updateFaq.mockResolvedValue(null);
     expect(
-      (await faqsPatch(post(`${B}/faqs`, { pageId: "p" }, "PATCH"))).status
-    ).toBe(501);
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(502);
+    faqWrites.updateFaq.mockResolvedValue({ notFound: true });
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(404);
+    faqWrites.updateFaq.mockRejectedValue(new Error("x"));
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(502);
   });
 
-  it("DELETE: pageId required, 501 write", async () => {
+  it("DELETE: pageId required, archive paths", async () => {
+    expect((await faqsDelete(new NextRequest(`${B}/faqs`, { method: "DELETE" }))).status).toBe(400);
+
+    faqWrites.archiveFaq.mockResolvedValue({ archived: true });
+    const del = await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }));
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ archived: true });
+    expect(faqWrites.archiveFaq).toHaveBeenCalledWith("p");
+
+    faqWrites.archiveFaq.mockResolvedValue({ notFound: true });
     expect(
-      (await faqsDelete(new NextRequest(`${B}/faqs`, { method: "DELETE" })))
-        .status
-    ).toBe(400);
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(404);
+    faqWrites.archiveFaq.mockResolvedValue(null);
     expect(
-      (
-        await faqsDelete(
-          new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" })
-        )
-      ).status
-    ).toBe(501);
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(502);
+    faqWrites.archiveFaq.mockRejectedValue(new Error("x"));
+    expect(
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(502);
   });
 });
 
 describe("appflowy search", () => {
   it("type=users returns users; empty workspace 404s; empty q returns []", async () => {
     appflowy.listAllUsers.mockResolvedValue([{ name: "u" }]);
-    const j = await (
-      await searchGet(new NextRequest(`${B}/search?type=users`))
-    ).json();
+    const j = await (await searchGet(new NextRequest(`${B}/search?type=users`))).json();
     expect(j.users).toHaveLength(1);
 
     appflowy.listAllWorkspaces.mockResolvedValue([]);
-    expect(
-      (await searchGet(new NextRequest(`${B}/search?q=x`))).status
-    ).toBe(404);
+    expect((await searchGet(new NextRequest(`${B}/search?q=x`))).status).toBe(404);
 
     appflowy.listAllWorkspaces.mockResolvedValue([{ workspace_id: "w1" }]);
     const j2 = await (await searchGet(new NextRequest(`${B}/search`))).json();
@@ -215,9 +244,7 @@ describe("appflowy search", () => {
         last_edited_time: "t",
       },
     ]);
-    const j = await (
-      await searchGet(new NextRequest(`${B}/search?q=doc&limit=500`))
-    ).json();
+    const j = await (await searchGet(new NextRequest(`${B}/search?q=doc&limit=500`))).json();
     expect(j.results[0]).toMatchObject({
       id: "v1",
       title: "Doc",
@@ -225,91 +252,54 @@ describe("appflowy search", () => {
     });
 
     const { AppFlowyNotConfiguredError } = await import("@/lib/appflowy");
-    appflowy.searchDocuments.mockRejectedValue(
-      new AppFlowyNotConfiguredError()
-    );
-    expect(
-      (await searchGet(new NextRequest(`${B}/search?q=x`))).status
-    ).toBe(503);
+    appflowy.searchDocuments.mockRejectedValue(new AppFlowyNotConfiguredError());
+    expect((await searchGet(new NextRequest(`${B}/search?q=x`))).status).toBe(503);
 
     appflowy.searchDocuments.mockRejectedValue(new Error("net"));
-    expect(
-      (await searchGet(new NextRequest(`${B}/search?q=x`))).status
-    ).toBe(500);
+    expect((await searchGet(new NextRequest(`${B}/search?q=x`))).status).toBe(500);
   });
 });
 
 describe("appflowy submissions", () => {
   it("GET: 503 unconfigured, list with capped limit, 500 on failure", async () => {
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(
-      (await subsGet(new NextRequest(`${B}/submissions`))).status
-    ).toBe(503);
+    expect((await subsGet(new NextRequest(`${B}/submissions`))).status).toBe(503);
 
     appflowy.isAppFlowyConfigured.mockResolvedValue(true);
     libs.listSubmissions.mockResolvedValue([{ id: "s1" }]);
-    const j = await (
-      await subsGet(new NextRequest(`${B}/submissions?limit=500`))
-    ).json();
+    const j = await (await subsGet(new NextRequest(`${B}/submissions?limit=500`))).json();
     expect(j.count).toBe(1);
     expect(libs.listSubmissions).toHaveBeenCalledWith(100);
 
     libs.listSubmissions.mockRejectedValue(new Error("x"));
-    expect(
-      (await subsGet(new NextRequest(`${B}/submissions`))).status
-    ).toBe(500);
+    expect((await subsGet(new NextRequest(`${B}/submissions`))).status).toBe(500);
   });
 
   it("PATCH: validation, status allowlist, update + failure paths", async () => {
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(
-      (await subsPatch(post(`${B}/submissions`, {}, "PATCH"))).status
-    ).toBe(503);
+    expect((await subsPatch(post(`${B}/submissions`, {}, "PATCH"))).status).toBe(503);
     appflowy.isAppFlowyConfigured.mockResolvedValue(true);
 
+    expect((await subsPatch(post(`${B}/submissions`, "{bad", "PATCH"))).status).toBe(400);
+    expect((await subsPatch(post(`${B}/submissions`, { pageId: "p" }, "PATCH"))).status).toBe(400);
     expect(
-      (await subsPatch(post(`${B}/submissions`, "{bad", "PATCH"))).status
-    ).toBe(400);
-    expect(
-      (await subsPatch(post(`${B}/submissions`, { pageId: "p" }, "PATCH")))
-        .status
-    ).toBe(400);
-    expect(
-      (
-        await subsPatch(
-          post(`${B}/submissions`, { pageId: "p", status: "bogus" }, "PATCH")
-        )
-      ).status
+      (await subsPatch(post(`${B}/submissions`, { pageId: "p", status: "bogus" }, "PATCH"))).status
     ).toBe(400);
 
     libs.updateSubmissionStatus.mockResolvedValue(true);
     const j = await (
-      await subsPatch(
-        post(
-          `${B}/submissions`,
-          { pageId: "p", status: "In Review" },
-          "PATCH"
-        )
-      )
+      await subsPatch(post(`${B}/submissions`, { pageId: "p", status: "In Review" }, "PATCH"))
     ).json();
     expect(j.success).toBe(true);
 
     libs.updateSubmissionStatus.mockResolvedValue(false);
     expect(
-      (
-        await subsPatch(
-          post(`${B}/submissions`, { pageId: "p", status: "Done" }, "PATCH")
-        )
-      ).status
+      (await subsPatch(post(`${B}/submissions`, { pageId: "p", status: "Done" }, "PATCH"))).status
     ).toBe(500);
 
     libs.updateSubmissionStatus.mockRejectedValue(new Error("x"));
     expect(
-      (
-        await subsPatch(
-          post(`${B}/submissions`, { pageId: "p", status: "New" }, "PATCH")
-        )
-      ).status
+      (await subsPatch(post(`${B}/submissions`, { pageId: "p", status: "New" }, "PATCH"))).status
     ).toBe(500);
   });
 });
@@ -317,17 +307,13 @@ describe("appflowy submissions", () => {
 describe("appflowy analytics + comments", () => {
   it("analytics: 404 no workspace, maps views, 503/500 on error", async () => {
     appflowy.listAllWorkspaces.mockResolvedValue([]);
-    expect(
-      (await analyticsGet(new NextRequest(`${B}/analytics`))).status
-    ).toBe(404);
+    expect((await analyticsGet(new NextRequest(`${B}/analytics`))).status).toBe(404);
 
     appflowy.listAllWorkspaces.mockResolvedValue([{ workspace_id: "w1" }]);
     appflowy.listWorkspaceViews.mockResolvedValue([
       { view_id: "v", name: "Page", type: 0, last_edited_time: "t" },
     ]);
-    const j = await (
-      await analyticsGet(new NextRequest(`${B}/analytics?days=7`))
-    ).json();
+    const j = await (await analyticsGet(new NextRequest(`${B}/analytics?days=7`))).json();
     expect(j).toMatchObject({
       count: 1,
       days: 7,
@@ -335,73 +321,48 @@ describe("appflowy analytics + comments", () => {
     });
 
     const { AppFlowyNotConfiguredError } = await import("@/lib/appflowy");
-    appflowy.listAllWorkspaces.mockRejectedValue(
-      new AppFlowyNotConfiguredError()
-    );
-    expect(
-      (await analyticsGet(new NextRequest(`${B}/analytics`))).status
-    ).toBe(503);
+    appflowy.listAllWorkspaces.mockRejectedValue(new AppFlowyNotConfiguredError());
+    expect((await analyticsGet(new NextRequest(`${B}/analytics`))).status).toBe(503);
 
     appflowy.listAllWorkspaces.mockRejectedValue(new Error("x"));
-    expect(
-      (await analyticsGet(new NextRequest(`${B}/analytics`))).status
-    ).toBe(500);
+    expect((await analyticsGet(new NextRequest(`${B}/analytics`))).status).toBe(500);
   });
 
   it("comments GET: page_id required, lists, 500 on failure", async () => {
-    expect(
-      (await commentsGet(new NextRequest(`${B}/comments`))).status
-    ).toBe(400);
+    expect((await commentsGet(new NextRequest(`${B}/comments`))).status).toBe(400);
 
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(
-      (await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status
-    ).toBe(503);
+    expect((await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status).toBe(503);
     appflowy.isAppFlowyConfigured.mockResolvedValue(true);
 
     libs.listComments.mockResolvedValue([{ text: "hi" }]);
-    const j = await (
-      await commentsGet(new NextRequest(`${B}/comments?page_id=p`))
-    ).json();
+    const j = await (await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).json();
     expect(j.count).toBe(1);
     expect(libs.listComments).toHaveBeenCalledWith("p");
 
     libs.listComments.mockRejectedValue(new Error("x"));
-    expect(
-      (await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status
-    ).toBe(500);
+    expect((await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status).toBe(500);
   });
 
   it("comments GET+POST: 503 when AppFlowy unconfigured", async () => {
     appflowy.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(
-      (await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status
-    ).toBe(503);
-    expect(
-      (await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" })))
-        .status
-    ).toBe(503);
+    expect((await commentsGet(new NextRequest(`${B}/comments?page_id=p`))).status).toBe(503);
+    expect((await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" }))).status).toBe(
+      503
+    );
   });
 
   it("comments POST: validation, add, 500 on failure", async () => {
-    expect(
-      (await commentsPost(post(`${B}/comments`, {}))).status
-    ).toBe(400);
-    expect(
-      (await commentsPost(post(`${B}/comments`, { pageId: 5, text: "t" })))
-        .status
-    ).toBe(400);
+    expect((await commentsPost(post(`${B}/comments`, {}))).status).toBe(400);
+    expect((await commentsPost(post(`${B}/comments`, { pageId: 5, text: "t" }))).status).toBe(400);
 
     libs.addComment.mockResolvedValue(true);
-    const j = await (
-      await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" }))
-    ).json();
+    const j = await (await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" }))).json();
     expect(j.success).toBe(true);
 
     libs.addComment.mockResolvedValue(false);
-    expect(
-      (await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" })))
-        .status
-    ).toBe(500);
+    expect((await commentsPost(post(`${B}/comments`, { pageId: "p", text: "t" }))).status).toBe(
+      500
+    );
   });
 });
