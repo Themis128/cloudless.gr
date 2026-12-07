@@ -122,6 +122,7 @@ export interface AppConfig {
   // AppFlowy CMS
   APPFLOWY_API_URL: string;
   APPFLOWY_JWT_SECRET: string;
+  APPFLOWY_USER_UUID: string;
   APPFLOWY_EMAIL: string;
   APPFLOWY_PASSWORD: string;
   // Postiz social scheduler
@@ -269,6 +270,7 @@ function buildConfigFromEnv(): AppConfig {
     ESPOCRM_WEBHOOK_SECRET: process.env.ESPOCRM_WEBHOOK_SECRET || "",
     APPFLOWY_API_URL: process.env.APPFLOWY_API_URL || "",
     APPFLOWY_JWT_SECRET: process.env.APPFLOWY_JWT_SECRET || "",
+    APPFLOWY_USER_UUID: process.env.APPFLOWY_USER_UUID || "",
     APPFLOWY_EMAIL: process.env.APPFLOWY_EMAIL || "",
     APPFLOWY_PASSWORD: process.env.APPFLOWY_PASSWORD || "",
     POSTIZ_API_URL: process.env.POSTIZ_API_URL || "",
