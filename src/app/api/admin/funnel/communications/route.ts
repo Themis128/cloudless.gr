@@ -41,8 +41,9 @@ export async function GET(request: NextRequest) {
       leads: comms.slice(0, limit),
       total,
       scope:
-        "CRM-logged touches: LinkedIn nurture lanes + manual notes. " +
-        "Email-lane sends do not write EspoCRM notes yet and are not shown.",
+        "CRM-logged touches: LinkedIn nurture lanes, email campaign/nurture sends " +
+        "(since cu130-slim#3181), and manual notes. Email sends pre-dating the " +
+        "write-back are not shown — no backfill exists.",
       fetchedAt: new Date().toISOString(),
     });
   } catch (err) {

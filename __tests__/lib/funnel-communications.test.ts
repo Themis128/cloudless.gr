@@ -16,6 +16,13 @@ describe("classifyTouchKind", () => {
       "linkedin_newsletter"
     );
   });
+
+  it("recognizes both email lanes", () => {
+    expect(classifyTouchKind('Email campaign sent: "SMB offer validation" — subject: hi')).toBe(
+      "email_campaign"
+    );
+    expect(classifyTouchKind("Email nurture sent: leak_lesson — subject: s")).toBe("email_nurture");
+  });
   it("falls back to crm_note/other", () => {
     expect(classifyTouchKind("called them yesterday")).toBe("crm_note");
     expect(classifyTouchKind("")).toBe("other");

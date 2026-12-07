@@ -8,9 +8,10 @@
  * Joined live against the lead set and the funnel-segment classifier, so
  * the log reclassifies and extends itself as lanes run and leads join.
  *
- * Honest scope: email-lane sends (survey/campaigns via SocialAuto postfix)
- * do NOT write EspoCRM notes today — they are invisible here until that
- * write-back exists. The surface labels itself accordingly.
+ * Email-lane visibility: since cu130-slim#3181 the campaign + nurture
+ * lanes write per-send notes ("Email campaign sent: …" / "Email nurture
+ * sent: …"), classified here as their own kinds. Email sends pre-dating
+ * that change remain invisible — no backfill exists.
  */
 
 import { classifyLead, type SegmentId, type SegmentLeadRow } from "./funnel-segments";
@@ -21,7 +22,13 @@ export interface LeadNoteRow {
   createdAt?: string | null;
 }
 
-export type TouchKind = "linkedin_connections" | "linkedin_newsletter" | "crm_note" | "other";
+export type TouchKind =
+  | "linkedin_connections"
+  | "linkedin_newsletter"
+  | "email_campaign"
+  | "email_nurture"
+  | "crm_note"
+  | "other";
 
 export interface LeadTouch {
   at: string | null;
@@ -52,6 +59,8 @@ export function classifyTouchKind(post: string | null | undefined): TouchKind {
   const p = post ?? "";
   if (p.startsWith("Connections nurture")) return "linkedin_connections";
   if (p.startsWith("Newsletter nurture")) return "linkedin_newsletter";
+  if (p.startsWith("Email campaign sent:")) return "email_campaign";
+  if (p.startsWith("Email nurture sent:")) return "email_nurture";
   if (p.trim().length > 0) return "crm_note";
   return "other";
 }

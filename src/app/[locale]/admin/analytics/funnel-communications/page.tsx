@@ -11,7 +11,13 @@ import { useSearchParams } from "next/navigation";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { Spinner, ErrorMsg } from "@/components/admin/CampaignPageKit";
 
-type TouchKind = "linkedin_connections" | "linkedin_newsletter" | "crm_note" | "other";
+type TouchKind =
+  | "linkedin_connections"
+  | "linkedin_newsletter"
+  | "email_campaign"
+  | "email_nurture"
+  | "crm_note"
+  | "other";
 
 interface LeadTouch {
   at: string | null;
@@ -42,6 +48,8 @@ interface CommsResponse {
 const KIND_LABEL: Record<TouchKind, string> = {
   linkedin_connections: "LinkedIn DM (connections lane)",
   linkedin_newsletter: "LinkedIn touch (newsletter lane)",
+  email_campaign: "Email campaign",
+  email_nurture: "Email nurture follow-up",
   crm_note: "CRM note",
   other: "other",
 };
