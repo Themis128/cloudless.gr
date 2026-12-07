@@ -42,10 +42,35 @@ vi.mock("@/lib/appflowy-cms-write", () => ({
   createCmsPage: async () => ({ view_id: "new-page" }),
   replaceCmsPage: async () => ({ view_id: "new-page" }),
   archiveCmsPage: async () => ({ ok: true }),
-  SERVICE_WRITE_SPEC: { prefix: "[Service]", titleField: "name", folderNames: ["Services"], serialize: () => [] },
-  FAQ_WRITE_SPEC: { prefix: "[FAQ]", titleField: "question", folderNames: ["FAQs"], serialize: () => [] },
-  CASE_STUDY_WRITE_SPEC: { prefix: "[CaseStudy]", titleField: "title", folderNames: ["Case Studies"], serialize: () => [] },
-  TESTIMONIAL_WRITE_SPEC: { prefix: "[Testimonial]", titleField: "name", folderNames: ["General"], serialize: () => [] },
+  cmsSpecWrites: () => ({
+    create: async () => ({ view_id: "new-page" }),
+    update: async () => ({ view_id: "new-page" }),
+    archive: async () => ({ archived: true }),
+  }),
+  SERVICE_WRITE_SPEC: {
+    prefix: "[Service]",
+    titleField: "name",
+    folderNames: ["Services"],
+    serialize: () => [],
+  },
+  FAQ_WRITE_SPEC: {
+    prefix: "[FAQ]",
+    titleField: "question",
+    folderNames: ["FAQs"],
+    serialize: () => [],
+  },
+  CASE_STUDY_WRITE_SPEC: {
+    prefix: "[CaseStudy]",
+    titleField: "title",
+    folderNames: ["Case Studies"],
+    serialize: () => [],
+  },
+  TESTIMONIAL_WRITE_SPEC: {
+    prefix: "[Testimonial]",
+    titleField: "name",
+    folderNames: ["General"],
+    serialize: () => [],
+  },
 }));
 
 vi.mock("@/lib/appflowy-case-studies", () => ({
@@ -127,8 +152,8 @@ vi.mock("next/dynamic", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  writeNotImplementedMock.mockImplementation(
-    (surface: string) => NextResponse.json({ error: `${surface} write not implemented` }, { status: 501 }),
+  writeNotImplementedMock.mockImplementation((surface: string) =>
+    NextResponse.json({ error: `${surface} write not implemented` }, { status: 501 })
   );
   mockListAnomalyHistory.mockResolvedValue([{ id: "a1" }]);
   mockGetPostMissingContent.mockResolvedValue([{ id: "p1" }]);
@@ -177,27 +202,23 @@ describe("AppFlowy admin CMS routes", () => {
 
       // valid body → createRequired.read then the AppFlowy write lane
       const postOk = await mod.POST(
-        adminReq(base, { method: "POST", body: JSON.stringify(s.body) }),
+        adminReq(base, { method: "POST", body: JSON.stringify(s.body) })
       );
       expect(postOk.status).toBe(201);
       expect(writeNotImplementedMock).not.toHaveBeenCalled();
 
-      const postBad = await mod.POST(
-        adminReq(base, { method: "POST", body: JSON.stringify({}) }),
-      );
+      const postBad = await mod.POST(adminReq(base, { method: "POST", body: JSON.stringify({}) }));
       expect(postBad.status).toBe(400);
 
       const patchBad = await mod.PATCH(
-        adminReq(base, { method: "PATCH", body: JSON.stringify({}) }),
+        adminReq(base, { method: "PATCH", body: JSON.stringify({}) })
       );
       expect(patchBad.status).toBe(400);
 
       const delBad = await mod.DELETE(adminReq(base, { method: "DELETE" }));
       expect(delBad.status).toBe(400);
 
-      const delOk = await mod.DELETE(
-        adminReq(`${base}?pageId=pg1`, { method: "DELETE" }),
-      );
+      const delOk = await mod.DELETE(adminReq(`${base}?pageId=pg1`, { method: "DELETE" }));
       expect(delOk.status).toBe(200);
     });
   }
@@ -206,9 +227,7 @@ describe("AppFlowy admin CMS routes", () => {
 describe("admin anomalies route tails", () => {
   it("clamps the limit parameter", async () => {
     const { GET } = await import("@/app/api/admin/ad-analytics/anomalies/route");
-    const res = await GET(
-      adminReq("http://localhost/api/admin/ad-analytics/anomalies?limit=9999"),
-    );
+    const res = await GET(adminReq("http://localhost/api/admin/ad-analytics/anomalies?limit=9999"));
     expect(res.status).toBe(200);
     expect(mockListAnomalyHistory).toHaveBeenCalledWith(200);
   });
@@ -216,9 +235,7 @@ describe("admin anomalies route tails", () => {
   it("returns 500 when the history lookup throws a non-Error", async () => {
     mockListAnomalyHistory.mockRejectedValue("boom");
     const { GET } = await import("@/app/api/admin/ad-analytics/anomalies/route");
-    const res = await GET(
-      adminReq("http://localhost/api/admin/ad-analytics/anomalies"),
-    );
+    const res = await GET(adminReq("http://localhost/api/admin/ad-analytics/anomalies"));
     expect(res.status).toBe(500);
   });
 });
@@ -228,17 +245,13 @@ describe("postiz missing-content route tails", () => {
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
   it("returns 400 for an empty post id", async () => {
-    const { GET } = await import(
-      "@/app/api/admin/postiz/posts/[id]/missing-content/route"
-    );
+    const { GET } = await import("@/app/api/admin/postiz/posts/[id]/missing-content/route");
     const res = await GET(adminReq(url), params(""));
     expect(res.status).toBe(400);
   });
 
   it("returns items on success", async () => {
-    const { GET } = await import(
-      "@/app/api/admin/postiz/posts/[id]/missing-content/route"
-    );
+    const { GET } = await import("@/app/api/admin/postiz/posts/[id]/missing-content/route");
     const res = await GET(adminReq(url), params("p1"));
     expect(res.status).toBe(200);
     expect((await res.json()).items).toHaveLength(1);
@@ -247,9 +260,7 @@ describe("postiz missing-content route tails", () => {
   it("maps PostizNotConfiguredError to 503", async () => {
     const { PostizNotConfiguredError } = await import("@/lib/postiz");
     mockGetPostMissingContent.mockRejectedValue(new PostizNotConfiguredError());
-    const { GET } = await import(
-      "@/app/api/admin/postiz/posts/[id]/missing-content/route"
-    );
+    const { GET } = await import("@/app/api/admin/postiz/posts/[id]/missing-content/route");
     const res = await GET(adminReq(url), params("p1"));
     expect(res.status).toBe(503);
   });
@@ -257,9 +268,7 @@ describe("postiz missing-content route tails", () => {
   it("maps PostizApiError to 502", async () => {
     const { PostizApiError } = await import("@/lib/postiz");
     mockGetPostMissingContent.mockRejectedValue(new PostizApiError(418, "teapot"));
-    const { GET } = await import(
-      "@/app/api/admin/postiz/posts/[id]/missing-content/route"
-    );
+    const { GET } = await import("@/app/api/admin/postiz/posts/[id]/missing-content/route");
     const res = await GET(adminReq(url), params("p1"));
     expect(res.status).toBe(502);
     expect((await res.json()).status).toBe(418);
@@ -267,9 +276,7 @@ describe("postiz missing-content route tails", () => {
 
   it("rethrows unexpected errors", async () => {
     mockGetPostMissingContent.mockRejectedValue(new TypeError("nope"));
-    const { GET } = await import(
-      "@/app/api/admin/postiz/posts/[id]/missing-content/route"
-    );
+    const { GET } = await import("@/app/api/admin/postiz/posts/[id]/missing-content/route");
     await expect(GET(adminReq(url), params("p1"))).rejects.toThrow("nope");
   });
 });
