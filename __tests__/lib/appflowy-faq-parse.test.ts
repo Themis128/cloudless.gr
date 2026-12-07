@@ -72,4 +72,32 @@ describe("multi-line answer round-trip", () => {
     const faqs = await getAllFaqsAdmin();
     expect(faqs[0].answer).toBe("Short answer.");
   });
+
+  it("does not swallow single-newline-joined metadata lines (fallback views)", async () => {
+    // fallback extraction joins lines with single \n — no blank line between
+    // the answer continuation and the field lines
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: The answer.\nmore of the answer\n**Category**: billing\n**Order**: 3",
+        ],
+      ])
+    );
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].answer).toBe("The answer.\nmore of the answer");
+    expect(faqs[0].answer).not.toContain("Category");
+    expect(faqs[0].category).toBe("billing");
+    expect(faqs[0].order).toBe(3);
+  });
+
+  it("empty field values do not capture the next paragraph", async () => {
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([["faq-1", "**Answer**: Real answer.\n\n**Order**:\n\n**Category**: billing"]])
+    );
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].order).toBeUndefined();
+    expect(faqs[0].answer).toBe("Real answer.");
+    expect(faqs[0].category).toBe("billing");
+  });
 });

@@ -40,7 +40,7 @@ function isFaqPage(name: string): boolean {
 function parseField(markdown: string, key: string): string {
   // Template literals are not regex literals — escapes must be doubled (\\*, \\s).
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:\\s*(.+)`, "i");
+  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "i");
   const match = re.exec(markdown);
   return match?.[1]?.trim() ?? "";
 }
@@ -51,16 +51,29 @@ function parseField(markdown: string, key: string): string {
  *  the Answer paragraph plus following paragraphs up to the next editorial
  *  field paragraph (Category/Locale/Published/Order). */
 function parseAnswer(markdown: string): string {
-  const paras = markdown.split(/\r?\n\r?\n/);
-  const startIdx = paras.findIndex((p) => /^\s*\*\*Answer\*\*:/im.test(p));
+  // Line-based state machine — fallback views join field lines with single
+  // newlines (no blank line between paragraphs), so paragraph-splitting on
+  // \n\n would swallow trailing metadata lines into the answer. Continuation
+  // lines are collected until the next editorial field line; blank lines are
+  // preserved as paragraph separators within the answer itself.
+  const lines = markdown.split(/\r?\n/);
+  const startIdx = lines.findIndex((l) => /^\s*\*\*Answer\*\*:/i.test(l));
   if (startIdx === -1) return "";
-  const first = paras[startIdx].replace(/^\s*\*\*Answer\*\*:\s*/im, "");
-  const parts = [first.trimEnd()];
-  for (const p of paras.slice(startIdx + 1)) {
-    if (/^\s*\*\*(Category|Locale|Published|Order)\*\*:/im.test(p)) break;
-    parts.push(p);
+  const first = lines[startIdx].replace(/^\s*\*\*Answer\*\*:[^\S\n]*/i, "");
+  const parts: string[] = [];
+  if (first.trim()) parts.push(first.trimEnd());
+  let pendingBlanks = 0;
+  for (const line of lines.slice(startIdx + 1)) {
+    if (/^\s*\*\*(Category|Locale|Published|Order)\*\*:/i.test(line)) break;
+    if (!line.trim()) {
+      pendingBlanks += 1;
+      continue;
+    }
+    if (parts.length > 0 && pendingBlanks > 0) parts.push("");
+    pendingBlanks = 0;
+    parts.push(line.trimEnd());
   }
-  return parts.join("\n\n").trim();
+  return parts.join("\n").trim();
 }
 
 async function getPrimaryWorkspaceId(): Promise<string | null> {

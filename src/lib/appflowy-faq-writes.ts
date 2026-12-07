@@ -150,7 +150,7 @@ export async function createFaq(body: Record<string, unknown>): Promise<{
 /** Minimal single-line field reader matching the page body convention. */
 function readField(markdown: string, key: string): string {
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\*\\*${escapedKey}\\*\\*:\\s*(.+)`, "i").exec(markdown);
+  const match = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "i").exec(markdown);
   return match?.[1]?.trim() ?? "";
 }
 
