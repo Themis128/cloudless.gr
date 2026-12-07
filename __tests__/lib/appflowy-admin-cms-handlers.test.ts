@@ -293,10 +293,16 @@ describe("writes-enabled handlers", () => {
     expect(mockWrites.update).toHaveBeenCalledWith("p-1", { pageId: "p-1", name: "New" });
   });
 
-  it("PATCH returns 404 when update yields no view_id", async () => {
-    mockWrites.update.mockResolvedValue(null);
+  it("PATCH returns 404 when update reports notFound", async () => {
+    mockWrites.update.mockResolvedValue({ notFound: true });
     const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "missing", name: "New" }));
     expect(res.status).toBe(404);
+  });
+
+  it("PATCH returns 502 when update yields no view_id", async () => {
+    mockWrites.update.mockResolvedValue(null);
+    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "missing", name: "New" }));
+    expect(res.status).toBe(502);
   });
 
   it("PATCH returns 502 when update throws", async () => {
