@@ -88,6 +88,33 @@ describe("espoListAll stride + error", () => {
     expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
   });
 
+  it("force-selects id so the dedupe key survives the projection", async () => {
+    const { listNewsletterSubscribers } = await lib();
+    mockFetch.mockResolvedValueOnce(listResp([]));
+    await listNewsletterSubscribers();
+    expect(String(mockFetch.mock.calls[0][0])).toContain("select=emailAddress%2Cid");
+  });
+
+  it("dedupes rows re-read across page boundaries by id", async () => {
+    // createdAt ties + an insert mid-walk shift desc-ordered pages forward,
+    // re-reading the tail row of page 1 at the head of page 2. The id dedupe
+    // must collapse the duplicate so funnel counts stay exact (sentry).
+    const { listNewsletterSubscribers } = await lib();
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      id: `c${i}`,
+      emailAddress: `u${i}@x`,
+    }));
+    mockFetch.mockResolvedValueOnce(listResp(page1)).mockResolvedValueOnce(
+      listResp([
+        { id: "c99", emailAddress: "u99@x" }, // re-read across the boundary
+        { id: "c100", emailAddress: "new@x" },
+      ])
+    );
+    const out = await listNewsletterSubscribers();
+    expect(out).toHaveLength(101);
+    expect(out.filter((e) => e === "u99@x")).toHaveLength(1);
+  });
+
   it("propagates a non-retryable page error to the caller's catch", async () => {
     const { getDealsByStage } = await lib();
     mockFetch.mockResolvedValueOnce(json({}, 400));
@@ -116,9 +143,7 @@ describe("upsertContact", () => {
 
   it("PUTs the payload when the contact already exists", async () => {
     const { upsertContact } = await lib();
-    mockFetch
-      .mockResolvedValueOnce(listResp([{ id: "c1" }]))
-      .mockResolvedValueOnce(json({}));
+    mockFetch.mockResolvedValueOnce(listResp([{ id: "c1" }])).mockResolvedValueOnce(json({}));
     expect(await upsertContact(contact)).toBe("c1");
     expect(mockFetch.mock.calls[1][1].method).toBe("PUT");
   });
@@ -128,7 +153,13 @@ describe("upsertContact", () => {
     emailMiss();
     mockFetch
       .mockResolvedValueOnce(
-        json([{ id: "dup1", emailAddress: "other@x" }, { id: "dup2", emailAddress: "new@x.co" }], 409)
+        json(
+          [
+            { id: "dup1", emailAddress: "other@x" },
+            { id: "dup2", emailAddress: "new@x.co" },
+          ],
+          409
+        )
       )
       .mockResolvedValueOnce(json({}));
     expect(await upsertContact(contact)).toBe("dup2");
@@ -177,7 +208,10 @@ describe("upsertContact", () => {
       .mockResolvedValueOnce(listResp([]))
       .mockResolvedValueOnce(listResp([]));
     expect(await upsertContact(contact)).toBeNull();
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("could not resolve"), expect.anything());
+    expect(err).toHaveBeenCalledWith(
+      expect.stringContaining("could not resolve"),
+      expect.anything()
+    );
     err.mockRestore();
   });
 
@@ -222,7 +256,10 @@ describe("upsertContact", () => {
       .mockResolvedValueOnce(listResp([]))
       .mockResolvedValueOnce(listResp([]));
     expect(await upsertContact({ ...contact, phone: "+302101234567" })).toBeNull();
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("could not resolve"), expect.anything());
+    expect(err).toHaveBeenCalledWith(
+      expect.stringContaining("could not resolve"),
+      expect.anything()
+    );
     err.mockRestore();
   });
 
@@ -346,5 +383,32 @@ describe("espoDateToMs", () => {
     expect(created).not.toBeNull();
     expect(since).not.toBeNull();
     expect(created! >= since!).toBe(true);
+  });
+});
+
+describe("listAllLeadNotes", () => {
+  it("fetches Post notes for leads, newest first", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockFetch.mockResolvedValueOnce(
+      listResp([{ id: "n1", parentId: "l1", post: "hi", createdAt: "2026-01-01 00:00:00" }])
+    );
+    const out = await listAllLeadNotes();
+    expect(out).toEqual([
+      { id: "n1", parentId: "l1", post: "hi", createdAt: "2026-01-01 00:00:00" },
+    ]);
+    const url = new URL(mockFetch.mock.calls[0][0] as string);
+    expect(url.searchParams.get("where[0][value]")).toBe("Lead");
+    expect(url.searchParams.get("where[1][attribute]")).toBe("type");
+    expect(url.searchParams.get("where[1][value]")).toBe("Post");
+  });
+  it("rethrows real fetch failures instead of reporting an empty log", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockFetch.mockRejectedValue(new Error("espo down"));
+    await expect(listAllLeadNotes()).rejects.toThrow("espo down");
+  }, 15_000);
+  it("degrades to [] only when EspoCRM is not configured", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockGetIntegrations.mockResolvedValueOnce({});
+    await expect(listAllLeadNotes()).resolves.toEqual([]);
   });
 });
