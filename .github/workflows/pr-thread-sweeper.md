@@ -11,6 +11,12 @@ permissions:
   issues: read
   copilot-requests: write
 strict: false
+network:
+  allowed:
+    - defaults
+    - node
+    - node-cdns
+    - github
 engine: gemini
 model: gemini-3.5-flash
 tools:
@@ -28,8 +34,11 @@ safe-outputs:
   noop:
     report-as-issue: false
   push-to-pull-request-branch:
+    max: 6
   reply-to-pull-request-review-comment:
+    max: 20
   resolve-pull-request-review-thread:
+    max: 20
   threat-detection:
     continue-on-error: true
     engine:
@@ -59,6 +68,9 @@ non-draft PR targeting `main`, fixing real findings in code when they are real.
    you touched. Lint & Format is a required gate.
 5. Skip PRs labeled `no-automerge`, `do-not-merge`, `wip`, drafts, and
    dependabot PRs.
+7. Skip fork PRs: branches from forks cannot be fetched as `origin/BRANCH`
+   and the push safe-output cannot write them — check `isCrossRepository` in
+   the inventory and move on when true.
 6. Do not touch threads authored by humans other than bots unless the finding
    is trivially correct — human review comments deserve human conversation.
 
@@ -78,14 +90,14 @@ Budget ~4 minutes for it. Every later test/prettier step depends on this.
 ### 1. Inventory
 
 ```
-gh pr list --state open --limit 30 --json number,title,headRefName,isDraft,labels
+gh pr list --state open --limit 30 --json number,title,headRefName,isDraft,labels,isCrossRepository
 ```
 
 For each eligible PR, fetch unresolved threads:
 
 ```
 gh api graphql -f query='query{repository(owner:"Themis128",name:"cloudless.gr"){
-  pullRequest(number:NUMBER){reviewThreads(first:50){nodes{
+  pullRequest(number:NUMBER){reviewThreads(first:100){nodes{
     id isResolved path line comments(first:1){nodes{databaseId body author{login}}}
   }}}}}'
 ```
@@ -126,6 +138,12 @@ Then:
 - When done with a PR, `git checkout -q main` before moving to the next one.
 
 ### 4. Reply and resolve
+
+ORDERING INVARIANT: resolve a thread ONLY after the fixing commit is
+confirmed on the remote branch — after push_to_pull_request_branch returns
+success, verify with `git ls-remote origin BRANCH` (or `gh api`) that the head
+SHA matches your commit. If the push failed or landed empty, do NOT resolve;
+retry or leave the thread open.
 
 Use the safe-output tools — `reply_to_pull_request_review_comment` (pass the integer `databaseId` of the thread's first comment as `comment_id`, NOT the GraphQL node id) with the
 evidence (commit SHA + what changed and why, or the justification for a wrong
