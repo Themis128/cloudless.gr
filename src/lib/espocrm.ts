@@ -540,6 +540,31 @@ export async function countNewsletterSubscribers(): Promise<number | null> {
   }
 }
 
+/** Count LinkedIn newsletter subscribers — EspoCRM Leads carrying the
+ *  `LI-URN:` marker the SocialAuto newsletter-subs-sync stamps into the
+ *  Lead description. The user's real newsletter lives on LinkedIn
+ *  ("The Cloudless Build Log"); synced subs are Leads, not Contacts, so
+ *  leadSource=Email never sees them. Returns null on upstream failure. */
+export async function countLinkedInNewsletterSubscribers(): Promise<number | null> {
+  try {
+    const res = await espoFetch(
+      `/Lead?` +
+        new URLSearchParams({
+          "where[0][type]": "contains",
+          "where[0][attribute]": "description",
+          "where[0][value]": "LI-URN:",
+          maxSize: "1",
+          select: "id",
+        }).toString()
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { total: number };
+    return data.total ?? 0;
+  } catch {
+    return null;
+  }
+}
+
 /** Flip a contact's newsletter state. Maps to leadSource = Email / Other. */
 export async function setNewsletterStatus(
   email: string,
