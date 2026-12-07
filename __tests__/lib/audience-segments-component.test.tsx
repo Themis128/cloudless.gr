@@ -2,10 +2,27 @@
  * AudienceSegments component — renders the three strategy lanes with
  * nurture-progress math and the "other" footnote.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
 import { renderToStaticMarkup } from "react-dom/server";
-import { createElement } from "react";
+import React, { createElement } from "react";
 import { AudienceSegments, type AudienceSegmentsData } from "@/components/admin/AudienceSegments";
+
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({
+    href,
+    children,
+    ...props
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [k: string]: unknown;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 const SEGMENTS: AudienceSegmentsData = {
   A_emailable: { total: 20, untouched: 15 },

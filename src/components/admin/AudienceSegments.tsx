@@ -1,5 +1,7 @@
 "use client";
 
+import { Link } from "@/i18n/navigation";
+
 /**
  * Audience segment cards — the three-channel funnel strategy
  * (A emailable / B LinkedIn connections / C newsletter subscribers),
@@ -79,6 +81,12 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
                 {touched} nurtured · {seg.untouched} untouched ({pct}% coverage)
               </p>
               <p className="mt-1 font-mono text-[10px] text-slate-600">{seg.channel}</p>
+              <Link
+                href={`/admin/analytics/funnel-communications?segment=${seg.key}`}
+                className="text-neon-cyan/80 mt-1 inline-block font-mono text-[10px] hover:underline"
+              >
+                communication log →
+              </Link>
             </div>
           );
         })}

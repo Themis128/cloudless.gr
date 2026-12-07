@@ -658,6 +658,33 @@ export async function listAllLeads(): Promise<unknown[]> {
 }
 
 /**
+ * Every Note attached to a Lead, newest first — the per-lead communication
+ * log both LinkedIn nurture lanes write into. Powers the funnel
+ * communications surface; paginated like every other full-set read.
+ */
+export async function listAllLeadNotes(): Promise<unknown[]> {
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllLeadNotes",
+      {},
+      () =>
+        espoListAll("Note", {
+          orderBy: "createdAt",
+          order: "desc",
+          select: "id,parentId,post,createdAt",
+          "where[0][type]": "equals",
+          "where[0][attribute]": "parentType",
+          "where[0][value]": "Lead",
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.list, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Every Contact record, newest first — single-page callers silently lose
  * rows once the table outgrows the maxSize cap. Admin surfaces and counts
  * need the full set.

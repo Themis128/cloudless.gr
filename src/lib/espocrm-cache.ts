@@ -89,6 +89,7 @@ export async function invalidateEspoListCaches(): Promise<void> {
     invalidatePrefix("espocrm:listAllContacts"),
     invalidatePrefix("espocrm:listLeads"),
     invalidatePrefix("espocrm:listAllLeads"),
+    invalidatePrefix("espocrm:listAllLeadNotes"),
     invalidatePrefix("espocrm:listCompanies"),
     invalidatePrefix("espocrm:listTickets"),
     invalidatePrefix("espocrm:listDeals"),
