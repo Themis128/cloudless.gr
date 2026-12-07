@@ -5,10 +5,11 @@
  * each funnel lead has received (LinkedIn nurture lanes + CRM notes).
  * Data: GET /api/admin/funnel/communications. Live from EspoCRM.
  */
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useSearchParams } from "next/navigation";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { espoDateToMs } from "@/lib/espocrm";
 import { Spinner, ErrorMsg } from "@/components/admin/CampaignPageKit";
 
 type TouchKind =
@@ -69,8 +70,11 @@ const SEGMENT_ACCENT: Record<string, string> = {
 };
 
 function fmtAt(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-IE", {
+  // EspoCRM emits "YYYY-MM-DD HH:MM:SS" (UTC, no zone) — `new Date()`
+  // reads that as LOCAL time; espoDateToMs normalises to real UTC.
+  const ms = espoDateToMs(iso);
+  if (ms == null) return "—";
+  return new Date(ms).toLocaleString("en-IE", {
     timeZone: "Europe/Athens",
     day: "2-digit",
     month: "2-digit",
@@ -88,15 +92,21 @@ export default function FunnelCommunicationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Stale-response guard: rapid filter changes fire concurrent loads —
+  // only the latest sequence may write state.
+  const reqSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
       if (segment) params.set("segment", segment);
       if (untouched) params.set("untouched", "1");
+      params.set("limit", "1000");
       const res = await fetchWithAuth(`/api/admin/funnel/communications?${params.toString()}`);
+      if (seq !== reqSeq.current) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData((await res.json()) as CommsResponse);
     } catch (err) {
@@ -169,7 +179,9 @@ export default function FunnelCommunicationsPage() {
         </button>
         {data ? (
           <span className="ml-auto font-mono text-xs text-slate-500">
-            {data.total.toLocaleString()} leads
+            {data.leads.length < data.total
+              ? `${data.leads.length.toLocaleString()} of ${data.total.toLocaleString()} leads`
+              : `${data.total.toLocaleString()} leads`}
           </span>
         ) : null}
       </div>
