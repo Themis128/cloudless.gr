@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { Spinner, ErrorMsg } from "@/components/admin/CampaignPageKit";
+import { AudienceSegments } from "@/components/admin/AudienceSegments";
 
 interface FunnelStage {
   stage: string;
@@ -25,6 +26,21 @@ interface FunnelAuditReport {
   weakest_transition: string | null;
   auction_warning: boolean;
   lead_sources: Record<string, number>;
+  segments: {
+    A_emailable: { total: number; untouched: number; dead: number };
+    B_connections: {
+      total: number;
+      untouched: number;
+      dead: number;
+      hot: number;
+      warm: number;
+      untaggedTier: number;
+    };
+    C_newsletter: { total: number; untouched: number; dead: number };
+    other: { total: number };
+    emailable_total: number;
+    total: number;
+  } | null;
   socialauto_funnel: {
     lead_tiers: Record<string, number>;
     conversions: { campaign: string; count: number; value: number }[];
@@ -160,6 +176,8 @@ export default function FunnelAuditPage() {
               fix first.
             </p>
           ) : null}
+
+          {data.segments ? <AudienceSegments segments={data.segments} /> : null}
 
           {Object.keys(data.lead_sources).length > 0 ? (
             <div className="rounded-xl border border-slate-800 p-4">
