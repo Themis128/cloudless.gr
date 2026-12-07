@@ -289,7 +289,7 @@ describe("POST /api/webhooks/mqtt/publish", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    cfg.values = { NOTION_WEBHOOK_SECRET: "shared-secret" };
+    cfg.values = { ADMIN_ALERT_SECRET: "shared-secret" };
     mqttLib.isMqttConfigured.mockResolvedValue(true);
     mqttLib.publishAlertStatus.mockResolvedValue({ ok: true });
     alerts.notifyAdmin.mockResolvedValue({ delivered: true });
@@ -298,12 +298,12 @@ describe("POST /api/webhooks/mqtt/publish", () => {
   it("401s on bad/missing/mismatched secret", async () => {
     expect((await pub({}, "nope")).status).toBe(401);
     expect((await pub({}, "")).status).toBe(401);
-    cfg.values.NOTION_WEBHOOK_SECRET = "";
+    cfg.values.ADMIN_ALERT_SECRET = "";
     expect((await pub({})).status).toBe(401);
   });
 
   it("503s when MQTT is not configured", async () => {
-    cfg.values.NOTION_WEBHOOK_SECRET = "shared-secret";
+    cfg.values.ADMIN_ALERT_SECRET = "shared-secret";
     mqttLib.isMqttConfigured.mockResolvedValue(false);
     expect((await pub({ topic: "t" })).status).toBe(503);
   });

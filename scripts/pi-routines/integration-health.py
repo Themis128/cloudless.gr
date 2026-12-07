@@ -81,14 +81,6 @@ code, data = api_check("https://slack.com/api/auth.test", {"Authorization": f"Be
 ok = data.get("ok")
 R.append((":green_circle:" if ok else ":red_circle:", "Slack Bot", "OK" if ok else "FAIL"))
 
-# Notion
-nk = ssm("NOTION_API_KEY")
-code, _ = api_check(
-    "https://api.notion.com/v1/users/me",
-    {"Authorization": f"Bearer {nk}", "Notion-Version": "2022-06-28"},
-)
-R.append((":green_circle:" if code == 200 else ":red_circle:", "Notion", f"HTTP {code}"))
-
 # Sentry
 st = ssm("SENTRY_AUTH_TOKEN")
 so = ssm("SENTRY_ORG")

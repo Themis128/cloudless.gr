@@ -31,7 +31,6 @@ const baseConfig = {
   STRIPE_SECRET_KEY: "sk_test_abc",
   HUBSPOT_API_KEY: "pat-eu1-abc",
   SLACK_BOT_TOKEN: "xoxb-abc",
-  NOTION_API_KEY: "secret_abc",
   GOOGLE_CLIENT_EMAIL: "sa@project.iam.gserviceaccount.com",
   GOOGLE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
   GOOGLE_CALENDAR_ID: "primary",
@@ -210,9 +209,6 @@ describe("GET /api/admin/integrations/status", () => {
           json: async () => ({ ok: false, error: "invalid_auth" }),
         });
       }
-      if (u.includes("api.notion.com")) {
-        return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
-      }
       if (u.includes("postiz.test")) {
         return Promise.resolve({
           ok: true,
@@ -237,7 +233,6 @@ describe("GET /api/admin/integrations/status", () => {
     expect(byId["espocrm"].message).toContain("401");
     expect(byId["slack"].status).toBe("degraded");
     expect(byId["slack"].message).toContain("invalid_auth");
-    expect(byId["notion"].status).toBe("error");
     expect(byId["postiz"].status).toBe("configured");
   });
 
@@ -340,7 +335,7 @@ describe("live ping tails", () => {
     fetchMock.mockRejectedValue(new Error("dns"));
     const { GET } = await import("@/app/api/admin/integrations/status/route");
     const data = await (await GET(makeRequest())).json();
-    for (const id of ["stripe", "espocrm", "slack", "notion", "postiz", "appflowy", "n8n", "meta"]) {
+    for (const id of ["stripe", "espocrm", "slack", "postiz", "appflowy", "n8n", "meta"]) {
       expect(byId(data, id).status).toBe("error");
       expect(byId(data, id).message).toContain("Connection failed");
     }
@@ -361,7 +356,6 @@ describe("live ping tails", () => {
     routeFetch({
       "slack.com": () =>
         new Response(JSON.stringify({ ok: false, error: "account_inactive" }), { status: 200 }),
-      "api.notion.com": () => new Response("{}", { status: 500 }),
       "crm.cloudless.gr": () => new Response("{}", { status: 500 }),
       "appflowy.cloudless.gr": () => new Response("{}", { status: 502 }),
       "n8n.cloudless.gr": () => new Response("{}", { status: 503 }),
@@ -371,7 +365,6 @@ describe("live ping tails", () => {
     const { GET } = await import("@/app/api/admin/integrations/status/route");
     const data = await (await GET(makeRequest())).json();
     expect(byId(data, "slack")).toMatchObject({ status: "degraded", message: "account_inactive" });
-    expect(byId(data, "notion").message).toBe("API returned 500");
     expect(byId(data, "espocrm").message).toBe("API returned 500");
     expect(byId(data, "appflowy").message).toBe("health returned 502");
     expect(byId(data, "n8n").message).toBe("API returned 503");

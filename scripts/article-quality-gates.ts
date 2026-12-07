@@ -15,9 +15,9 @@
  *
  * Combined output drives the auto-promote decision in
  * scripts/generate-weekly-article.ts:
- *   verdict=auto-promote → Notion Status flips to "In Review" automatically;
+ *   verdict=auto-promote → CMS status flips to "In Review" automatically;
  *                          Monday 09:00 UTC cron sends without human input
- *   verdict=needs-review → Notion Status stays "Draft"; operator gets DM
+ *   verdict=needs-review → status stays "Draft"; operator gets DM
  *                          with all reasons and the critic's issue list
  *
  * Self-contained: reads no src/lib/* (kept as a sibling script module so

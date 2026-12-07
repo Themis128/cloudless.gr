@@ -168,8 +168,8 @@ blocks = [
         "text": {
             "type": "mrkdwn",
             "text": "• `/cloudless-draft rerun` — generate a new article draft now\n"
-            "• `/cloudless-newsletter list` — show pending Notion drafts\n"
-            "• `/cloudless-newsletter send <slug>` — approve in Notion + "
+            "• `/cloudless-newsletter list` — show pending AppFlowy drafts\n"
+            "• `/cloudless-newsletter send <slug>` — approve in AppFlowy + "
             "publish + email subscribers\n"
             "• `/cloudless-help` — full command list",
         },

@@ -206,7 +206,7 @@ describe("data-driven renders", () => {
     } as never;
     const { container, rerender } = render(<ProjectCard project={project} />);
     expect(container.textContent).toContain("Proj");
-    rerender(<ProjectCard project={project} linkToNotion />);
+    rerender(<ProjectCard project={project} linkToCms />);
     expect(container.querySelector("a")).toBeTruthy();
   });
 

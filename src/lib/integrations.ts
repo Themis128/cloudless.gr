@@ -14,17 +14,6 @@ export interface IntegrationConfig {
   SLACK_WEBHOOK_URL?: string;
   SLACK_BOT_TOKEN?: string;
   SLACK_SIGNING_SECRET?: string;
-  NOTION_API_KEY?: string;
-  NOTION_BLOG_DB_ID?: string;
-  NOTION_SUBMISSIONS_DB_ID?: string;
-  NOTION_DOCS_DB_ID?: string;
-  NOTION_PROJECTS_DB_ID?: string;
-  NOTION_TASKS_DB_ID?: string;
-  NOTION_CALENDAR_DB_ID?: string;
-  NOTION_TESTIMONIALS_DB_ID?: string;
-  NOTION_CASE_STUDIES_DB_ID?: string;
-  NOTION_SERVICES_DB_ID?: string;
-  NOTION_FAQS_DB_ID?: string;
   GOOGLE_CLIENT_EMAIL?: string;
   GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
   GOOGLE_PRIVATE_KEY?: string;
@@ -33,7 +22,6 @@ export interface IntegrationConfig {
   SENTRY_AUTH_TOKEN?: string;
   SENTRY_ORG?: string;
   SENTRY_PROJECT?: string;
-  NOTION_WEBHOOK_SECRET?: string;
   // ActiveCampaign
   ACTIVECAMPAIGN_API_URL?: string;
   ACTIVECAMPAIGN_API_TOKEN?: string;
@@ -93,17 +81,6 @@ export function getIntegrations(): IntegrationConfig {
     SLACK_WEBHOOK_URL: process.env.SLACK_WEBHOOK_URL,
     SLACK_BOT_TOKEN: process.env.SLACK_BOT_TOKEN,
     SLACK_SIGNING_SECRET: process.env.SLACK_SIGNING_SECRET,
-    NOTION_API_KEY: process.env.NOTION_API_KEY,
-    NOTION_BLOG_DB_ID: process.env.NOTION_BLOG_DB_ID,
-    NOTION_SUBMISSIONS_DB_ID: process.env.NOTION_SUBMISSIONS_DB_ID,
-    NOTION_DOCS_DB_ID: process.env.NOTION_DOCS_DB_ID,
-    NOTION_PROJECTS_DB_ID: process.env.NOTION_PROJECTS_DB_ID,
-    NOTION_TASKS_DB_ID: process.env.NOTION_TASKS_DB_ID,
-    NOTION_CALENDAR_DB_ID: process.env.NOTION_CALENDAR_DB_ID,
-    NOTION_TESTIMONIALS_DB_ID: process.env.NOTION_TESTIMONIALS_DB_ID,
-    NOTION_CASE_STUDIES_DB_ID: process.env.NOTION_CASE_STUDIES_DB_ID,
-    NOTION_SERVICES_DB_ID: process.env.NOTION_SERVICES_DB_ID,
-    NOTION_FAQS_DB_ID: process.env.NOTION_FAQS_DB_ID,
     GOOGLE_CLIENT_EMAIL: process.env.GOOGLE_CLIENT_EMAIL,
     GOOGLE_SERVICE_ACCOUNT_EMAIL:
       process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.GOOGLE_CLIENT_EMAIL,
@@ -113,7 +90,6 @@ export function getIntegrations(): IntegrationConfig {
     SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN,
     SENTRY_ORG: process.env.SENTRY_ORG ?? DEFAULT_SENTRY_ORG,
     SENTRY_PROJECT: process.env.SENTRY_PROJECT ?? DEFAULT_SENTRY_PROJECT,
-    NOTION_WEBHOOK_SECRET: process.env.NOTION_WEBHOOK_SECRET,
     ACTIVECAMPAIGN_API_URL: process.env.ACTIVECAMPAIGN_API_URL,
     ACTIVECAMPAIGN_API_TOKEN: process.env.ACTIVECAMPAIGN_API_TOKEN,
     GOOGLE_ADS_DEVELOPER_TOKEN: process.env.GOOGLE_ADS_DEVELOPER_TOKEN,
@@ -187,23 +163,6 @@ export async function getIntegrationsAsync(): Promise<IntegrationConfig> {
       SLACK_WEBHOOK_URL: envCfg.SLACK_WEBHOOK_URL || d1cfg.SLACK_WEBHOOK_URL || undefined,
       SLACK_BOT_TOKEN: envCfg.SLACK_BOT_TOKEN || d1cfg.SLACK_BOT_TOKEN || undefined,
       SLACK_SIGNING_SECRET: envCfg.SLACK_SIGNING_SECRET || d1cfg.SLACK_SIGNING_SECRET || undefined,
-      NOTION_API_KEY: envCfg.NOTION_API_KEY || d1cfg.NOTION_API_KEY || undefined,
-      NOTION_BLOG_DB_ID: envCfg.NOTION_BLOG_DB_ID || d1cfg.NOTION_BLOG_DB_ID || undefined,
-      NOTION_SUBMISSIONS_DB_ID:
-        envCfg.NOTION_SUBMISSIONS_DB_ID || d1cfg.NOTION_SUBMISSIONS_DB_ID || undefined,
-      NOTION_DOCS_DB_ID: envCfg.NOTION_DOCS_DB_ID || d1cfg.NOTION_DOCS_DB_ID || undefined,
-      NOTION_PROJECTS_DB_ID:
-        envCfg.NOTION_PROJECTS_DB_ID || d1cfg.NOTION_PROJECTS_DB_ID || undefined,
-      NOTION_TASKS_DB_ID: envCfg.NOTION_TASKS_DB_ID || d1cfg.NOTION_TASKS_DB_ID || undefined,
-      NOTION_CALENDAR_DB_ID:
-        envCfg.NOTION_CALENDAR_DB_ID || d1cfg.NOTION_CALENDAR_DB_ID || undefined,
-      NOTION_TESTIMONIALS_DB_ID:
-        envCfg.NOTION_TESTIMONIALS_DB_ID || d1cfg.NOTION_TESTIMONIALS_DB_ID || undefined,
-      NOTION_CASE_STUDIES_DB_ID:
-        envCfg.NOTION_CASE_STUDIES_DB_ID || d1cfg.NOTION_CASE_STUDIES_DB_ID || undefined,
-      NOTION_SERVICES_DB_ID:
-        envCfg.NOTION_SERVICES_DB_ID || d1cfg.NOTION_SERVICES_DB_ID || undefined,
-      NOTION_FAQS_DB_ID: envCfg.NOTION_FAQS_DB_ID || d1cfg.NOTION_FAQS_DB_ID || undefined,
       GOOGLE_CLIENT_EMAIL: envCfg.GOOGLE_CLIENT_EMAIL || d1cfg.GOOGLE_CLIENT_EMAIL || undefined,
       GOOGLE_SERVICE_ACCOUNT_EMAIL:
         envCfg.GOOGLE_SERVICE_ACCOUNT_EMAIL || d1cfg.GOOGLE_CLIENT_EMAIL || undefined,
@@ -213,8 +172,6 @@ export async function getIntegrationsAsync(): Promise<IntegrationConfig> {
       SENTRY_AUTH_TOKEN: envCfg.SENTRY_AUTH_TOKEN || d1cfg.SENTRY_AUTH_TOKEN || undefined,
       SENTRY_ORG: envCfg.SENTRY_ORG || d1cfg.SENTRY_ORG || DEFAULT_SENTRY_ORG,
       SENTRY_PROJECT: envCfg.SENTRY_PROJECT || d1cfg.SENTRY_PROJECT || DEFAULT_SENTRY_PROJECT,
-      NOTION_WEBHOOK_SECRET:
-        envCfg.NOTION_WEBHOOK_SECRET || d1cfg.NOTION_WEBHOOK_SECRET || undefined,
       ACTIVECAMPAIGN_API_URL:
         envCfg.ACTIVECAMPAIGN_API_URL || d1cfg.ACTIVECAMPAIGN_API_URL || undefined,
       ACTIVECAMPAIGN_API_TOKEN:

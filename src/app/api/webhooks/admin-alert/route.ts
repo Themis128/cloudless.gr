@@ -13,15 +13,15 @@
  *   3. Any future cron / health check that wants phone push.
  *
  * Auth: `x-cloudless-alert-secret` header must equal SSM `ADMIN_ALERT_SECRET`
- * (falls back to `NOTION_WEBHOOK_SECRET` so existing callers can reuse their
+ * (falls back to `CONTENT_WEBHOOK_SECRET` so existing callers can reuse their
  * token until rotation). Constant-time compare to avoid timing leaks.
  *
  * Always returns 2xx unless auth fails or the body is malformed — so an outage
  * in Slack/ntfy doesn't loop the caller into infinite retries.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { getConfig } from "@/lib/ssm-config";
+import { internalWebhookSecrets, safeEqual } from "@/lib/cron-auth";
 import { notifyAdmin, type AdminAlertSeverity } from "@/lib/admin-alerts";
 
 export const dynamic = "force-dynamic";
@@ -53,13 +53,6 @@ function isValid(body: unknown): body is AdminAlertBody {
   );
 }
 
-function safeEq(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-}
-
 export async function POST(req: NextRequest) {
   const provided = req.headers.get("x-cloudless-alert-secret") ?? "";
   if (!provided) {
@@ -67,12 +60,12 @@ export async function POST(req: NextRequest) {
   }
 
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.NOTION_WEBHOOK_SECRET || "";
-  if (!expected) {
+  const secrets = internalWebhookSecrets(cfg);
+  if (secrets.length === 0) {
     // No secret configured anywhere — refuse rather than open up the endpoint.
     return NextResponse.json({ error: "receiver_not_configured" }, { status: 503 });
   }
-  if (!safeEq(provided, expected)) {
+  if (!secrets.some((s) => safeEqual(provided, s))) {
     return NextResponse.json({ error: "bad_secret" }, { status: 401 });
   }
 

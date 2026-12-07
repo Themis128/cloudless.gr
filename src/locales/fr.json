@@ -825,7 +825,7 @@
       "Design sur mesure — ni thèmes ni templates",
       "Next.js + Tailwind, entièrement responsive",
       "Accessible WCAG AA par défaut",
-      "Intégration CMS (Notion / Sanity / Contentful)",
+      "Intégration CMS (AppFlowy)",
       "Connexion analytics + CRM (EspoCRM, Meta Pixel)"
     ],
     "s5StatLabels": ["Time to Interactive", "Score Lighthouse", "Conforme AA", "Lancement Moyen"],

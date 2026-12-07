@@ -15,17 +15,7 @@ import {
 } from "@/lib/integrations";
 import { resetSsmCache } from "@/lib/ssm-config";
 
-// ── Notion ────────────────────────────────────────────────────────────────────
-process.env.NOTION_API_KEY = "secret_test_key_12345";
-process.env.NOTION_BLOG_DB_ID = "blog-db-123";
-process.env.NOTION_SUBMISSIONS_DB_ID = "submissions-db-123";
-process.env.NOTION_DOCS_DB_ID = "docs-db-123";
-process.env.NOTION_PROJECTS_DB_ID = "projects-db-123";
-process.env.NOTION_TASKS_DB_ID = "tasks-db-123";
-process.env.NOTION_ANALYTICS_DB_ID = "analytics-db-123";
-process.env.NOTION_CALENDAR_DB_ID = "calendar-db-123";
-process.env.NOTION_REPORTS_DB_ID = "reports-db-123";
-process.env.NOTION_WEBHOOK_SECRET = "whsec_notion_test";
+process.env.APPFLOWY_API_URL = "secret_test_key_12345";
 
 // ── EspoCRM ───────────────────────────────────────────────────────────────────
 process.env.HUBSPOT_API_KEY = "test-hs-token";
@@ -105,9 +95,6 @@ beforeEach(() => {
   process.env.GOOGLE_CLIENT_EMAIL = "svc@project.iam.gserviceaccount.com";
   process.env.GOOGLE_PRIVATE_KEY = TEST_GOOGLE_PRIVATE_KEY;
   process.env.HUBSPOT_API_KEY = "test-hs-token";
-  process.env.NOTION_API_KEY = "secret_test_key_12345";
-  process.env.NOTION_CALENDAR_DB_ID = "calendar-db-123";
-  process.env.NOTION_REPORTS_DB_ID = "reports-db-123";
   process.env.SLACK_SIGNING_SECRET = "test-signing-secret-32chars-padded";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_123";
   delete process.env.COGNITO_ISSUER;

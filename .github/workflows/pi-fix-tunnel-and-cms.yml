@@ -9,7 +9,7 @@ name: Pi fix — tunnel scale-down + CMS URL check
 #   2. Show APPFLOWY_API_URL value (not a secret) and probe in-cluster
 #      + public reachability from the pod. If URL is the public
 #      https://appflowy.cloudless.gr, calls from the pod hit CF Access
-#      → 302 → silent fallback to Notion. Fix would be in-cluster DNS
+#      → 302 → silent fallback to static CMS. Fix would be in-cluster DNS
 #      (same pattern the ConfigMap already uses for Postiz/Meili/NTFY).
 
 on:

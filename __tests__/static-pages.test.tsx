@@ -1,6 +1,6 @@
 /**
  * Static/semistatic public pages — terms, privacy, refund, accessibility,
- * partners, contact, playbook, agents, work, store trio, admin/notion shim.
+ * partners, contact, playbook, agents, work, store trio, admin/appflowy pages.
  * Async RSCs are awaited then rendered; client components are stubbed.
  *
  * @vitest-environment jsdom
@@ -84,7 +84,6 @@ import ProjectsPage, {
 import StorePage from "@/app/[locale]/store/page";
 import ProductPage from "@/app/[locale]/store/[id]/page";
 import SuccessPage from "@/app/[locale]/store/success/page";
-import LegacyNotionRedirectPage from "@/app/[locale]/admin/notion/[[...slug]]/page";
 
 const sp = (params: Record<string, unknown> = {}) =>
   Promise.resolve(params) as Promise<Record<string, unknown>>;
@@ -250,20 +249,6 @@ describe("store pages", () => {
   it("success page renders", () => {
     const { container } = render(<SuccessPage />);
     expect(container.textContent).toMatch(/success|thank|order|purchase/i);
-  });
-});
-
-describe("admin/notion legacy redirect", () => {
-  it("maps legacy slugs to AppFlowy paths", async () => {
-    await expect(
-      LegacyNotionRedirectPage({ params: sp({ locale: "en", slug: ["tasks"] }) })
-    ).rejects.toThrow("REDIRECT:/admin/appflowy/tasks");
-  });
-
-  it("falls back to AppFlowy home for unknown/no slug", async () => {
-    await expect(LegacyNotionRedirectPage({ params: sp({ locale: "en" }) })).rejects.toThrow(
-      "REDIRECT:/admin/appflowy"
-    );
   });
 });
 
