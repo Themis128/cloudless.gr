@@ -180,10 +180,12 @@ async function markPublished(pageId: string, _today: string): Promise<void> {
   );
   if (!view) return;
   const newName = `[Blog] ${view.name.replace(/^\[Review\]\s*/, "").trim()}`;
-  await fetch(`${base}/api/workspace/${workspaceId}/page-view`, {
+  // PATCH on the collection path is 405 on our build — the route is
+  // /page-view/{view_id}.
+  await fetch(`${base}/api/workspace/${workspaceId}/page-view/${pageId}`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ view_id: pageId, name: newName }),
+    body: JSON.stringify({ name: newName }),
   });
 }
 

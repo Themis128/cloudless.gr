@@ -85,6 +85,11 @@ describe("appflowy.ts tails", () => {
     ssm.getConfig.mockResolvedValue({
       APPFLOWY_API_URL: "https://af.example",
       APPFLOWY_JWT_SECRET: "secret",
+      // the service-JWT mint lane needs the user claim set (deployed GoTrue
+      // rejects bare supabase_admin tokens) — email without password skips
+      // the gotrue password lane, so the minted token is exercised directly
+      APPFLOWY_USER_UUID: "uuid-1",
+      APPFLOWY_EMAIL: "svc@example.com",
     });
     // json() bypass — a real Buffer reaches extractStringsFromCollab's
     // Buffer.isBuffer branch (JSON transport can't produce one).
