@@ -24,6 +24,11 @@ vi.mock("@/lib/api-auth", () => ({
   requireAdmin: (...a: unknown[]) => requireAdmin(...a),
 }));
 
+const revalidateTagMock = vi.fn();
+vi.mock("next/cache", () => ({
+  revalidateTag: (...a: unknown[]) => revalidateTagMock(...a),
+}));
+
 import {
   createCmsPage,
   replaceCmsPage,
@@ -464,5 +469,32 @@ describe("admin handlers write paths", () => {
     expect((await stubbed.DELETE(req("DELETE", undefined, "http://x/api?pageId=x"))).status).toBe(
       501
     );
+  });
+});
+
+describe("cmsSpecWrites cache revalidation", () => {
+  it("revalidates the spec cacheTag after a successful mutation", async () => {
+    const writes = cmsSpecWrites(TESTIMONIAL_WRITE_SPEC);
+    const res = await writes.create({ name: "Fresh Voice", quote: "Q", author: "A" });
+    expect(res).toEqual({ view_id: "new-id" });
+    expect(revalidateTagMock).toHaveBeenCalledWith("appflowy-testimonials", "max");
+  });
+
+  it("skips revalidation on failure and for tagless specs, tolerates throws", async () => {
+    createPage.mockResolvedValue(null);
+    const writes = cmsSpecWrites(TESTIMONIAL_WRITE_SPEC);
+    expect(await writes.create({ name: "No Write" })).toBeNull();
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+
+    createPage.mockResolvedValue({ view_id: "new-id" });
+    const tagless = cmsSpecWrites(SERVICE_WRITE_SPEC);
+    await tagless.create({ name: "Tagless Service" });
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+
+    // outside a request context revalidateTag throws — the write still succeeds
+    revalidateTagMock.mockImplementation(() => {
+      throw new Error("no request context");
+    });
+    expect(await writes.create({ name: "Throwing Revalidate" })).toEqual({ view_id: "new-id" });
   });
 });
