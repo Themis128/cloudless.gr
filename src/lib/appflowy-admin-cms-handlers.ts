@@ -120,6 +120,12 @@ export function createAppFlowyAdminHandlers(opts: {
       if ("notFound" in result) {
         return NextResponse.json({ error: "Page not found" }, { status: 404 });
       }
+      if ("conflict" in result) {
+        return NextResponse.json(
+          { error: "A live page with that name already exists" },
+          { status: 409 }
+        );
+      }
       return NextResponse.json({ ok: true, pageId: result.view_id });
     } catch {
       console.error(`[Admin AppFlowy ${surface}] PATCH failed`);

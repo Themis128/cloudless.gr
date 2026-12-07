@@ -45,25 +45,19 @@ const FOLDER = {
       view_id: "general",
       name: "General",
       has_children: true,
-      children: [
-        { view_id: "t1", name: "[Testimonial] Zara", parent_id: "general" },
-      ],
+      children: [{ view_id: "t1", name: "[Testimonial] Zara", parent_id: "general" }],
     },
     {
       view_id: "svc-folder",
       name: "Services",
       has_children: true,
-      children: [
-        { view_id: "s1", name: "[Service] Cloud Audit", parent_id: "svc-folder" },
-      ],
+      children: [{ view_id: "s1", name: "[Service] Cloud Audit", parent_id: "svc-folder" }],
     },
     {
       view_id: "faq-folder",
       name: "FAQs",
       layout: 1,
-      children: [
-        { view_id: "f1", name: "[FAQ] Do you sign NDAs?", parent_id: "faq-folder" },
-      ],
+      children: [{ view_id: "f1", name: "[FAQ] Do you sign NDAs?", parent_id: "faq-folder" }],
     },
     {
       view_id: "cs-folder",
@@ -237,9 +231,7 @@ describe("createCmsPage", () => {
       view_id: "root",
       name: "W",
       has_children: true,
-      children: [
-        { view_id: "gen", name: "General", has_children: true, children: [] },
-      ],
+      children: [{ view_id: "gen", name: "General", has_children: true, children: [] }],
     });
     await createCmsPage(SERVICE_WRITE_SPEC, { name: "X" });
     expect(createPage.mock.calls[1][1].parent_view_id).toBe("gen");
@@ -274,6 +266,35 @@ describe("replaceCmsPage", () => {
     expect(call.parent_view_id).toBe("svc-folder");
     expect(call.name).toBe("[Service] Cloud Audit v2");
     expect(updateViewName).toHaveBeenCalledWith("ws1", "s1", "[Archived] Cloud Audit");
+  });
+
+  it("conflict when another live page already carries the target name", async () => {
+    const withSibling = {
+      ...FOLDER,
+      children: FOLDER.children.map((c: { children?: unknown[] }) =>
+        c.children
+          ? {
+              ...c,
+              children: [
+                ...(c.children as unknown[]),
+                // Only meaningful inside svc-folder, harmless elsewhere.
+                { view_id: "s2", name: "[Service] Cloud Audit v2", parent_id: "svc-folder" },
+              ],
+            }
+          : c
+      ),
+    };
+    getWorkspaceFolder.mockResolvedValueOnce(withSibling);
+    const res = await replaceCmsPage(SERVICE_WRITE_SPEC, "s1", { name: "Cloud Audit v2" });
+    expect(res).toEqual({ conflict: true });
+    expect(createPage).not.toHaveBeenCalled();
+  });
+
+  it("no self-conflict when the title is unchanged", async () => {
+    // s1 already IS "[Service] Cloud Audit" — replacing it with the same title
+    // must not trip the conflict guard (self-exclusion).
+    const res = await replaceCmsPage(SERVICE_WRITE_SPEC, "s1", { name: "Cloud Audit" });
+    expect(res).toEqual({ view_id: "new-id" });
   });
 
   it("returns notFound for missing view, null on create failure", async () => {
@@ -322,7 +343,9 @@ describe("admin handlers write paths", () => {
   const req = (method: string, body?: unknown, url = "http://x/api") =>
     new NextRequest(url, {
       method,
-      ...(body !== undefined ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}),
+      ...(body !== undefined
+        ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
+        : {}),
     });
 
   it("POST creates a page (201), conflicts (409), validates (400)", async () => {
@@ -360,16 +383,26 @@ describe("admin handlers write paths", () => {
   });
 
   it("DELETE archives, 400/404/503/502/500 branches", async () => {
-    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(200);
+    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
+      200
+    );
     expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api"))).status).toBe(400);
-    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=nope"))).status).toBe(404);
+    expect(
+      (await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=nope"))).status
+    ).toBe(404);
     listAllWorkspaces.mockResolvedValue([]);
-    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(503);
+    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
+      503
+    );
     listAllWorkspaces.mockResolvedValue([{ workspace_id: "ws1" }]);
     updateViewName.mockResolvedValue(false);
-    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(502);
+    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
+      502
+    );
     updateViewName.mockRejectedValue(new Error("boom"));
-    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(500);
+    expect((await handlers.DELETE(req("DELETE", undefined, "http://x/api?pageId=s1"))).status).toBe(
+      500
+    );
   });
 
   it("GET lists and 500s on list failure", async () => {
@@ -385,6 +418,8 @@ describe("admin handlers write paths", () => {
     });
     expect((await stubbed.POST(req("POST", { question: "Q" }))).status).toBe(501);
     expect((await stubbed.PATCH(req("PATCH", { pageId: "x" }))).status).toBe(501);
-    expect((await stubbed.DELETE(req("DELETE", undefined, "http://x/api?pageId=x"))).status).toBe(501);
+    expect((await stubbed.DELETE(req("DELETE", undefined, "http://x/api?pageId=x"))).status).toBe(
+      501
+    );
   });
 });

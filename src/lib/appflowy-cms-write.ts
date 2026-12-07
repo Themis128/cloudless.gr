@@ -275,7 +275,7 @@ export async function replaceCmsPage(
   spec: CmsWriteSpec,
   viewId: string,
   body: Body
-): Promise<{ view_id: string } | { notFound: true } | null> {
+): Promise<{ view_id: string } | { notFound: true } | { conflict: true } | null> {
   const title = str(body[spec.titleField]);
   const workspaceId = await primaryWorkspaceId();
   if (!title || !workspaceId) return null;
@@ -289,11 +289,20 @@ export async function replaceCmsPage(
     return { notFound: true };
   }
 
+  // Name-conflict guard: the replacement goes live BEFORE the original is
+  // archived, so colliding with another live page of this surface would
+  // duplicate the title (sentry). The page being replaced is excluded — its
+  // own current name legitimately matches when the title is unchanged.
+  const replacementName = `${spec.prefix} ${title}`;
+  if (index.views.some((v) => !v.isFolder && v.view_id !== viewId && v.name === replacementName)) {
+    return { conflict: true };
+  }
+
   const newViewId = randomUUID();
   const created = await createPage(workspaceId, {
     parent_view_id: old.parent_id || index.rootId,
     layout: 0,
-    name: `${spec.prefix} ${title}`,
+    name: replacementName,
     page_data: { type: "page", children: linesToBlocks(spec.serialize(body)) },
     view_id: newViewId,
     collab_id: newViewId,
