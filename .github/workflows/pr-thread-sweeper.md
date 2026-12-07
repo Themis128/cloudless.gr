@@ -17,7 +17,8 @@ network:
     - node
     - node-cdns
     - github
-engine: claude
+engine: gemini
+model: gemini-3.5-flash-lite
 tools:
   github:
     toolsets: [default]
