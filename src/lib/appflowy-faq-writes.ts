@@ -67,13 +67,13 @@ function normalizeInput(body: Record<string, unknown>): FaqWriteInput | null {
 function faqToBlocks(input: FaqWriteInput): AppFlowyBlock[] {
   const lines: string[] = [];
   const answer = (input.answer ?? "").trim();
-  if (answer) {
-    const [first, ...rest] = answer.split(/\r?\n/);
-    lines.push(`**Answer**: ${first.trim()}`);
-    for (const extra of rest) {
-      const t = extra.trim();
-      if (t) lines.push(t);
-    }
+  // Always emit the delimiter — without it the whole field block reads back
+  // as answer text via the raw-markdown fallback (sentry).
+  const [first, ...rest] = answer ? answer.split(/\r?\n/) : [""];
+  lines.push(`**Answer**: ${first.trim()}`);
+  for (const extra of rest) {
+    const t = extra.trim();
+    if (t) lines.push(t);
   }
   lines.push(`**Category**: ${input.category || "general"}`);
   if (input.locales && input.locales.length > 0) {
@@ -274,10 +274,14 @@ export async function updateFaq(
   return { view_id: page.view_id };
 }
 
-export async function archiveFaq(pageId: string): Promise<boolean> {
+export async function archiveFaq(
+  pageId: string
+): Promise<{ archived: true } | { notFound: true } | null> {
   const ctx = await getWorkspaceAndViews();
-  if (!ctx) return false;
+  // null = backend failure (unconfigured/no workspace) → 502, distinct from
+  // a genuinely missing page → 404 (sentry).
+  if (!ctx) return null;
   const view = await findView(ctx.workspaceId, ctx.views, pageId);
-  if (!view) return false;
-  return archiveView(ctx.workspaceId, view);
+  if (!view) return { notFound: true };
+  return (await archiveView(ctx.workspaceId, view)) ? { archived: true } : null;
 }

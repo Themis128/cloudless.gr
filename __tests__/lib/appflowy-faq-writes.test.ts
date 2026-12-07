@@ -124,6 +124,21 @@ describe("createFaq", () => {
     expect(texts).toContain("**Locale**: en, el, fr");
   });
 
+  it("always emits the **Answer** delimiter even with an empty answer", async () => {
+    configured();
+    m.listAllWorkspaces.mockResolvedValue([{ workspace_id: WS }]);
+    m.listAllViewsDeep.mockResolvedValue([]);
+    m.createPage.mockResolvedValue({ view_id: "v-1" });
+    const out = await createFaq({ question: "Q?" });
+    expect(out).toEqual({ view_id: "v-1" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const texts = children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    expect(texts[0]).toBe("**Answer**: ");
+    expect(texts).toContain("**Published**: false");
+  });
+
   it("returns null when createPage yields no view_id", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([]);
@@ -345,20 +360,29 @@ describe("archiveFaq", () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.movePageToTrash.mockResolvedValue(true);
-    expect(await archiveFaq("faq-1")).toBe(true);
+    expect(await archiveFaq("faq-1")).toEqual({ archived: true });
     expect(m.movePageToTrash).toHaveBeenCalledWith(WS, "faq-1");
   });
 
-  it("falls back to [Archived] rename and returns false for unknown pages", async () => {
+  it("falls back to [Archived] rename for known pages", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.movePageToTrash.mockResolvedValue(false);
     m.updateViewName.mockResolvedValue(true);
-    expect(await archiveFaq("faq-1")).toBe(true);
+    expect(await archiveFaq("faq-1")).toEqual({ archived: true });
     expect(m.updateViewName).toHaveBeenCalledWith(WS, "faq-1", "[Archived] [FAQ] Old question?");
+  });
 
-    expect(await archiveFaq("nope")).toBe(false);
+  it("distinguishes notFound from backend/archive failure", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    expect(await archiveFaq("nope")).toEqual({ notFound: true });
+    // archive op itself fails → null (502), not notFound
+    m.movePageToTrash.mockResolvedValue(false);
+    m.updateViewName.mockResolvedValue(false);
+    expect(await archiveFaq("faq-1")).toBeNull();
+    // unconfigured → null too
     m.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(await archiveFaq("faq-1")).toBe(false);
+    expect(await archiveFaq("faq-1")).toBeNull();
   });
 });

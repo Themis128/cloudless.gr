@@ -130,4 +130,19 @@ describe("multi-line answer round-trip", () => {
     expect(faqs[0].published).toBe(true);
     expect(faqs[0].answer).toContain("**Published**: false");
   });
+
+  it("does not dump field lines into the answer of a structured doc", async () => {
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([["faq-1", "**Answer**: \n\n**Published**: true\n**Order**: 2"]])
+    );
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].answer).toBe("");
+    expect(faqs[0].published).toBe(true);
+  });
+
+  it("keeps the raw-markdown fallback for unstructured legacy pages", async () => {
+    m.fetchViewMarkdownMap.mockResolvedValue(new Map([["faq-1", "Just some freeform body text."]]));
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].answer).toBe("Just some freeform body text.");
+  });
 });

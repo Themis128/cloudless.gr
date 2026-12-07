@@ -12,7 +12,7 @@ export interface AppFlowyAdminWrites {
     pageId: string,
     body: Record<string, unknown>
   ) => Promise<{ view_id?: string } | { notFound: true } | null>;
-  archive: (pageId: string) => Promise<boolean>;
+  archive: (pageId: string) => Promise<{ archived: true } | { notFound: true } | boolean | null>;
 }
 
 /**
@@ -141,8 +141,14 @@ export function createAppFlowyAdminHandlers(opts: {
 
     if (!writes) return appflowyWriteNotImplemented(surface);
     try {
-      const archived = await writes.archive(pageId);
-      if (!archived) {
+      const result = await writes.archive(pageId);
+      if (result === null || result === false) {
+        return NextResponse.json(
+          { error: `Failed to archive ${surface.toLowerCase()}` },
+          { status: 502 }
+        );
+      }
+      if (typeof result === "object" && "notFound" in result) {
         return NextResponse.json({ error: `${surface} entry not found` }, { status: 404 });
       }
       return NextResponse.json({ archived: true });

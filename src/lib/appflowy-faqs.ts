@@ -123,7 +123,13 @@ function mapMarkdownToFaq(
   return {
     id: viewId,
     question: stripPrefix(viewName),
-    answer: parseAnswer(markdown) || parseField(markdown, "Answer") || markdown || "",
+    // Raw-markdown fallback is only for unstructured legacy pages — on a
+    // field-delimited doc it would dump every `**Key**:` line in as answer.
+    answer:
+      parseAnswer(markdown) ||
+      parseField(markdown, "Answer") ||
+      (/\*\*(?:Category|Locale|Published|Order)\*\*:/.test(markdown) ? "" : markdown) ||
+      "",
     category: (parseField(markdown, "Category") || "general") as FaqCategory,
     locales,
     published,
