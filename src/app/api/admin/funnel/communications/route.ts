@@ -30,9 +30,7 @@ export async function GET(request: NextRequest) {
   // NaN-safe paging: a non-numeric ?limit falls back to the default
   // rather than clamping to NaN -> slice(0, NaN) -> empty list.
   const parsedLimit = Number.parseInt(searchParams.get("limit") ?? "", 10);
-  const limit = Number.isNaN(parsedLimit)
-    ? 200
-    : Math.min(Math.max(1, parsedLimit), 1000);
+  const limit = Number.isNaN(parsedLimit) ? 200 : Math.min(Math.max(1, parsedLimit), 1000);
   const parsedOffset = Number.parseInt(searchParams.get("offset") ?? "", 10);
   const offset = Number.isNaN(parsedOffset) ? 0 : Math.max(0, parsedOffset);
 
