@@ -43,7 +43,9 @@ function configured() {
 beforeEach(() => {
   vi.clearAllMocks();
   m.isAppFlowyConfigured.mockResolvedValue(false);
-  m.fetchViewMarkdownMap.mockResolvedValue(new Map());
+  m.fetchViewMarkdownMap.mockResolvedValue(
+    new Map([[FAQ_VIEW.view_id, "**Answer**: orig\n**Published**: true\n**Order**: 3"]])
+  );
 });
 
 describe("createFaq", () => {
@@ -221,17 +223,28 @@ describe("updateFaq", () => {
     expect(text).not.toContain("**Order**: 7");
   });
 
-  it("falls back to payload defaults when reading the original fails", async () => {
+  it("aborts rather than data-loss when reading the original fails", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.fetchViewMarkdownMap.mockRejectedValue(new Error("collab down"));
     m.createPage.mockResolvedValue({ view_id: "new-9" });
     m.movePageToTrash.mockResolvedValue(true);
+    // A failed read returns no original fields — proceeding would build a
+    // payload-only replacement and archive the original, silently dropping
+    // every omitted field (sentry). The update must surface failure instead.
     const out = await updateFaq("faq-1", { question: "Edited?", answer: "A", published: true });
-    expect(out).toEqual({ view_id: "new-9" });
-    const text = JSON.stringify(m.createPage.mock.calls[0][1].page_data.children);
-    expect(text).toContain("**Published**: true");
-    expect(text).toContain("**Answer**: A");
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
+    expect(m.movePageToTrash).not.toHaveBeenCalled();
+  });
+
+  it("aborts when the original view is missing from the markdown map", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(new Map());
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
   });
 
   it("preserves the original answer when the edit omits it", async () => {

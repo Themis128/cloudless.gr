@@ -177,10 +177,14 @@ interface OriginalFaqFields {
 async function readOriginalFields(
   workspaceId: string,
   view: AppFlowyView
-): Promise<OriginalFaqFields> {
+): Promise<OriginalFaqFields | null> {
   try {
     const docs = await fetchViewMarkdownMap(workspaceId, [view], { preferCollabJson: true });
     const markdown = docs.get(view.view_id);
+    // null = read failed. A missing/failed markdown read must NOT collapse to
+    // {} — the merge would then treat every original field as absent and the
+    // replacement would silently drop them (order reset, drafts published).
+    if (markdown === undefined) return null;
     if (!markdown) return {};
     const publishedRaw = readField(markdown, "Published").toLowerCase();
     const orderRaw = readField(markdown, "Order");
@@ -201,7 +205,7 @@ async function readOriginalFields(
         : undefined,
     };
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -218,6 +222,10 @@ export async function updateFaq(
   // (502) — both used to collapse into the same null.
   if (!old) return { notFound: true };
   const original = await readOriginalFields(ctx.workspaceId, old);
+  // Abort rather than data-loss: when the original page cannot be read back,
+  // there is nothing to merge — proceeding would archive the original and
+  // replace it with a payload-only skeleton. Surfaced as 502 (write failure).
+  if (original === null) return null;
   const merged: FaqWriteInput = {
     ...input,
     published: "published" in body ? input.published : (original.published ?? input.published),
