@@ -135,7 +135,11 @@ export async function saveSubmission(data: ContactSubmission): Promise<string | 
   // e.g. a name of "[Done] x" would misclassify a new submission as Done
   // and be stripped as a "marker" on the next transition. Strip leading
   // bracket groups at the write boundary.
-  const safeName = data.name.replace(/^(\s*\[[^\]]*\])+\s*/, "").trim() || data.name.trim();
+  const safeName =
+    data.name
+      .replace(/[\[\]]/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || "Unknown";
   const title = `[Contact] ${safeName} - ${data.email}`;
   const page = await createPage(workspaceId, {
     parent_view_id: parentViewId,
@@ -244,7 +248,7 @@ export async function updateSubmissionStatus(
   if (!view) {
     console.error(
       "[AppFlowy Forms] updateSubmissionStatus: view not found:",
-      pageId.replace(/[\r\n]/g, " ")
+      JSON.stringify(pageId)
     );
     return false;
   }

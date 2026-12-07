@@ -100,12 +100,12 @@ describe("appflowy-forms", () => {
   });
 
   it("strips forged lifecycle markers from user names at the write boundary", async () => {
-    // a name starting with a bracket group would otherwise sit exactly where
-    // statusFromTitle parses [In Review]/[Done] — misclassifying the new
-    // submission and corrupting the name on the next transition
+    // bracket characters are stripped from user names entirely — a bracketed
+    // prefix would otherwise sit exactly where statusFromTitle parses
+    // [In Review]/[Done], and even an all-bracket name can't restore it
     await saveSubmission({ name: "[Done] Mallory", email: "m@x", message: "hi" });
     const title = appflowy.createPage.mock.calls[0][1].name as string;
-    expect(title).toBe("[Contact] Mallory - m@x");
+    expect(title).toBe("[Contact] Done Mallory - m@x");
     expect(title).not.toContain("[Done]");
 
     // a plain name passes through untouched
