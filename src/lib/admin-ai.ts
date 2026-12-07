@@ -36,6 +36,16 @@ export type AdminAiGenerateOpts = {
 
 export type AdminAiProvider = "nvidia-proxy" | "workers-ai" | "ollama" | "gemini";
 
+// nvidia-proxy-client and ollama-client convert an empty completion into the
+// user-facing apology "Sorry — I could not generate a reply." — nonempty text,
+// so the chain would accept it and never reach the next provider. Treat that
+// exact fallback as no-answer so failover still works (devin-review finding).
+const EMPTY_COMPLETION_APOLOGY = "Sorry — I could not generate a reply.";
+function isRealCompletion(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && t !== EMPTY_COMPLETION_APOLOGY;
+}
+
 /**
  * Single-turn admin generation.
  * Priority: NVIDIA proxy → Workers AI → Ollama → Gemini.
@@ -55,7 +65,7 @@ export async function generateAdminAiText(
   if (isNvidiaProxyConfigured()) {
     try {
       const text = await callNvidiaProxyChat(messages, { maxTokens });
-      if (text.trim()) return { text, provider: "nvidia-proxy" };
+      if (isRealCompletion(text)) return { text, provider: "nvidia-proxy" };
     } catch (err) {
       console.warn(
         "[admin-ai] NVIDIA proxy failed, trying Workers AI:",
@@ -67,7 +77,7 @@ export async function generateAdminAiText(
   if (isWorkersAiConfigured()) {
     try {
       const text = await callWorkersAiChat(messages, { maxTokens, model: opts.model });
-      if (text.trim()) return { text, provider: "workers-ai" };
+      if (isRealCompletion(text)) return { text, provider: "workers-ai" };
     } catch (err) {
       console.warn(
         "[admin-ai] Workers AI failed, trying Ollama:",
@@ -79,7 +89,7 @@ export async function generateAdminAiText(
   if (isOllamaConfigured()) {
     try {
       const text = await callOllamaChat(messages, { maxTokens });
-      if (text.trim()) return { text, provider: "ollama" };
+      if (isRealCompletion(text)) return { text, provider: "ollama" };
     } catch (err) {
       console.warn(
         "[admin-ai] Ollama failed, trying Gemini:",

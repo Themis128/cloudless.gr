@@ -10,6 +10,7 @@ const getEmailStatsMock = vi.fn();
 const getConfigMock = vi.fn();
 const buildGoldGscReportSectionMock = vi.fn();
 const buildGoldStripeReportSectionMock = vi.fn();
+const generateAdminAiTextMock = vi.fn();
 
 vi.mock("@/lib/api-auth", () => ({
   requireAdmin: requireAdminMock,
@@ -28,6 +29,10 @@ vi.mock("@/lib/activecampaign", () => ({
 vi.mock("@/lib/report-gold-sections", () => ({
   buildGoldGscReportSection: (...a: unknown[]) => buildGoldGscReportSectionMock(...a),
   buildGoldStripeReportSection: (...a: unknown[]) => buildGoldStripeReportSectionMock(...a),
+}));
+
+vi.mock("@/lib/admin-ai", () => ({
+  generateAdminAiText: generateAdminAiTextMock,
 }));
 
 vi.mock("@/lib/ssm-config", () => ({
@@ -271,25 +276,24 @@ describe("Admin Reports API routes", () => {
   });
 });
 
-describe("generateInsights anthropic call", () => {
+describe("generateInsights admin-AI call", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     requireAdminMock.mockReturnValue({ ok: true, user: { sub: "admin" } });
     isHubSpotConfiguredMock.mockResolvedValue(true);
     isActiveCampaignConfiguredMock.mockResolvedValue(false);
     getPipelineStatsMock.mockResolvedValue({ totalDeals: 5 });
-    getConfigMock.mockResolvedValue({ ANTHROPIC_API_KEY: "test-key" });
+    generateAdminAiTextMock.mockResolvedValue({ text: "", provider: "workers-ai" });
     buildGoldGscReportSectionMock.mockResolvedValue(null);
     buildGoldStripeReportSectionMock.mockResolvedValue(null);
     await clearReports();
   });
 
-  it("attaches Claude insights text to the section", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response(JSON.stringify({ content: [{ text: "Pipeline grew 40%." }] }), { status: 200 })
-      );
+  it("attaches AI insights text to the section", async () => {
+    generateAdminAiTextMock.mockResolvedValue({
+      text: "Pipeline grew 40%.",
+      provider: "workers-ai",
+    });
     const { POST } = await import("@/app/api/admin/reports/generate/route");
     const res = await POST(
       makePost("/api/admin/reports/generate", {
@@ -302,11 +306,36 @@ describe("generateInsights anthropic call", () => {
     expect(res.status).toBe(201);
     const { report } = await res.json();
     expect(report.sections[0].insights).toBe("Pipeline grew 40%.");
-    fetchSpy.mockRestore();
+    expect(generateAdminAiTextMock).toHaveBeenCalledWith(expect.stringContaining("Lead Pipeline"), {
+      maxTokens: 300,
+    });
   });
 
-  it("returns empty insights when the Anthropic call throws", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+  it("exhausts the shared AI budget and skips later sections' insights", async () => {
+    vi.useFakeTimers();
+    generateAdminAiTextMock.mockReturnValue(new Promise(() => {}));
+    isActiveCampaignConfiguredMock.mockResolvedValue(true);
+    getEmailStatsMock.mockResolvedValue({ totalContacts: 1 });
+    const { POST } = await import("@/app/api/admin/reports/generate/route");
+    const resPromise = POST(
+      makePost("/api/admin/reports/generate", {
+        clientName: "Budget Co",
+        dateStart: "2026-04-01",
+        dateEnd: "2026-04-30",
+        includeSections: ["pipeline", "email"],
+      })
+    );
+    await vi.advanceTimersByTimeAsync(21_000);
+    const res = await resPromise;
+    vi.useRealTimers();
+    expect(res.status).toBe(201);
+    const { report } = await res.json();
+    expect(report.sections).toHaveLength(2);
+    expect(report.sections.every((s: { insights: string }) => s.insights === "")).toBe(true);
+  });
+
+  it("returns empty insights when the AI call throws", async () => {
+    generateAdminAiTextMock.mockRejectedValue(new Error("network down"));
     const { POST } = await import("@/app/api/admin/reports/generate/route");
     const res = await POST(
       makePost("/api/admin/reports/generate", {
@@ -319,7 +348,6 @@ describe("generateInsights anthropic call", () => {
     expect(res.status).toBe(201);
     const { report } = await res.json();
     expect(report.sections[0].insights).toBe("");
-    fetchSpy.mockRestore();
   });
 });
 
@@ -382,12 +410,8 @@ describe("section failure isolation", () => {
     errSpy.mockRestore();
   });
 
-  it("invokes insight generation when an anthropic key is configured", async () => {
-    getConfigMock.mockResolvedValueOnce({ ANTHROPIC_API_KEY: "test-key" });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 401 }))
-    );
+  it("attempts insight generation through the admin AI chain", async () => {
+    generateAdminAiTextMock.mockResolvedValue({ text: "", provider: "gemini" });
     const { POST } = await import("@/app/api/admin/reports/generate/route");
     const res = await POST(
       makePost("/api/admin/reports/generate", {
@@ -399,7 +423,7 @@ describe("section failure isolation", () => {
     );
     expect(res.status).toBe(201);
     const data = await res.json();
+    expect(generateAdminAiTextMock).toHaveBeenCalled();
     expect(data.report.sections[0].insights).toBe("");
-    vi.unstubAllGlobals();
   });
 });

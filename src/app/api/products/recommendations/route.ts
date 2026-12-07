@@ -93,7 +93,7 @@ export async function POST(request: Request) {
         context: body.context,
         count: matching.length,
         recommendations: matching,
-        aiGenerated: !!process.env.ANTHROPIC_API_KEY,
+        aiGenerated: false,
       });
     } catch (err) {
       console.error("[products/recommendations] AI recommendation failed:", err);

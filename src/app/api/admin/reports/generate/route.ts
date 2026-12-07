@@ -10,38 +10,34 @@ import {
   buildGoldGscReportSection,
   buildGoldStripeReportSection,
 } from "@/lib/report-gold-sections";
-import { getConfig } from "@/lib/ssm-config";
+import { generateAdminAiText } from "@/lib/admin-ai";
 import { mapIntegrationError } from "@/lib/api-errors";
+
+// Shared AI budget for the whole request: the Pi proxy 502s at ~30s, so all
+// section insights share one deadline with headroom for report persistence.
+// Each call gets only the remaining budget — once it expires, later sections
+// skip AI entirely instead of hanging the request past the proxy deadline.
+const AI_BUDGET_MS = 20_000;
 
 async function generateInsights(
   data: Record<string, unknown>,
   section: string,
   period: string,
-  apiKey: string,
+  deadline: number,
 ): Promise<string> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return "";
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 300,
-        messages: [
-          {
-            role: "user",
-            content: `Write 2-3 sentence plain English insights for this ${section} data from ${period}: ${JSON.stringify(data)}. Be specific with numbers and professional.`,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!res.ok) return "";
-    const d = await res.json() as { content?: Array<{ text?: string }> };
-    return d.content?.[0]?.text ?? "";
+    const { text } = await Promise.race([
+      generateAdminAiText(
+        `Write 2-3 sentence plain English insights for this ${section} data from ${period}: ${JSON.stringify(data)}. Be specific with numbers and professional.`,
+        { maxTokens: 300 }
+      ),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("ai-budget-exceeded")), remaining)
+      ),
+    ]);
+    return text;
   } catch {
     return "";
   }
@@ -82,10 +78,8 @@ export async function POST(request: NextRequest) {
     includeSections,
   });
 
-  const cfg = await getConfig();
-  const anthropicKey =
-    cfg.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || "";
   const period = `${dateStart} to ${dateEnd}`;
+  const aiDeadline = Date.now() + AI_BUDGET_MS;
 
   const sections: ReportSection[] = [];
 
@@ -96,8 +90,7 @@ export async function POST(request: NextRequest) {
     data: Record<string, unknown>,
     section: string,
   ): Promise<string> {
-    if (!anthropicKey) return "";
-    return generateInsights(data, section, period, anthropicKey);
+    return generateInsights(data, section, period, aiDeadline);
   }
 
   const failedSections: string[] = [];
