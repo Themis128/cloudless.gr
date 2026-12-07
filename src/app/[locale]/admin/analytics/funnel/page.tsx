@@ -147,9 +147,10 @@ export default function SearchFunnelPage() {
   useEffect(() => {
     let cancelled = false;
     fetchWithAuth("/api/admin/analytics/funnel-audit")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { segments?: AudienceSegmentsData | null } | null) => {
-        if (!cancelled && body?.segments) setSegments(body.segments);
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { segments?: AudienceSegmentsData | null };
+        if (!cancelled && body.segments) setSegments(body.segments);
       })
       .catch(() => {});
     return () => {
