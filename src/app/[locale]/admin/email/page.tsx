@@ -4,7 +4,7 @@ import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
 
-type Tab = "subscribers" | "contacts";
+type Tab = "subscribers" | "contacts" | "leads";
 
 interface EspoCRMContact {
   id: string;
@@ -86,7 +86,11 @@ export default function EmailPage() {
         <div className="mb-8 inline-flex items-center gap-6 rounded-xl border border-slate-800 bg-slate-900/50 px-6 py-4">
           <div>
             <p className="font-mono text-xs text-slate-500">
-              {tab === "subscribers" ? "Newsletter Subscribers" : "CRM Contacts"}
+              {tab === "subscribers"
+                ? "Newsletter Subscribers"
+                : tab === "leads"
+                  ? "Emailable Leads"
+                  : "CRM Contacts"}
             </p>
             <p className="font-mono text-2xl font-bold text-white">{data.total.toLocaleString()}</p>
           </div>
@@ -108,6 +112,7 @@ export default function EmailPage() {
           [
             { id: "subscribers" as Tab, label: "Newsletter Subscribers" },
             { id: "contacts" as Tab, label: "All CRM Contacts" },
+            { id: "leads" as Tab, label: "Leads (emailable)" },
           ] as const
         ).map(({ id, label }) => (
           <button
@@ -143,7 +148,7 @@ export default function EmailPage() {
               <tr className="border-b border-slate-800 bg-slate-900/50">
                 <th className="px-4 py-3 text-left font-mono text-xs text-slate-500">Email</th>
                 <th className="px-4 py-3 text-left font-mono text-xs text-slate-500">Name</th>
-                {tab === "contacts" && (
+                {tab !== "subscribers" && (
                   <th className="px-4 py-3 text-left font-mono text-xs text-slate-500">Source</th>
                 )}
                 <th className="px-4 py-3 text-left font-mono text-xs text-slate-500">Added</th>
@@ -153,7 +158,7 @@ export default function EmailPage() {
               {contacts.length === 0 && (
                 <tr>
                   <td
-                    colSpan={tab === "contacts" ? 4 : 3}
+                    colSpan={tab !== "subscribers" ? 4 : 3}
                     className="py-10 text-center font-mono text-sm text-slate-600"
                   >
                     No contacts found.
@@ -169,7 +174,7 @@ export default function EmailPage() {
                       {c.emailAddress ?? "—"}
                     </td>
                     <td className="px-4 py-3 font-mono text-sm text-slate-300">{name || "—"}</td>
-                    {tab === "contacts" && (
+                    {tab !== "subscribers" && (
                       <td className="px-4 py-3">
                         {source ? (
                           <span
@@ -186,7 +191,11 @@ export default function EmailPage() {
                     )}
                     <td className="px-4 py-3 font-mono text-xs text-slate-500">
                       {c.createdAt
-                        ? new Date(c.createdAt).toLocaleDateString("en-IE", {
+                        ? new Date(
+                            c.createdAt.includes("T")
+                              ? c.createdAt
+                              : c.createdAt.replace(" ", "T") + "Z"
+                          ).toLocaleDateString("en-IE", {
                             timeZone: "Europe/Athens",
                           })
                         : "—"}
@@ -219,7 +228,7 @@ function PageHeader() {
         </Link>
       </div>
       <p className="font-body mt-1 text-slate-400">
-        EspoCRM newsletter subscribers and CRM contacts.
+        EspoCRM newsletter subscribers, CRM contacts, and emailable leads.
       </p>
     </div>
   );
