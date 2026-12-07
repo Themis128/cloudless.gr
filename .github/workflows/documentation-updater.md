@@ -97,6 +97,10 @@ You are the documentation maintenance agent for `cloudless.gr`. Your job is to k
 - GitHub **writes / completion**: use only the `safeoutputs` CLI (e.g. `safeoutputs create_issue --help`, `safeoutputs noop --message "..."`).
 - Prefer one successful `safeoutputs` call at the end. If nothing to do, call `noop` once — do not open tracker issues for no-ops.
 
+## Completion contract
+
+The run is COMPLETE when the mission reaches a deliberate terminal outcome — including negative outcomes: nothing to do (`noop` once), the target already current, diagnostics or inputs unreachable (report that state as the outcome), empty inventory, or quota/rate-limit exhaustion (`noop` explaining it). Deliberate scope cuts are COMPLETE too. Call `report_incomplete` ONLY when a hard error prevented the mission's core evaluation from happening at all — you never got to inspect the input, or a tool outage blocked every read. Never call `report_incomplete` for empty results, negative findings, quota exhaustion, or partial-but-deliberate outcomes — those are successful runs. An incomplete report never carries an empty message; if you must call it, say exactly what blocked the mission.
+
 ## Guardrails
 
 - Do not rewrite docs for style alone.
