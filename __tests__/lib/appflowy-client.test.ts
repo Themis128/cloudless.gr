@@ -875,7 +875,8 @@ describe("writes", () => {
     expect(await m.updateViewName("w", "v", "[Draft] X")).toBe(true);
     const init = mockFetch.mock.calls[0]![1] as RequestInit;
     expect(init.method).toBe("PATCH");
-    expect(JSON.parse(init.body as string)).toEqual({ view_id: "v", name: "[Draft] X" });
+    expect(String(mockFetch.mock.calls[0]![0])).toContain("/page-view/v");
+    expect(JSON.parse(init.body as string)).toEqual({ name: "[Draft] X" });
     mockFetch.mockResolvedValueOnce(jsonRes("e", 403));
     expect(await m.updateViewName("w", "v", "N")).toBe(false);
     expect(await (await load({})).updateViewName("w", "v", "N")).toBe(false);
