@@ -170,7 +170,10 @@ incomplete because: findings were oversized and left open (that is correct
 output, not failure), new threads appeared after your pushes (next run's job),
 a PR merged mid-run making your context stale (verify state, count it done),
 or the remaining inventory is bot-skip categories. Report INCOMPLETE only when
-you ran out of budget with a thread-bearing PR entirely untouched.
+you ran out of budget with a thread-bearing PR entirely untouched. Budget
+exhaustion mid-PR is still COMPLETE as long as every thread you examined got
+a deliberate decision (fix pushed, or skip-left-open stated) — the 8-minute
+cap in Section 5 is a per-PR scope limit, not a failure condition.
 
 Partial states: a PR where you decided (fixed or deliberately skipped) some
 threads but ran out of budget before deciding the rest still counts as
