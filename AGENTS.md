@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Tech Stack
 
-- **Framework:** Next.js 15.5.x (App Router, React 19, Turbopack)
+- **Framework:** Next.js 16.5.x (App Router, React 19, Turbopack)
 - **Styling:** Tailwind CSS 4 with `@theme inline` custom tokens
 - **3D:** @react-three/fiber + @react-three/drei + three.js
 - **Animation:** GSAP (ScrollTrigger) + Lenis smooth scroll
