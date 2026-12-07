@@ -305,7 +305,9 @@ export async function replaceCmsPage(
   if (!archived) {
     // The replacement exists but the original is still live — surfacing the
     // failure beats silently leaving two live pages diverging.
-    console.error(`[cms-write] replacement created but archive rename failed for ${viewId}`);
+    console.error(
+      `[cms-write] replacement created but archive rename failed for ${viewId.replace(/[\r\n]/g, " ")}`
+    );
     return null;
   }
   return { view_id: created.view_id };

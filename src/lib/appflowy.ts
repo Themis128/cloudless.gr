@@ -177,8 +177,13 @@ async function callThrowing<T>(
 
 export async function isAppFlowyConfigured(): Promise<boolean> {
   try {
-    await getAppFlowyConfig();
-    return true;
+    const cfg = await getAppFlowyConfig();
+    // Config presence is not enough: with only APPFLOWY_JWT_SECRET set, every
+    // call still fails because signServiceJwt needs the user uuid + email for
+    // the deployed GoTrue. "Configured" must mean a bearer token is resolvable
+    // — structurally, without a network probe: either the user-login path has
+    // credentials or the service-JWT triple is complete.
+    return Boolean((cfg.email && cfg.password) || (cfg.jwtSecret && cfg.userUuid && cfg.email));
   } catch {
     return false;
   }
