@@ -31,8 +31,8 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
     <div className="rounded-xl border border-slate-800 p-4">
       <h2 className="font-heading text-sm font-semibold text-white">Audience segments</h2>
       <p className="mt-1 font-mono text-[11px] text-slate-500">
-        Live from EspoCRM — reclassifies automatically as leads join or leave. Untouched =
-        CRM status still New; Dead leads are excluded from nurture coverage.
+        Live from EspoCRM — reclassifies automatically as leads join or leave. Untouched = CRM
+        status still New; Dead leads are excluded from nurture coverage.
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         {(
