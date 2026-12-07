@@ -275,6 +275,11 @@ export async function replaceCmsPage(
   if (!index) return null;
   const old = index.views.find((v) => v.view_id === viewId);
   if (!old) return { notFound: true };
+  // Only replace a live page of this surface — a stale or already-archived
+  // target must not spawn a live duplicate.
+  if (!old.name.startsWith(`${spec.prefix} `) || old.name.startsWith(ARCHIVED_PREFIX)) {
+    return { notFound: true };
+  }
 
   const newViewId = randomUUID();
   const created = await createPage(workspaceId, {
@@ -288,7 +293,13 @@ export async function replaceCmsPage(
   if (!created) return null;
 
   const stripped = old.name.replace(/^\[[A-Za-z]+\]\s*/, "").trim();
-  await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
+  const archived = await updateViewName(workspaceId, viewId, `${ARCHIVED_PREFIX} ${stripped}`);
+  if (!archived) {
+    // The replacement exists but the original is still live — surfacing the
+    // failure beats silently leaving two live pages diverging.
+    console.error(`[cms-write] replacement created but archive rename failed for ${viewId}`);
+    return null;
+  }
   return { view_id: created.view_id };
 }
 

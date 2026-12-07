@@ -138,12 +138,11 @@ export function createAppFlowyAdminHandlers(opts: {
 
     if (!write) return appflowyWriteNotImplemented(surface);
 
-    const workspaceId = await primaryWorkspaceId();
-    if (!workspaceId) {
-      return NextResponse.json({ error: notConfigured }, { status: 503 });
-    }
-
     try {
+      const workspaceId = await primaryWorkspaceId();
+      if (!workspaceId) {
+        return NextResponse.json({ error: notConfigured }, { status: 503 });
+      }
       const result = await archiveCmsPage(workspaceId, pageId);
       if (result === null) {
         return NextResponse.json({ error: writeFailed }, { status: 502 });

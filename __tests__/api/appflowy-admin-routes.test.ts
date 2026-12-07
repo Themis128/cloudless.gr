@@ -220,6 +220,48 @@ describe("shared CMS handlers (faqs surface)", () => {
       "[Archived] Existing?"
     );
   });
+
+  it("PATCH/DELETE refuse already-archived targets — no duplicate live pages", async () => {
+    mockWriteLane();
+    appflowy.getWorkspaceFolder.mockResolvedValue({
+      view_id: "root1",
+      name: "workspace",
+      has_children: true,
+      children: [
+        {
+          view_id: "folder-faqs",
+          name: "FAQs",
+          has_children: true,
+          children: [
+            { view_id: "faq-arch", name: "[Archived] Old?", layout: 0 },
+            { view_id: "faq-foreign", name: "[Service] Not a faq", layout: 0 },
+          ],
+        },
+      ],
+    });
+    // archived target -> notFound on both lanes
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "faq-arch", question: "q?" }, "PATCH"))).status
+    ).toBe(404);
+    expect(
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=faq-arch`, { method: "DELETE" }))).status
+    ).toBe(404);
+    // wrong-prefix target -> notFound on replace
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "faq-foreign", question: "q?" }, "PATCH")))
+        .status
+    ).toBe(404);
+    expect(appflowy.createPage).not.toHaveBeenCalled();
+  });
+
+  it("PATCH surfaces failure when the archive rename fails", async () => {
+    mockWriteLane();
+    appflowy.updateViewName.mockResolvedValue(false);
+    const res = await faqsPatch(
+      post(`${B}/faqs`, { pageId: "faq-existing", question: "Edited?" }, "PATCH")
+    );
+    expect(res.status).toBe(502);
+  });
 });
 
 describe("appflowy search", () => {

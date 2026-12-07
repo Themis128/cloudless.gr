@@ -395,8 +395,15 @@ const CMS_FIELD_KEYS = [
   "Features",
   "Industry",
   "Summary",
+  "Services",
   "Company",
   "Service",
+  "Metric1Label",
+  "Metric1Value",
+  "Metric2Label",
+  "Metric2Value",
+  "Metric3Label",
+  "Metric3Value",
   "Featured",
   "Published",
   "Excerpt",
@@ -422,6 +429,9 @@ const CMS_FIELD_KEYS = [
 // Keys whose values are short scalars/tokens — eligible for the tail-delta
 // fallback when no `'` terminator follows the value in the collab blob.
 const SCALAR_CMS_KEYS = new Set<string>([
+  "Metric1Value",
+  "Metric2Value",
+  "Metric3Value",
   "Featured",
   "Published",
   "Status",
