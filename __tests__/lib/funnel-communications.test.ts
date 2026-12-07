@@ -103,4 +103,20 @@ describe("buildLeadCommunications", () => {
     const out = buildLeadCommunications([{ id: "z", status: "New" }], []);
     expect(out[0].name).toBe("(unnamed)");
   });
+
+  it("skips parentless notes and orders both touched-touched and touched-untouched pairs", () => {
+    const leads = [
+      { id: "t1", firstName: "Touched", lastName: "One", status: "In Process" },
+      { id: "u1", firstName: "Zulu", lastName: "Lead", status: "New" },
+      { id: "t2", firstName: "Touched", lastName: "Two", status: "New" },
+    ];
+    const notes = [
+      { post: "parentless note — skipped", createdAt: "2026-12-07T00:00:00Z" },
+      { parentId: "t1", post: "email a", createdAt: "2026-12-07T10:00:00Z" },
+      { parentId: "t2", post: "email b", createdAt: "2026-12-06T10:00:00Z" },
+    ];
+    const out = buildLeadCommunications(leads, notes);
+    expect(out.map((c) => c.leadId)).toEqual(["t1", "t2", "u1"]);
+    expect(out[2].touchCount).toBe(0);
+  });
 });
