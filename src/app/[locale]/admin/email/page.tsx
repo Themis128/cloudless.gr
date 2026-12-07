@@ -191,7 +191,11 @@ export default function EmailPage() {
                     )}
                     <td className="px-4 py-3 font-mono text-xs text-slate-500">
                       {c.createdAt
-                        ? new Date(c.createdAt).toLocaleDateString("en-IE", {
+                        ? new Date(
+                            c.createdAt.includes("T")
+                              ? c.createdAt
+                              : c.createdAt.replace(" ", "T") + "Z"
+                          ).toLocaleDateString("en-IE", {
                             timeZone: "Europe/Athens",
                           })
                         : "—"}
