@@ -108,12 +108,15 @@ describe("getServices — configured", () => {
     expect(services[0].slug).toBe("cloud-audit");
   });
 
-  it("stops feature collection at blank lines", async () => {
+  it("collects single-newline continuations up to the next field line", async () => {
+    // Blank lines no longer terminate the list: collab-JSON rendering (the
+    // primary read path) blank-separates every paragraph block, so genuine
+    // list items arrive blank-separated. Field lines still terminate.
     listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] S" }]);
     extractDocText.mockResolvedValue(
-      ["**Features**: one", "two", "", "stray body text"].join("\n")
+      ["**Features**: one", "two", "", "three after blank", "**CTA**: Book"].join("\n")
     );
-    expect((await getServices())[0].features).toEqual(["one", "two"]);
+    expect((await getServices())[0].features).toEqual(["one", "two", "three after blank"]);
   });
 
   it("returns no features when the Features key is absent", async () => {
@@ -173,13 +176,25 @@ describe("parseListField — migrated multi-line Features", () => {
     ]);
   });
 
-  it("stops at blank lines and underscore meta lines", async () => {
+  it("tolerates blank lines between items (collab-JSON paragraph spacing)", async () => {
+    // renderCollabJsonDocument separates every paragraph block with a blank
+    // line — migrated one-item-per-line lists arrive blank-line-separated
     listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Blank" }]);
     extractDocText.mockResolvedValue(
-      ["**Features**: only-first", "", "stray text after blank"].join("\n")
+      ["**Features**: first", "", "second", "", "third", "", "**Price**: €100"].join("\n")
     );
     const services = await getServices();
-    expect(services[0].features).toEqual(["only-first"]);
+    expect(services[0].features).toEqual(["first", "second", "third"]);
+    expect(services[0].price).toBe("€100");
+  });
+
+  it("stops at underscore meta lines", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Meta" }]);
+    extractDocText.mockResolvedValue(
+      ["**Features**: item", "_edited 2026-01-01", "unreached"].join("\n")
+    );
+    const services = await getServices();
+    expect(services[0].features).toEqual(["item"]);
   });
 
   it("handles an empty Features line followed by list items", async () => {
