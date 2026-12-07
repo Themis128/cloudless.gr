@@ -20,7 +20,7 @@
  *   }
  *
  * Auth: `x-n8n-trigger-secret` header checked against SSM
- *       `NOTION_WEBHOOK_SECRET` (reused — it's a shared "internal" secret).
+ *       `ADMIN_ALERT_SECRET` (the shared internal secret).
  *
  * Returns 200 with the n8n execution-trigger response, OR 502 on n8n
  * failure, OR 503 when n8n isn't configured (graceful — operator may not
@@ -29,6 +29,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { triggerWorkflowByWebhookPath } from "@/lib/n8n";
 import { getConfig } from "@/lib/ssm-config";
+import { internalWebhookAuthorized } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -41,18 +42,8 @@ const NAME_TO_SSM_KEY: Record<string, keyof Awaited<ReturnType<typeof getConfig>
   "newsletter-nurture": "N8N_WORKFLOW_NEWSLETTER_NURTURE_ID",
 };
 
-async function verifySecret(req: NextRequest): Promise<boolean> {
-  const cfg = await getConfig();
-  const expected = cfg.NOTION_WEBHOOK_SECRET;
-  if (!expected) return false;
-  const got = req.headers.get("x-n8n-trigger-secret");
-  if (!got || got.length !== expected.length) return false;
-  const { timingSafeEqual } = await import("node:crypto");
-  return timingSafeEqual(Buffer.from(got, "utf8"), Buffer.from(expected, "utf8"));
-}
-
 export async function POST(req: NextRequest) {
-  if (!(await verifySecret(req))) {
+  if (!(await internalWebhookAuthorized(req, "x-n8n-trigger-secret"))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

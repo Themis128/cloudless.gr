@@ -958,19 +958,31 @@ async function shouldDropCachedDocument(
   return extraction !== "collab-json";
 }
 
+// Lines written into every page by the Notion→AppFlowy migration. They are
+// metadata noise for readers and must not render on public surfaces.
+const MIGRATION_FOOTER_RE =
+  /^_(?:Notion page ID:|Source:\s*https?:\/\/[^\s]*notion\.|Created:\s*\d{4}-\d{2}-\d{2}T)[^\n]*_\s*$/gim;
+
+function stripMigrationFooters(markdown: string): string {
+  const stripped = markdown.replace(MIGRATION_FOOTER_RE, "");
+  return (stripped === markdown ? stripped : stripped.replace(/\n{3,}/g, "\n\n")).trim();
+}
+
 export async function extractDocText(doc: unknown): Promise<string> {
   try {
     const data = doc as { text?: string; content?: unknown[] };
-    if (data.text) return data.text;
+    if (data.text) return stripMigrationFooters(data.text);
     if (Array.isArray(data.content)) {
-      return data.content
-        .map((c) => {
-          if (typeof c === "string") return c;
-          if (c && typeof c === "object" && "text" in c)
-            return String((c as { text: unknown }).text);
-          return "";
-        })
-        .join("\n");
+      return stripMigrationFooters(
+        data.content
+          .map((c) => {
+            if (typeof c === "string") return c;
+            if (c && typeof c === "object" && "text" in c)
+              return String((c as { text: unknown }).text);
+            return "";
+          })
+          .join("\n")
+      );
     }
     return "";
   } catch {

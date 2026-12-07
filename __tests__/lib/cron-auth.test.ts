@@ -9,7 +9,12 @@ vi.mock("@/lib/ssm-config", () => ({
   getConfig: mockGetConfig,
 }));
 
-import { safeEqual, isCronAuthorized, cronUnauthorized } from "@/lib/cron-auth";
+import {
+  safeEqual,
+  isCronAuthorized,
+  cronUnauthorized,
+  internalWebhookAuthorized,
+} from "@/lib/cron-auth";
 
 function makeReq(auth?: string): NextRequest {
   return new NextRequest("http://localhost/api/cron", {
@@ -77,5 +82,58 @@ describe("cronUnauthorized", () => {
     expect(res.status).toBe(401);
     const body = await res.json();
     expect(body.error).toBe("Unauthorized");
+  });
+});
+
+describe("internalWebhookAuthorized", () => {
+  const HDR = "x-mqtt-publish-secret";
+  const reqWith = (v?: string) =>
+    new NextRequest("http://localhost/api/webhooks/mqtt/publish", {
+      headers: v ? { [HDR]: v } : {},
+    });
+
+  beforeEach(() => {
+    delete process.env.NOTION_WEBHOOK_SECRET;
+  });
+
+  it("accepts the canonical ADMIN_ALERT_SECRET value", async () => {
+    mockGetConfig.mockResolvedValue({ ADMIN_ALERT_SECRET: "admin-sec" });
+    expect(await internalWebhookAuthorized(reqWith("admin-sec"), HDR)).toBe(true);
+  });
+
+  it("accepts the CONTENT_WEBHOOK_SECRET fallback", async () => {
+    mockGetConfig.mockResolvedValue({ CONTENT_WEBHOOK_SECRET: "content-sec" });
+    expect(await internalWebhookAuthorized(reqWith("content-sec"), HDR)).toBe(true);
+  });
+
+  it("accepts CONTENT_WEBHOOK_SECRET even when ADMIN_ALERT_SECRET is also set", async () => {
+    mockGetConfig.mockResolvedValue({
+      ADMIN_ALERT_SECRET: "admin-sec",
+      CONTENT_WEBHOOK_SECRET: "content-sec",
+    });
+    expect(await internalWebhookAuthorized(reqWith("content-sec"), HDR)).toBe(true);
+    expect(await internalWebhookAuthorized(reqWith("admin-sec"), HDR)).toBe(true);
+  });
+
+  it("accepts the deprecated NOTION_WEBHOOK_SECRET env value during transition", async () => {
+    mockGetConfig.mockResolvedValue({ ADMIN_ALERT_SECRET: "admin-sec" });
+    process.env.NOTION_WEBHOOK_SECRET = "legacy-sec";
+    expect(await internalWebhookAuthorized(reqWith("legacy-sec"), HDR)).toBe(true);
+  });
+
+  it("rejects a value matching no configured secret", async () => {
+    mockGetConfig.mockResolvedValue({ ADMIN_ALERT_SECRET: "admin-sec" });
+    process.env.NOTION_WEBHOOK_SECRET = "legacy-sec";
+    expect(await internalWebhookAuthorized(reqWith("wrong"), HDR)).toBe(false);
+  });
+
+  it("rejects when the header is missing", async () => {
+    mockGetConfig.mockResolvedValue({ ADMIN_ALERT_SECRET: "admin-sec" });
+    expect(await internalWebhookAuthorized(reqWith(), HDR)).toBe(false);
+  });
+
+  it("rejects when no secret is configured at all", async () => {
+    mockGetConfig.mockResolvedValue({});
+    expect(await internalWebhookAuthorized(reqWith("any"), HDR)).toBe(false);
   });
 });

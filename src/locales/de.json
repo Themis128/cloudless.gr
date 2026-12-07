@@ -815,7 +815,7 @@
       "Individuelles Design — keine Themes oder Templates",
       "Next.js + Tailwind, voll responsiv",
       "Standardmäßig WCAG-AA-barrierefrei",
-      "CMS-Integration (Notion / Sanity / Contentful)",
+      "CMS-Integration (AppFlowy)",
       "Analytics- + CRM-Anbindung (EspoCRM, Meta Pixel)"
     ],
     "s5StatLabels": ["Time to Interactive", "Lighthouse-Score", "AA-Konform", "Ø Launch"],

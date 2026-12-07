@@ -68,7 +68,6 @@ SKIP_FOR_BRAND = {
     "Skroutz",
     "BestPrice",
     "Meta Pixel",
-    "Notion",
     "Lambda",
     "DynamoDB",
     "Insight Tag",

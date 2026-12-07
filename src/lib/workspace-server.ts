@@ -40,7 +40,7 @@ export interface Workspace {
    *  so each workspace sees only its own connected channels. Created/edited
    *  via the workspaces PATCH route. */
   postizGroupId?: string;
-  /** Optional Notion tag string written into the `WorkspaceID` column on
+  /** Legacy tag string (name predates the AppFlowy cutover) written into the `WorkspaceID` column on
    *  content-calendar rows. When set, the calendar API filters its query by
    *  this id so each workspace sees only its own calendar items. */
   notionTag?: string;

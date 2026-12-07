@@ -23,3 +23,33 @@ export async function isCronAuthorized(request: NextRequest): Promise<boolean> {
 export function cronUnauthorized(): NextResponse {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
+
+/**
+ * All accepted internal-webhook secret values: canonical + CONTENT fallback +
+ * DEPRECATED pre-rename NOTION_WEBHOOK_SECRET env value (legacy senders).
+ * Use this wherever a presented token is verified.
+ */
+export function internalWebhookSecrets(cfg: {
+  ADMIN_ALERT_SECRET?: string;
+  CONTENT_WEBHOOK_SECRET?: string;
+}): string[] {
+  return [
+    cfg.ADMIN_ALERT_SECRET,
+    cfg.CONTENT_WEBHOOK_SECRET,
+    process.env.NOTION_WEBHOOK_SECRET,
+  ].filter((s): s is string => Boolean(s));
+}
+
+/**
+ * Header-secret check for internal webhooks: compares the named header
+ * against internalWebhookSecrets() with a timing-safe comparison.
+ */
+export async function internalWebhookAuthorized(
+  req: NextRequest,
+  headerName: string
+): Promise<boolean> {
+  const cfg = await getConfig();
+  const got = req.headers.get(headerName);
+  if (!got) return false;
+  return internalWebhookSecrets(cfg).some((expected) => safeEqual(got, expected));
+}

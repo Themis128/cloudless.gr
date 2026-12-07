@@ -21,7 +21,6 @@ describe("POST /api/webhooks/kuma", () => {
     vi.useRealTimers();
     mockGetConfig.mockResolvedValue({
       ADMIN_ALERT_SECRET: "test-secret",
-      NOTION_WEBHOOK_SECRET: "",
     });
     mockPost.mockResolvedValue(true);
     const mod = await import("@/app/api/webhooks/kuma/route");
@@ -60,6 +59,23 @@ describe("POST /api/webhooks/kuma", () => {
     expect(payload.text).toContain("DOWN");
   });
 
+  it("posts to Slack on valid ?token= query param", async () => {
+    const { POST } = await import("@/app/api/webhooks/kuma/route");
+    const res = await POST(
+      new NextRequest("http://localhost/api/webhooks/kuma?token=test-secret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          msg: "[cloudless.gr] [DOWN] timeout",
+          monitor: { name: "cloudless.gr /api/health", url: "https://cloudless.gr/api/health" },
+          heartbeat: { status: 0 },
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(mockPost).toHaveBeenCalled();
+  });
+
   it("buffers DNS EAI_AGAIN downs instead of posting per monitor", async () => {
     vi.useFakeTimers();
     const { POST } = await import("@/app/api/webhooks/kuma/route");
@@ -90,38 +106,48 @@ describe("POST /api/webhooks/kuma", () => {
   });
 
   it("returns 503 when no webhook secret is configured", async () => {
-    mockGetConfig.mockResolvedValueOnce({ ADMIN_ALERT_SECRET: "", NOTION_WEBHOOK_SECRET: "" });
+    mockGetConfig.mockResolvedValueOnce({ ADMIN_ALERT_SECRET: "" });
     const mod = await import("@/app/api/webhooks/kuma/route");
-    const res = await mod.POST(new NextRequest("http://localhost/api/webhooks/kuma", {
-      method: "POST",
-      headers: { authorization: "Bearer whatever" },
-      body: "{}",
-    }));
+    const res = await mod.POST(
+      new NextRequest("http://localhost/api/webhooks/kuma", {
+        method: "POST",
+        headers: { authorization: "Bearer whatever" },
+        body: "{}",
+      })
+    );
     expect(res.status).toBe(503);
   });
 
   it("returns 400 on malformed JSON", async () => {
     const mod = await import("@/app/api/webhooks/kuma/route");
-    const res = await mod.POST(new NextRequest("http://localhost/api/webhooks/kuma", {
-      method: "POST",
-      headers: { authorization: "Bearer test-secret" },
-      body: "{bad json",
-    }));
+    const res = await mod.POST(
+      new NextRequest("http://localhost/api/webhooks/kuma", {
+        method: "POST",
+        headers: { authorization: "Bearer test-secret" },
+        body: "{bad json",
+      })
+    );
     expect(res.status).toBe(400);
   });
 
   it("maps PENDING and MAINTENANCE heartbeat statuses into the post title", async () => {
     const mod = await import("@/app/api/webhooks/kuma/route");
-    for (const [status, label] of [[2, "PENDING"], [3, "MAINTENANCE"], [9, "UNKNOWN"]] as const) {
-      const res = await mod.POST(new NextRequest("http://localhost/api/webhooks/kuma", {
-        method: "POST",
-        headers: { authorization: "Bearer test-secret" },
-        body: JSON.stringify({
-          monitor: { name: `m-${status}`, url: "https://x.gr" },
-          heartbeat: { status },
-          msg: "",
-        }),
-      }));
+    for (const [status, label] of [
+      [2, "PENDING"],
+      [3, "MAINTENANCE"],
+      [9, "UNKNOWN"],
+    ] as const) {
+      const res = await mod.POST(
+        new NextRequest("http://localhost/api/webhooks/kuma", {
+          method: "POST",
+          headers: { authorization: "Bearer test-secret" },
+          body: JSON.stringify({
+            monitor: { name: `m-${status}`, url: "https://x.gr" },
+            heartbeat: { status },
+            msg: "",
+          }),
+        })
+      );
       expect(res.status).toBe(200);
       const post = mockPost.mock.calls.at(-1)![0] as { text?: string; title?: string };
       const serialized = JSON.stringify(post);

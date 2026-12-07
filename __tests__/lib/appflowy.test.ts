@@ -62,6 +62,18 @@ describe("extractDocText", () => {
   it("returns empty string for empty content array", async () => {
     expect(await extractDocText({ content: [] })).toBe("");
   });
+
+  it("strips Notion-era migration footer lines", async () => {
+    const doc = {
+      text: "**Category**: Architecture\n\nBody text here.\n\n_Notion page ID: 157ceb35-d0b4-4661-a6c6-7798f6d87e7b_\n\n_Created: 2025-04-10T12:00:00.000Z_\n\n_Source: https://www.notion.so/page-abc_",
+    };
+    expect(await extractDocText(doc)).toBe("**Category**: Architecture\n\nBody text here.");
+  });
+
+  it("keeps non-migration Created/Source lines", async () => {
+    const doc = { text: "_Created: June 2024_\n_Source: internal wiki_" };
+    expect(await extractDocText(doc)).toBe("_Created: June 2024_\n_Source: internal wiki_");
+  });
 });
 
 describe("markdownToHtml", () => {
