@@ -160,6 +160,18 @@ finding), then `resolve_pull_request_review_thread`. Never resolve silently.
   per run is enough; the next hourly run handles the next round. Do not chase
   convergence inside a single run.
 
+### 6. Completion contract (read before finishing)
+
+Report COMPLETE when you have processed every eligible thread-bearing PR this
+round — "processed" means each unresolved bot thread got exactly one of: a
+pushed fix + evidence reply + resolution, or a deliberate skip-left-open. A run
+that fixes one PR and correctly skips everything else is COMPLETE. Never report
+incomplete because: findings were oversized and left open (that is correct
+output, not failure), new threads appeared after your pushes (next run's job),
+a PR merged mid-run making your context stale (verify state, count it done),
+or the remaining inventory is bot-skip categories. Report INCOMPLETE only when
+you ran out of budget with a thread-bearing PR entirely untouched.
+
 ## Known reference facts
 
 - AppFlowy rename endpoint: `PATCH /api/workspace/{ws}/page-view/{viewId}`
