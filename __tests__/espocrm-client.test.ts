@@ -296,6 +296,12 @@ describe("list helpers + clampLimit", () => {
     expect(await listAllContacts()).toEqual([]);
   });
 
+  it("listAllContacts returns [] when EspoCRM is not configured", async () => {
+    mockGetIntegrations.mockResolvedValue({});
+    const { listAllContacts } = await lib();
+    expect(await listAllContacts()).toEqual([]);
+  });
+
   it("listAllLeads paginates the full Lead entity with the inbox select", async () => {
     const page1 = Array.from({ length: 100 }, (_, i) => ({ id: `l${i}` }));
     mockFetch
@@ -311,8 +317,14 @@ describe("list helpers + clampLimit", () => {
     expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
   });
 
-  it("listAllLeads returns [] when the API fails", async () => {
+  it("listAllLeads surfaces genuine API outages (throws)", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ err: 1 }, 500));
+    const { listAllLeads } = await lib();
+    await expect(listAllLeads()).rejects.toThrow(/list page.*500/);
+  });
+
+  it("listAllLeads returns [] when EspoCRM is not configured", async () => {
+    mockGetIntegrations.mockResolvedValue({});
     const { listAllLeads } = await lib();
     expect(await listAllLeads()).toEqual([]);
   });
