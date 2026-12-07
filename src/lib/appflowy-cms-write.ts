@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { revalidateTag } from "next/cache";
 import {
   createPage,
   updateViewName,
@@ -33,6 +34,8 @@ export interface CmsWriteSpec {
   folderNames: string[];
   /** Serialize a full admin form body into "Key: value" content lines. */
   serialize: (body: Record<string, unknown>) => string[];
+  /** unstable_cache tag of the public lister, revalidated after writes. */
+  cacheTag?: string;
 }
 
 type Body = Record<string, unknown>;
@@ -47,8 +50,16 @@ type Body = Record<string, unknown>;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim() : null;
 
-const num = (v: unknown): string | null =>
-  typeof v === "number" && Number.isFinite(v) ? String(v) : null;
+const num = (v: unknown): string | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  // Admin form inputs submit strings — a numeric string like "5" is a
+  // legitimate rating/order and must not be silently dropped (sentry).
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) return String(n);
+  }
+  return null;
+};
 
 const list = (v: unknown, sep: string): string | null => {
   if (!Array.isArray(v)) return null;
@@ -160,6 +171,7 @@ export const TESTIMONIAL_WRITE_SPEC: CmsWriteSpec = {
   titleField: "name",
   folderNames: ["General"],
   serialize: serializeTestimonial,
+  cacheTag: "appflowy-testimonials",
 };
 
 // --- folder walk -------------------------------------------------------------
@@ -358,15 +370,35 @@ export function cmsSpecWrites(spec: CmsWriteSpec): {
   ) => Promise<{ view_id?: string } | { notFound: true } | { conflict: true } | null>;
   archive: (pageId: string) => Promise<{ archived: true } | { notFound: true } | null>;
 } {
+  // Public listers cache behind unstable_cache tags — without revalidation a
+  // write is invisible on the site until the revalidate window expires.
+  const revalidate = () => {
+    if (!spec.cacheTag) return;
+    try {
+      revalidateTag(spec.cacheTag, "max");
+    } catch {
+      // Outside a request context revalidation is unavailable; the tag
+      // window bounds staleness either way.
+    }
+  };
   return {
-    create: (body) => createCmsPage(spec, body as Body),
-    update: (pageId, body) => replaceCmsPage(spec, pageId, body as Body),
+    create: async (body) => {
+      const result = await createCmsPage(spec, body as Body);
+      if (result && "view_id" in result) revalidate();
+      return result;
+    },
+    update: async (pageId, body) => {
+      const result = await replaceCmsPage(spec, pageId, body as Body);
+      if (result && "view_id" in result) revalidate();
+      return result;
+    },
     archive: async (pageId) => {
       const workspaceId = await primaryWorkspaceId();
       if (!workspaceId) return null;
       const result = await archiveCmsPage(workspaceId, pageId, spec);
       if (result === null) return null;
       if ("notFound" in result) return result;
+      revalidate();
       return { archived: true as const };
     },
   };
