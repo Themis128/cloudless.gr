@@ -22,11 +22,11 @@ export async function GET(request: NextRequest) {
 
   try {
     if (tab === "subscribers") {
-      // Newsletter subscribers: EspoCRM Contacts whose leadSource equals
-      // "newsletter_signup" (same string the EspoCRM import used, preserved
-      // by lib/espocrm.ts upsertContact). searchContacts handles the
-      // EspoCRM `where[…]` syntax.
-      const data = await searchContacts("leadSource", "newsletter_signup");
+      // Newsletter subscribers: EspoCRM Contacts with leadSource = "Email" —
+      // the convention setNewsletterStatus writes and countNewsletterSubscribers /
+      // listNewsletterSubscribers read. (This endpoint previously searched the
+      // never-written literal "newsletter_signup", so the surface showed 0 forever.)
+      const data = await searchContacts("leadSource", "Email");
       return NextResponse.json({
         contacts: data.results.slice(0, limit),
         total: data.total,
