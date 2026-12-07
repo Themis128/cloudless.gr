@@ -37,7 +37,15 @@ export interface CmsWriteSpec {
 
 type Body = Record<string, unknown>;
 
-const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+// CMS pages are line-oriented metadata: `Key: value` one paragraph per line,
+// and the read side (promoteCmsHeaderFields + parseField regexes) treats a
+// newline as the end of both the value and potentially the whole header
+// block. A multi-line value would truncate at its first line AND close the
+// header early, dropping every subsequent field — collapse whitespace at
+// the write boundary so the round-trip is lossless for what the format can
+// actually hold.
+const str = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim() : null;
 
 const num = (v: unknown): string | null =>
   typeof v === "number" && Number.isFinite(v) ? String(v) : null;
