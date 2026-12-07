@@ -99,6 +99,20 @@ describe("appflowy-forms", () => {
     expect(await listSubmissions()).toEqual([]);
   });
 
+  it("strips forged lifecycle markers from user names at the write boundary", async () => {
+    // bracket characters are stripped from user names entirely — a bracketed
+    // prefix would otherwise sit exactly where statusFromTitle parses
+    // [In Review]/[Done], and even an all-bracket name can't restore it
+    await saveSubmission({ name: "[Done] Mallory", email: "m@x", message: "hi" });
+    const title = appflowy.createPage.mock.calls[0][1].name as string;
+    expect(title).toBe("[Contact] Done Mallory - m@x");
+    expect(title).not.toContain("[Done]");
+
+    // a plain name passes through untouched
+    await saveSubmission({ name: "Alice A", email: "a@x", message: "hi" });
+    expect(appflowy.createPage.mock.calls[1][1].name).toBe("[Contact] Alice A - a@x");
+  });
+
   it("prefers the General child view, falls back to first child then root", async () => {
     await saveSubmission({ name: "n", email: "e@x", message: "m" });
     expect(appflowy.createPage).toHaveBeenCalledWith(
@@ -156,7 +170,7 @@ describe("appflowy-forms", () => {
 
   it("lists, parses and sorts submissions; skips bad docs", async () => {
     appflowy.listAllViewsDeep.mockResolvedValue([
-      { view_id: "v1", name: "[Contact] A", last_edited_time: "2026-01-02" },
+      { view_id: "v1", name: "[Contact] [Done] A", last_edited_time: "2026-01-02" },
       { view_id: "v2", name: "[Subscribe] B", last_edited_time: "2026-01-01" },
       { view_id: "v3", name: "not a submission", last_edited_time: "" },
       { view_id: "v4", name: "[Contact] bad", last_edited_time: "" },
