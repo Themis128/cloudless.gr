@@ -311,6 +311,29 @@ describe("generateInsights admin-AI call", () => {
     });
   });
 
+  it("exhausts the shared AI budget and skips later sections' insights", async () => {
+    vi.useFakeTimers();
+    generateAdminAiTextMock.mockReturnValue(new Promise(() => {}));
+    isActiveCampaignConfiguredMock.mockResolvedValue(true);
+    getEmailStatsMock.mockResolvedValue({ totalContacts: 1 });
+    const { POST } = await import("@/app/api/admin/reports/generate/route");
+    const resPromise = POST(
+      makePost("/api/admin/reports/generate", {
+        clientName: "Budget Co",
+        dateStart: "2026-04-01",
+        dateEnd: "2026-04-30",
+        includeSections: ["pipeline", "email"],
+      })
+    );
+    await vi.advanceTimersByTimeAsync(21_000);
+    const res = await resPromise;
+    vi.useRealTimers();
+    expect(res.status).toBe(201);
+    const { report } = await res.json();
+    expect(report.sections).toHaveLength(2);
+    expect(report.sections.every((s: { insights: string }) => s.insights === "")).toBe(true);
+  });
+
   it("returns empty insights when the AI call throws", async () => {
     generateAdminAiTextMock.mockRejectedValue(new Error("network down"));
     const { POST } = await import("@/app/api/admin/reports/generate/route");
