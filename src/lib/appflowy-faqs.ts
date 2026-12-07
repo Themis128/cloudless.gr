@@ -22,7 +22,7 @@ export type { Faq, FaqCategory, FaqInput } from "./cms-static";
 export { staticFaqs } from "./cms-static";
 
 /** AppFlowy FAQ entry — Notion `Faq` plus AppFlowy-specific editorial fields. */
-interface AppFlowyFaq extends Faq {
+export interface AppFlowyFaq extends Faq {
   published: boolean;
   order?: number;
   /** ISO timestamp of the AppFlowy view's last edit — used for stable ordering. */
