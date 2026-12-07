@@ -21,10 +21,20 @@ describe("groupBy", () => {
     // @ts-expect-error — deliberately deleting the native implementation
     Object.groupBy = undefined;
     const out = groupBy(
-      [{ k: "a", v: 1 }, { k: "b", v: 2 }, { k: "a", v: 3 }],
+      [
+        { k: "a", v: 1 },
+        { k: "b", v: 2 },
+        { k: "a", v: 3 },
+      ],
       (x) => x.k
     );
-    expect(out).toEqual({ a: [{ k: "a", v: 1 }, { k: "a", v: 3 }], b: [{ k: "b", v: 2 }] });
+    expect(out).toEqual({
+      a: [
+        { k: "a", v: 1 },
+        { k: "a", v: 3 },
+      ],
+      b: [{ k: "b", v: 2 }],
+    });
     expect(groupBy([], (x: number) => x)).toEqual({});
   });
 });
