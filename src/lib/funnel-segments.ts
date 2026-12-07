@@ -12,9 +12,11 @@
  * strategy forbids crossing streams. `emailable_total` is the cross-cutting
  * count of routable mailboxes regardless of segment.
  *
- * "Untouched" = status New — no nurture lane has contacted them yet. The
- * complement is the nurture-progress measure per segment. Counts are live:
- * any lead joining/leaving EspoCRM reclassifies on the next read.
+ * "Untouched" = status New — no nurture lane has contacted them yet.
+ * "Dead" leads are counted separately so the cards' "nurtured" figure
+ * (total − untouched − dead) matches the funnel-stage audit, which
+ * excludes Dead leads. Counts are live: any lead joining/leaving
+ * EspoCRM reclassifies on the next read.
  */
 
 import { isTestLeadEmail } from "./test-leads";
@@ -29,6 +31,7 @@ export interface SegmentLeadRow {
 export interface SegmentCounts {
   total: number;
   untouched: number;
+  dead: number;
 }
 
 export interface FunnelSegments {
@@ -69,11 +72,15 @@ function isUntouched(status: string | null | undefined): boolean {
   return (status ?? "").toLowerCase() === "new";
 }
 
+function isDead(status: string | null | undefined): boolean {
+  return (status ?? "").toLowerCase() === "dead";
+}
+
 export function classifyFunnelSegments(leads: SegmentLeadRow[]): FunnelSegments {
   const out: FunnelSegments = {
-    A_emailable: { total: 0, untouched: 0 },
-    B_connections: { total: 0, untouched: 0, hot: 0, warm: 0, untaggedTier: 0 },
-    C_newsletter: { total: 0, untouched: 0 },
+    A_emailable: { total: 0, untouched: 0, dead: 0 },
+    B_connections: { total: 0, untouched: 0, dead: 0, hot: 0, warm: 0, untaggedTier: 0 },
+    C_newsletter: { total: 0, untouched: 0, dead: 0 },
     other: { total: 0 },
     emailable_total: 0,
     total: leads.length,
@@ -81,9 +88,11 @@ export function classifyFunnelSegments(leads: SegmentLeadRow[]): FunnelSegments 
   for (const lead of leads) {
     const seg = classifyLead(lead);
     const untouched = isUntouched(lead.status);
+    const dead = isDead(lead.status);
     if (seg === "B") {
       out.B_connections.total += 1;
       if (untouched) out.B_connections.untouched += 1;
+      if (dead) out.B_connections.dead += 1;
       const tier = leadTier(lead.description);
       if (tier === "hot") out.B_connections.hot += 1;
       else if (tier === "warm") out.B_connections.warm += 1;
@@ -91,9 +100,11 @@ export function classifyFunnelSegments(leads: SegmentLeadRow[]): FunnelSegments 
     } else if (seg === "C") {
       out.C_newsletter.total += 1;
       if (untouched) out.C_newsletter.untouched += 1;
+      if (dead) out.C_newsletter.dead += 1;
     } else if (seg === "A") {
       out.A_emailable.total += 1;
       if (untouched) out.A_emailable.untouched += 1;
+      if (dead) out.A_emailable.dead += 1;
     } else {
       out.other.total += 1;
     }
