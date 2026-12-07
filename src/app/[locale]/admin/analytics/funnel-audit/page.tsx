@@ -27,15 +27,16 @@ interface FunnelAuditReport {
   auction_warning: boolean;
   lead_sources: Record<string, number>;
   segments: {
-    A_emailable: { total: number; untouched: number };
+    A_emailable: { total: number; untouched: number; dead: number };
     B_connections: {
       total: number;
       untouched: number;
+      dead: number;
       hot: number;
       warm: number;
       untaggedTier: number;
     };
-    C_newsletter: { total: number; untouched: number };
+    C_newsletter: { total: number; untouched: number; dead: number };
     other: { total: number };
     emailable_total: number;
     total: number;
