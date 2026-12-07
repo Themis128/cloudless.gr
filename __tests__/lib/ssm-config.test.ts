@@ -45,11 +45,11 @@ describe("getConfig", () => {
   });
 
   it("picks up an env var value when set", async () => {
-    process.env.NOTION_BLOG_DB_ID = "notion-test-id";
+    process.env.APPFLOWY_API_URL = "appflowy-test-id";
     resetSsmCache();
     const cfg = await getConfig();
-    expect(cfg.NOTION_BLOG_DB_ID).toBe("notion-test-id");
-    delete process.env.NOTION_BLOG_DB_ID;
+    expect(cfg.APPFLOWY_API_URL).toBe("appflowy-test-id");
+    delete process.env.APPFLOWY_API_URL;
   });
 
   it("caches the result — same reference on second call", async () => {

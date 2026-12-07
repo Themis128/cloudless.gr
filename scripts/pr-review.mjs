@@ -64,7 +64,7 @@ Review only what is in the diff. Do not comment on code that was not changed.
 - Rate limiting: new public POST routes must appear in src/proxy.ts RATE_LIMITS map.
 - Outbound fetches: every fetch() to a third-party host needs signal: AbortSignal.timeout(N_000).
 - Error leakage: public routes must not echo err.message to clients.
-- Integration not configured: routes calling notion-* or hubspot.ts libs must catch errors via mapIntegrationError(err) from @/lib/api-errors.
+- Integration not configured: routes calling removed-CMS or hubspot.ts libs must catch errors via mapIntegrationError(err) from @/lib/api-errors.
 
 ### 2. SonarCloud issues
 - S1192 (no-duplicate-string): same string literal used 3+ times in one file → extract a constant.

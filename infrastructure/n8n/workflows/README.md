@@ -31,7 +31,7 @@ Configure these secrets in the n8n **Settings → Environment Variables** or via
 |----------|-------------|
 | `N8N_WORKFLOW_LEAD_ENRICH_ID` | Lead enrichment workflow ID |
 | `N8N_WORKFLOW_NEWSLETTER_NURTURE_ID` | Newsletter nurture workflow ID |
-| `NOTION_WEBHOOK_SECRET` | Secret for webhook verification |
+| `ADMIN_ALERT_SECRET` | Secret for webhook verification (internal webhooks; `CONTENT_WEBHOOK_SECRET` also accepted) |
 
 **Note:** SSM is no longer used. Secrets are now managed through:
 

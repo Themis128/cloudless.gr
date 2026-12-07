@@ -3,7 +3,7 @@
  * GenAI Product Description Generator
  *
  * One-shot script: Cloudflare Workers AI generates description drafts for products.
- * Output goes to a Notion table for operator approval before publish.
+ * Output goes to the CMS for operator approval before publish.
  *
  * Usage:
  *   npx tsx scripts/generate-product-descriptions.ts
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
 
   console.log("\n--- NEXT STEPS ---");
   console.log("1. Review generated descriptions above");
-  console.log("2. Copy approved descriptions into Notion product database");
+  console.log("2. Copy approved descriptions into the product pageNotion product database");
   console.log("3. Run reindex: curl -X POST /api/admin/search/reindex -H 'x-cron-secret: ...'");
 }
 

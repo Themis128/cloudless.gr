@@ -52,9 +52,6 @@ params = {
     "AUTH_SECRET": "test-auth-secret-32-chars-minimum-xxxx",
     "HUBSPOT_API_KEY": "test-hubspot-key",
     "HUBSPOT_CLIENT_SECRET": "test-hubspot-secret",
-    "NOTION_API_KEY": "secret_test_notion",
-    "NOTION_BLOG_DB_ID": "00000000-0000-0000-0000-000000000001",
-    "NOTION_WEBHOOK_SECRET": "test-notion-webhook-secret",
     "SLACK_SIGNING_SECRET": "test-slack-signing-secret",
     "GSC_SITE_URL": "sc-domain:cloudless.test",
 }

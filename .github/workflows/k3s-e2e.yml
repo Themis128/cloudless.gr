@@ -7,7 +7,7 @@ name: k3s standby E2E
 # Triggers:
 #   - workflow_run after "Deploy to Production" completes (passes or fails)
 #   - workflow_run after "build pi image" completes (image rolled to standby)
-#   - daily cron (catches drift introduced by SSM / Notion / Pi-side changes
+#   - daily cron (catches drift introduced by SSM / CMS / Pi-side changes
 #     that didn't go through cloudless.gr CI)
 #   - manual dispatch with optional baseURL override
 #
