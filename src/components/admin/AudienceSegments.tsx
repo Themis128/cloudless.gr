@@ -11,15 +11,16 @@ import { Link } from "@/i18n/navigation";
  */
 
 export interface AudienceSegmentsData {
-  A_emailable: { total: number; untouched: number };
+  A_emailable: { total: number; untouched: number; dead: number };
   B_connections: {
     total: number;
     untouched: number;
+    dead: number;
     hot: number;
     warm: number;
     untaggedTier: number;
   };
-  C_newsletter: { total: number; untouched: number };
+  C_newsletter: { total: number; untouched: number; dead: number };
   other: { total: number };
   emailable_total: number;
   total: number;
@@ -30,8 +31,8 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
     <div className="rounded-xl border border-slate-800 p-4">
       <h2 className="font-heading text-sm font-semibold text-white">Audience segments</h2>
       <p className="mt-1 font-mono text-[11px] text-slate-500">
-        Live from EspoCRM — reclassifies automatically as leads join or leave. Untouched = no
-        nurture touch yet.
+        Live from EspoCRM — reclassifies automatically as leads join or leave. Untouched =
+        CRM status still New; Dead leads are excluded from nurture coverage.
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         {(
@@ -42,6 +43,7 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
               channel: "email lane — survey → quiet-lead ladder → audit",
               total: segments.A_emailable.total,
               untouched: segments.A_emailable.untouched,
+              dead: segments.A_emailable.dead,
               sub: `${segments.emailable_total} routable mailboxes CRM-wide`,
               accent: "text-neon-green",
             },
@@ -51,6 +53,7 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
               channel: "LinkedIn DM lane — hot first, tier-paced",
               total: segments.B_connections.total,
               untouched: segments.B_connections.untouched,
+              dead: segments.B_connections.dead,
               sub: `${segments.B_connections.hot} hot · ${segments.B_connections.warm} warm · ${segments.B_connections.untaggedTier} untagged`,
               accent: "text-neon-cyan",
             },
@@ -60,13 +63,17 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
               channel: "newsletter content lane — one CTA per edition",
               total: segments.C_newsletter.total,
               untouched: segments.C_newsletter.untouched,
+              dead: segments.C_newsletter.dead,
               sub: "graduate to connections via first-touch lane",
               accent: "text-neon-magenta",
             },
           ] as const
         ).map((seg) => {
-          const touched = seg.total - seg.untouched;
-          const pct = seg.total > 0 ? Math.round((100 * touched) / seg.total) : 0;
+          // Match the funnel-stage audit: Dead leads are neither nurtured nor
+          // untouched, so coverage is measured over nurtureable leads only.
+          const touched = seg.total - seg.untouched - seg.dead;
+          const nurtureable = seg.total - seg.dead;
+          const pct = nurtureable > 0 ? Math.round((100 * touched) / nurtureable) : 0;
           return (
             <div key={seg.key} className="rounded-lg border border-slate-700/60 p-3">
               <p className={`font-mono text-xs font-semibold ${seg.accent}`}>{seg.title}</p>
@@ -78,7 +85,8 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
                 <div className="bg-neon-cyan/70 h-full rounded-full" style={{ width: `${pct}%` }} />
               </div>
               <p className="mt-1 font-mono text-[10px] text-slate-400">
-                {touched} nurtured · {seg.untouched} untouched ({pct}% coverage)
+                {touched} nurtured · {seg.untouched} untouched
+                {seg.dead > 0 ? ` · ${seg.dead} dead` : ""} ({pct}% coverage)
               </p>
               <p className="mt-1 font-mono text-[10px] text-slate-600">{seg.channel}</p>
               <Link
