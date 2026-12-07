@@ -219,6 +219,19 @@ describe("updateFaq", () => {
     expect(text).not.toContain("**Order**: 7");
   });
 
+  it("falls back to payload defaults when reading the original fails", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockRejectedValue(new Error("collab down"));
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    const out = await updateFaq("faq-1", { question: "Edited?", answer: "A", published: true });
+    expect(out).toEqual({ view_id: "new-9" });
+    const text = JSON.stringify(m.createPage.mock.calls[0][1].page_data.children);
+    expect(text).toContain("**Published**: true");
+    expect(text).toContain("**Answer**: A");
+  });
+
   it("preserves the original answer when the edit omits it", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
