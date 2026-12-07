@@ -88,6 +88,13 @@ describe("espoListAll stride + error", () => {
     expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
   });
 
+  it("force-selects id so the dedupe key survives the projection", async () => {
+    const { listNewsletterSubscribers } = await lib();
+    mockFetch.mockResolvedValueOnce(listResp([]));
+    await listNewsletterSubscribers();
+    expect(String(mockFetch.mock.calls[0][0])).toContain("select=emailAddress%2Cid");
+  });
+
   it("dedupes rows re-read across page boundaries by id", async () => {
     // createdAt ties + an insert mid-walk shift desc-ordered pages forward,
     // re-reading the tail row of page 1 at the head of page 2. The id dedupe

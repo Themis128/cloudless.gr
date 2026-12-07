@@ -113,12 +113,19 @@ async function espoListAll<T = unknown>(
   // during the walk shift desc-ordered pages forward). Dedupe by id so a
   // re-read row never double-counts in funnel/communication metrics (sentry).
   const seen = new Set<string>();
+  // The dedupe key must survive the select projection: EspoCRM drops
+  // unselected fields, so a caller selecting only e.g. emailAddress would
+  // silently strip id and disable dedupe (sentry follow-up).
+  const params0 = { ...baseParams };
+  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
+    params0.select = `${params0.select},id`;
+  }
   let offset = 0;
   do {
     const params = new URLSearchParams({
       offset: String(offset),
       maxSize: String(PAGE_SIZE),
-      ...baseParams,
+      ...params0,
     });
     const res = await espoFetch(`/${entity}?${params.toString()}`);
     if (!res.ok)
