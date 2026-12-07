@@ -322,3 +322,84 @@ describe("generateInsights anthropic call", () => {
     fetchSpy.mockRestore();
   });
 });
+
+describe("section failure isolation", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    requireAdminMock.mockReturnValue({ ok: true, user: { sub: "admin" } });
+    isHubSpotConfiguredMock.mockResolvedValue(true);
+    isActiveCampaignConfiguredMock.mockResolvedValue(true);
+    getPipelineStatsMock.mockResolvedValue({ totalDeals: 5, totalValue: 5000, byStage: {} });
+    getEmailStatsMock.mockResolvedValue({ totalContacts: 300, totalCampaigns: 10, totalLists: 2 });
+    getConfigMock.mockResolvedValue({ ANTHROPIC_API_KEY: "" });
+    buildGoldGscReportSectionMock.mockResolvedValue(null);
+    buildGoldStripeReportSectionMock.mockResolvedValue(null);
+    const all = await listReports();
+    for (const r of all) {
+      await deleteReport(r.id);
+    }
+  });
+
+  it("still completes when every data source throws", async () => {
+    getPipelineStatsMock.mockRejectedValueOnce(new Error("espo down"));
+    getEmailStatsMock.mockRejectedValueOnce(new Error("ac down"));
+    buildGoldGscReportSectionMock.mockRejectedValueOnce(new Error("gsc boom"));
+    buildGoldStripeReportSectionMock.mockRejectedValueOnce(new Error("stripe boom"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { POST } = await import("@/app/api/admin/reports/generate/route");
+    const res = await POST(
+      makePost("/api/admin/reports/generate", {
+        clientName: "Resilience Co",
+        dateStart: "2026-04-01",
+        dateEnd: "2026-04-30",
+        includeSections: ["pipeline", "email", "gsc", "stripe"],
+      })
+    );
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    // every requested section failed — the report must not present as ready
+    expect(data.report.status).toBe("error");
+    expect(data.report.sections).toEqual([]);
+    expect(data.report.failedSections).toEqual(["pipeline", "email", "gsc", "stripe"]);
+    errSpy.mockRestore();
+  });
+
+  it("keeps successful sections when one source throws", async () => {
+    getPipelineStatsMock.mockRejectedValueOnce(new Error("espo down"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { POST } = await import("@/app/api/admin/reports/generate/route");
+    const res = await POST(
+      makePost("/api/admin/reports/generate", {
+        clientName: "Partial Co",
+        dateStart: "2026-04-01",
+        dateEnd: "2026-04-30",
+        includeSections: ["pipeline", "email"],
+      })
+    );
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.report.sections.map((s: { id: string }) => s.id)).toEqual(["email"]);
+    errSpy.mockRestore();
+  });
+
+  it("invokes insight generation when an anthropic key is configured", async () => {
+    getConfigMock.mockResolvedValueOnce({ ANTHROPIC_API_KEY: "test-key" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 401 }))
+    );
+    const { POST } = await import("@/app/api/admin/reports/generate/route");
+    const res = await POST(
+      makePost("/api/admin/reports/generate", {
+        clientName: "Insight Co",
+        dateStart: "2026-04-01",
+        dateEnd: "2026-04-30",
+        includeSections: ["pipeline"],
+      })
+    );
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.report.sections[0].insights).toBe("");
+    vi.unstubAllGlobals();
+  });
+});
