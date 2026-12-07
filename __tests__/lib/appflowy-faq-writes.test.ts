@@ -131,10 +131,11 @@ describe("createFaq", () => {
 });
 
 describe("updateFaq", () => {
-  it("returns null when the pageId is unknown", async () => {
+  it("returns notFound when the pageId is unknown", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
-    expect(await updateFaq("missing", { question: "Q?" })).toBeNull();
+    // distinguished from backend failure (null) so the route can 404 vs 502
+    expect(await updateFaq("missing", { question: "Q?" })).toEqual({ notFound: true });
     expect(m.createPage).not.toHaveBeenCalled();
   });
 
@@ -177,7 +178,8 @@ describe("updateFaq", () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([]);
     expect(await updateFaq("faq-1", {})).toBeNull();
-    expect(await updateFaq("x", { question: "Q?" })).toBeNull();
+    // absent from the views list -> notFound, not a write failure
+    expect(await updateFaq("x", { question: "Q?" })).toEqual({ notFound: true });
     m.isAppFlowyConfigured.mockResolvedValue(false);
     expect(await updateFaq("x", { question: "Q?" })).toBeNull();
   });

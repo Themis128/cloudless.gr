@@ -180,7 +180,12 @@ describe("shared CMS handlers (faqs surface)", () => {
       question: "new?",
     });
 
+    // backend write failure -> 502; only an explicit notFound -> 404
     faqWrites.updateFaq.mockResolvedValue(null);
+    expect(
+      (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
+    ).toBe(502);
+    faqWrites.updateFaq.mockResolvedValue({ notFound: true });
     expect(
       (await faqsPatch(post(`${B}/faqs`, { pageId: "p", question: "new?" }, "PATCH"))).status
     ).toBe(404);

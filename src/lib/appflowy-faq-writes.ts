@@ -203,13 +203,15 @@ async function readOriginalFields(
 export async function updateFaq(
   pageId: string,
   body: Record<string, unknown>
-): Promise<{ view_id?: string } | null> {
+): Promise<{ view_id?: string } | { notFound: true } | null> {
   const input = normalizeInput(body);
   if (!input) return null;
   const ctx = await getWorkspaceAndViews();
   if (!ctx) return null;
   const old = await findView(ctx.workspaceId, ctx.views, pageId);
-  if (!old) return null;
+  // Distinguish a genuinely missing page (404) from backend write failure
+  // (502) — both used to collapse into the same null.
+  if (!old) return { notFound: true };
   const original = await readOriginalFields(ctx.workspaceId, old);
   const merged: FaqWriteInput = {
     ...input,
