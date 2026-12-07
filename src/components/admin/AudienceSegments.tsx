@@ -11,16 +11,16 @@ import { Link } from "@/i18n/navigation";
  */
 
 export interface AudienceSegmentsData {
-  A_emailable: { total: number; untouched: number; dead: number };
+  A_emailable: { total: number; untouched: number; dead?: number };
   B_connections: {
     total: number;
     untouched: number;
-    dead: number;
+    dead?: number;
     hot: number;
     warm: number;
     untaggedTier: number;
   };
-  C_newsletter: { total: number; untouched: number; dead: number };
+  C_newsletter: { total: number; untouched: number; dead?: number };
   other: { total: number };
   emailable_total: number;
   total: number;
@@ -71,8 +71,9 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
         ).map((seg) => {
           // Match the funnel-stage audit: Dead leads are neither nurtured nor
           // untouched, so coverage is measured over nurtureable leads only.
-          const touched = seg.total - seg.untouched - seg.dead;
-          const nurtureable = seg.total - seg.dead;
+          const dead = seg.dead ?? 0; // absent on stale/cached payloads
+          const touched = seg.total - seg.untouched - dead;
+          const nurtureable = seg.total - dead;
           const pct = nurtureable > 0 ? Math.round((100 * touched) / nurtureable) : 0;
           return (
             <div key={seg.key} className="rounded-lg border border-slate-700/60 p-3">
@@ -86,7 +87,7 @@ export function AudienceSegments({ segments }: { segments: AudienceSegmentsData 
               </div>
               <p className="mt-1 font-mono text-[10px] text-slate-400">
                 {touched} nurtured · {seg.untouched} untouched
-                {seg.dead > 0 ? ` · ${seg.dead} dead` : ""} ({pct}% coverage)
+                {dead > 0 ? ` · ${dead} dead` : ""} ({pct}% coverage)
               </p>
               <p className="mt-1 font-mono text-[10px] text-slate-600">{seg.channel}</p>
               <Link
