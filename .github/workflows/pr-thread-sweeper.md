@@ -39,8 +39,14 @@ safe-outputs:
     max: 20
   resolve-pull-request-review-thread:
     max: 20
-  threat-detection:
-    continue-on-error: true
+  # AI threat detection cannot run on gemini workflows: gh-aw falls back to the
+  # copilot engine, whose harness cannot resolve a model in this repo
+  # (model_unavailable) — and detectors fail closed, cancelling every end-of-run
+  # safe output (noop/replies/thread resolutions) with
+  # threat_detected_abort_policy. Evidence: run 47766662138. Disabled until a
+  # working detection engine exists; residual risk accepted (private repo,
+  # bot-generated thread content, agent scoped to its own PRs).
+  threat-detection: false
 timeout-minutes: 25
 ---
 
