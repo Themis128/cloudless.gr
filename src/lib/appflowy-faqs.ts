@@ -40,9 +40,13 @@ function isFaqPage(name: string): boolean {
 function parseField(markdown: string, key: string): string {
   // Template literals are not regex literals — escapes must be doubled (\\*, \\s).
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "i");
-  const match = re.exec(markdown);
-  return match?.[1]?.trim() ?? "";
+  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "gi");
+  // Fields are positional (trailing block) — the LAST match is the real field;
+  // earlier lookalikes inside the answer body must not win (sentry).
+  let match: RegExpExecArray | null;
+  let last: RegExpExecArray | null = null;
+  while ((match = re.exec(markdown)) !== null) last = match;
+  return last?.[1]?.trim() ?? "";
 }
 
 /** Multi-paragraph answer extraction: the write side emits continuation lines
@@ -59,12 +63,26 @@ export function parseAnswer(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   const startIdx = lines.findIndex((l) => /^\s*\*\*Answer\*\*:/i.test(l));
   if (startIdx === -1) return "";
+  const rest = lines.slice(startIdx + 1);
+  // Editorial fields are positional: they only count as fields when they form
+  // the trailing block. A `**Published**:`-looking line inside the answer body
+  // (literal bold text) must not truncate the answer (sentry).
+  const isFieldLine = (l: string) => /^\s*\*\*(?:Category|Locale|Published|Order)\*\*:/i.test(l);
+  let fieldStart = rest.length;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    if (!rest[i].trim()) continue;
+    if (isFieldLine(rest[i])) {
+      fieldStart = i;
+      continue;
+    }
+    break;
+  }
   const first = lines[startIdx].replace(/^\s*\*\*Answer\*\*:[^\S\n]*/i, "");
   const parts: string[] = [];
   if (first.trim()) parts.push(first.trimEnd());
   let pendingBlanks = 0;
-  for (const line of lines.slice(startIdx + 1)) {
-    if (/^\s*\*\*(Category|Locale|Published|Order)\*\*:/i.test(line)) break;
+  for (let i = 0; i < fieldStart; i++) {
+    const line = rest[i];
     if (!line.trim()) {
       pendingBlanks += 1;
       continue;

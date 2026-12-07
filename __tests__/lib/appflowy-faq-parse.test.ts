@@ -100,4 +100,34 @@ describe("multi-line answer round-trip", () => {
     expect(faqs[0].answer).toBe("Real answer.");
     expect(faqs[0].category).toBe("billing");
   });
+
+  it("keeps field-looking lines inside the answer when real fields trail", async () => {
+    // A literal `**Published**:` line in the answer body is not a boundary —
+    // only the trailing all-fields block delimits the answer (sentry).
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: Setup takes **Published**: never mind, read on.\nMore detail here.\n\n**Published**: true\n**Order**: 4",
+        ],
+      ])
+    );
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].answer).toContain("**Published**: never mind, read on.");
+    expect(faqs[0].answer).toContain("More detail here.");
+    expect(faqs[0].answer).not.toContain("**Order**");
+    expect(faqs[0].published).toBe(true);
+    expect(faqs[0].order).toBe(4);
+  });
+
+  it("last field occurrence wins over an in-answer lookalike", async () => {
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        ["faq-1", "**Answer**: text\n**Published**: false\nmore answer\n\n**Published**: true"],
+      ])
+    );
+    const faqs = await getAllFaqsAdmin();
+    expect(faqs[0].published).toBe(true);
+    expect(faqs[0].answer).toContain("**Published**: false");
+  });
 });

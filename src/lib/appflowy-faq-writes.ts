@@ -153,8 +153,13 @@ export async function createFaq(body: Record<string, unknown>): Promise<{
 /** Minimal single-line field reader matching the page body convention. */
 function readField(markdown: string, key: string): string {
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "i").exec(markdown);
-  return match?.[1]?.trim() ?? "";
+  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "gi");
+  // Last match wins: real fields live in the trailing block, so lookalikes
+  // inside the answer body must not shadow them (sentry).
+  let match: RegExpExecArray | null;
+  let last: RegExpExecArray | null = null;
+  while ((match = re.exec(markdown)) !== null) last = match;
+  return last?.[1]?.trim() ?? "";
 }
 
 interface OriginalFaqFields {

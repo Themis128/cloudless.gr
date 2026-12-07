@@ -256,6 +256,31 @@ describe("updateFaq", () => {
     expect(texts).toContain("Original second line.");
   });
 
+  it("ignores field-looking lines inside the answer when preserving fields", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: Body mentions **Published**: false inline.\n\nTrailing text.\n\n**Published**: true\n**Order**: 3",
+        ],
+      ])
+    );
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    await updateFaq("faq-1", { question: "Edited?" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const texts = children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    // The lookalike stays inside the preserved answer; the real trailing field wins.
+    expect(texts.some((t: string) => t.includes("**Published**: false inline."))).toBe(true);
+    expect(texts).toContain("**Published**: true");
+    expect(texts).toContain("**Order**: 3");
+    expect(texts.some((t: string) => t === "**Published**: false")).toBe(false);
+  });
+
   it("still returns the new view_id when the old page cannot be archived", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
