@@ -14,6 +14,7 @@ import {
 } from "@/lib/funnel-ab-compare";
 import { Spinner, ErrorMsg } from "@/components/admin/CampaignPageKit";
 import { InsightPanel } from "@/components/admin/InsightPanel";
+import { AudienceSegments, type AudienceSegmentsData } from "@/components/admin/AudienceSegments";
 
 interface FunnelRow {
   event_type: string;
@@ -108,6 +109,7 @@ export default function SearchFunnelPage() {
   const [data, setData] = useState<FunnelResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [segments, setSegments] = useState<AudienceSegmentsData | null>(null);
 
   const load = useCallback(async (windowDays: number) => {
     setLoading(true);
@@ -138,6 +140,23 @@ export default function SearchFunnelPage() {
       cancelled = true;
     };
   }, [days, load]);
+
+  // Audience segments are CRM-side, independent of the search window —
+  // fetched once per mount from the funnel-audit report. Failure is
+  // silent: the cards are context, not the page's primary data.
+  useEffect(() => {
+    let cancelled = false;
+    fetchWithAuth("/api/admin/analytics/funnel-audit")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { segments?: AudienceSegmentsData | null };
+        if (!cancelled && body.segments) setSegments(body.segments);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const compare = data?.configured && data.rows.length > 0 ? buildFunnelAbCompare(data.rows) : null;
 
@@ -178,6 +197,8 @@ export default function SearchFunnelPage() {
 
       {loading ? <Spinner /> : null}
       {error ? <ErrorMsg msg={error} /> : null}
+      {segments ? <AudienceSegments segments={segments} /> : null}
+
       {data && !data.configured ? (
         <p className="font-mono text-xs text-slate-500">
           {data.message || "D1 AUTH_DB not bound — funnel ingest is off."}
