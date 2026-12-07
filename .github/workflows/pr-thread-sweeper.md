@@ -160,6 +160,31 @@ finding), then `resolve_pull_request_review_thread`. Never resolve silently.
   per run is enough; the next hourly run handles the next round. Do not chase
   convergence inside a single run.
 
+### 6. Completion contract (read before finishing)
+
+Report COMPLETE when you have processed every eligible thread-bearing PR this
+round — "processed" means each unresolved bot thread got exactly one of: a
+pushed fix + evidence reply + resolution, or a deliberate skip-left-open. A run
+that fixes one PR and correctly skips everything else is COMPLETE. Never report
+incomplete because: findings were oversized and left open (that is correct
+output, not failure), new threads appeared after your pushes (next run's job),
+a PR merged mid-run making your context stale (verify state, count it done),
+or the remaining inventory is bot-skip categories. Report INCOMPLETE only when
+you ran out of budget with a thread-bearing PR entirely untouched. Budget
+exhaustion mid-PR is still COMPLETE as long as every thread you examined got
+a deliberate decision (fix pushed, or skip-left-open stated) — the 8-minute
+cap in Section 5 is a per-PR scope limit, not a failure condition.
+
+Partial states: a PR where you decided (fixed or deliberately skipped) some
+threads but ran out of budget before deciding the rest still counts as
+unprocessed — report INCOMPLETE, and note in your summary which threads were
+decided so the next run continues from there. Rule-skipped PRs (fork PRs,
+human-only reviews, bot-skip categories, oversized findings left open per the
+8-minute cap) count as processed the moment the skip rule matches — they never
+make a run INCOMPLETE. "Out of budget" means the per-PR ~8 minute cap or the
+run's total time/token ceiling, whichever you hit first; hitting either while
+an eligible thread still lacks a fix-or-skip decision is INCOMPLETE.
+
 ## Known reference facts
 
 - AppFlowy rename endpoint: `PATCH /api/workspace/{ws}/page-view/{viewId}`
