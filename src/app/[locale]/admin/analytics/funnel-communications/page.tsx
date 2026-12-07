@@ -9,7 +9,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useSearchParams } from "next/navigation";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { espoDateToMs } from "@/lib/espocrm";
+import { espoDateToMs } from "@/lib/espo-date";
 import { Spinner, ErrorMsg } from "@/components/admin/CampaignPageKit";
 
 type TouchKind =
@@ -110,10 +110,13 @@ export default function FunnelCommunicationsPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData((await res.json()) as CommsResponse);
     } catch (err) {
+      // A superseded request must not overwrite the newer view's state
+      // (stale error) nor dismiss the spinner for the in-flight load.
+      if (seq !== reqSeq.current) return;
       setError(err instanceof Error ? err.message : "Failed to load");
       setData(null);
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [segment, untouched]);
 
