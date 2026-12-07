@@ -2,8 +2,18 @@
 description: "Hands-off PR review-thread sweeper: every hour, triage unresolved sentry/review threads on open PRs, fix real findings on the PR branch, run tests + prettier, push, then reply and resolve the threads so required_conversation_resolution stops blocking auto-merge."
 on:
   schedule:
-    # Hourly at :17 — off the heavy top-of-hour cron batch.
+    # Hourly at :17 — backstop only; GitHub's scheduler is best-effort and has
+    # never fired this workflow on time (multi-hour jitter observed fleet-wide).
     - cron: '17 * * * *'
+  # Primary trigger: fire when a review thread lands on a PR — the sweeper's
+  # actual workload arrives as events, not on a clock.
+  # pull_request_review submitted ONLY — never the comment lane: when a bot
+  # submits a review WITH inline comments, GitHub fires both events, so the
+  # review lane covers the full sentry workload; and the sweeper's own
+  # safe-output replies are comments, not reviews — so this lane can never
+  # self-trigger, killing the cancel-in-progress self-doom loop structurally.
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
 permissions:
   contents: read
