@@ -1507,6 +1507,8 @@ export async function associateDealWithContact(dealId: string, contactId: string
 export interface FunnelLeadRow {
   status?: string | null;
   source?: string | null;
+  description?: string | null;
+  emailAddress?: string | null;
 }
 
 export interface FunnelOpportunityRow {
@@ -1526,10 +1528,12 @@ export interface FunnelStageData {
  */
 export async function getFunnelStageData(): Promise<FunnelStageData> {
   const [leads, opportunities] = await Promise.all([
-    espoListAll<FunnelLeadRow>("Lead", { select: "status,source" }).catch((err) => {
-      console.warn("[EspoCRM] getFunnelStageData Lead fetch failed:", err);
-      return null;
-    }),
+    espoListAll<FunnelLeadRow>("Lead", { select: "status,source,description,emailAddress" }).catch(
+      (err) => {
+        console.warn("[EspoCRM] getFunnelStageData Lead fetch failed:", err);
+        return null;
+      }
+    ),
     espoListAll<FunnelOpportunityRow>("Opportunity", { select: "stage" }).catch((err) => {
       console.warn("[EspoCRM] getFunnelStageData Opportunity fetch failed:", err);
       return null;
