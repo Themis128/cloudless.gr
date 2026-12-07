@@ -348,3 +348,30 @@ describe("espoDateToMs", () => {
     expect(created! >= since!).toBe(true);
   });
 });
+
+describe("listAllLeadNotes", () => {
+  it("fetches Post notes for leads, newest first", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockFetch.mockResolvedValueOnce(
+      listResp([{ id: "n1", parentId: "l1", post: "hi", createdAt: "2026-01-01 00:00:00" }])
+    );
+    const out = await listAllLeadNotes();
+    expect(out).toEqual([
+      { id: "n1", parentId: "l1", post: "hi", createdAt: "2026-01-01 00:00:00" },
+    ]);
+    const url = new URL(mockFetch.mock.calls[0][0] as string);
+    expect(url.searchParams.get("where[0][value]")).toBe("Lead");
+    expect(url.searchParams.get("where[1][attribute]")).toBe("type");
+    expect(url.searchParams.get("where[1][value]")).toBe("Post");
+  });
+  it("rethrows real fetch failures instead of reporting an empty log", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockFetch.mockRejectedValue(new Error("espo down"));
+    await expect(listAllLeadNotes()).rejects.toThrow("espo down");
+  }, 15_000);
+  it("degrades to [] only when EspoCRM is not configured", async () => {
+    const { listAllLeadNotes } = await lib();
+    mockGetIntegrations.mockResolvedValueOnce({});
+    await expect(listAllLeadNotes()).resolves.toEqual([]);
+  });
+});
