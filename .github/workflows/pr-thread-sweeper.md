@@ -90,8 +90,12 @@ Budget ~4 minutes for it. Every later test/prettier step depends on this.
 ### 1. Inventory
 
 ```
-gh pr list --state open --limit 30 --json number,title,headRefName,isDraft,labels,isCrossRepository
+gh pr list --state open --base main --limit 30 --json number,title,headRefName,baseRefName,isDraft,labels,isCrossRepository,author
 ```
+
+Eligibility means `baseRefName == "main"` — PRs targeting other branches
+are not yours. The `--base main` filter plus the field make the boundary
+explicit; re-verify per PR before acting, never assume from the list shape.
 
 For each eligible PR, fetch unresolved threads:
 
