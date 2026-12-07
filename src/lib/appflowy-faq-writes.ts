@@ -29,6 +29,7 @@ import {
   type AppFlowyBlock,
   type AppFlowyView,
 } from "./appflowy";
+import { parseAnswer } from "./appflowy-faqs";
 const FAQ_PREFIX = "[FAQ]";
 const ARCHIVED_PREFIX = "[Archived]";
 
@@ -155,6 +156,7 @@ function readField(markdown: string, key: string): string {
 }
 
 interface OriginalFaqFields {
+  answer?: string;
   published?: boolean;
   order?: number;
   category?: string;
@@ -177,6 +179,7 @@ async function readOriginalFields(
     const orderRaw = readField(markdown, "Order");
     const localesRaw = readField(markdown, "Locale");
     return {
+      answer: parseAnswer(markdown) || undefined,
       published: publishedRaw
         ? publishedRaw === "true" || publishedRaw === "yes" || publishedRaw === "\u2705"
         : undefined,
@@ -216,6 +219,7 @@ export async function updateFaq(
       Array.isArray(body.locales) || typeof body.locales === "string"
         ? input.locales
         : (original.locales ?? input.locales),
+    answer: typeof body.answer === "string" ? input.answer : (original.answer ?? input.answer),
   };
   const parentViewId = old.parent_view_id ?? resolveFaqParent(ctx.workspaceId, ctx.views);
   const viewId = randomUUID();

@@ -50,7 +50,7 @@ function parseField(markdown: string, key: string): string {
  *  parseField lookup truncates every multi-line answer on read-back. Collect
  *  the Answer paragraph plus following paragraphs up to the next editorial
  *  field paragraph (Category/Locale/Published/Order). */
-function parseAnswer(markdown: string): string {
+export function parseAnswer(markdown: string): string {
   // Line-based state machine — fallback views join field lines with single
   // newlines (no blank line between paragraphs), so paragraph-splitting on
   // \n\n would swallow trailing metadata lines into the answer. Continuation
