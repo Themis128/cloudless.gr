@@ -16,8 +16,8 @@ describe("integrations.ts", () => {
   });
 
   describe("getIntegrations()", () => {
-    it("reads NOTION_API_KEY from env", () => {
-      expect(getIntegrations().NOTION_API_KEY).toBe("secret_test_key_12345");
+    it("reads APPFLOWY_API_URL from env", () => {
+      expect(getIntegrations().APPFLOWY_API_URL).toBe("secret_test_key_12345");
     });
 
     it("defaults SENTRY_ORG to baltzakisthemiscom when env var not set", () => {
@@ -42,39 +42,39 @@ describe("integrations.ts", () => {
 
     it("re-reads env after resetIntegrationCache()", () => {
       getIntegrations();
-      process.env.NOTION_API_KEY = "changed-key";
+      process.env.APPFLOWY_API_URL = "changed-key";
       resetIntegrationCache();
-      expect(getIntegrations().NOTION_API_KEY).toBe("changed-key");
-      process.env.NOTION_API_KEY = "secret_test_key_12345";
+      expect(getIntegrations().APPFLOWY_API_URL).toBe("changed-key");
+      process.env.APPFLOWY_API_URL = "secret_test_key_12345";
     });
   });
 
   describe("isConfigured()", () => {
     it("returns true when single key has a value", () => {
-      expect(isConfigured("NOTION_API_KEY")).toBe(true);
+      expect(isConfigured("APPFLOWY_API_URL")).toBe(true);
     });
 
     it("returns false when single key is absent or empty", () => {
-      process.env.NOTION_API_KEY = "";
+      process.env.APPFLOWY_API_URL = "";
       resetIntegrationCache();
-      expect(isConfigured("NOTION_API_KEY")).toBe(false);
-      process.env.NOTION_API_KEY = "secret_test_key_12345";
+      expect(isConfigured("APPFLOWY_API_URL")).toBe(false);
+      process.env.APPFLOWY_API_URL = "secret_test_key_12345";
     });
 
     it("returns true when all specified keys have values", () => {
-      expect(isConfigured("NOTION_API_KEY", "STRIPE_SECRET_KEY")).toBe(true);
+      expect(isConfigured("APPFLOWY_API_URL", "STRIPE_SECRET_KEY")).toBe(true);
     });
 
     it("returns false when any specified key is missing", () => {
       // SENTRY_AUTH_TOKEN is not set globally
-      expect(isConfigured("NOTION_API_KEY", "SENTRY_AUTH_TOKEN")).toBe(false);
+      expect(isConfigured("APPFLOWY_API_URL", "SENTRY_AUTH_TOKEN")).toBe(false);
     });
   });
 
   describe("getIntegrationsAsync()", () => {
-    it("returns NOTION_API_KEY from env", async () => {
+    it("returns APPFLOWY_API_URL from env", async () => {
       const cfg = await getIntegrationsAsync();
-      expect(cfg.NOTION_API_KEY).toBe("secret_test_key_12345");
+      expect(cfg.APPFLOWY_API_URL).toBe("secret_test_key_12345");
     });
 
     it("takes fast path when all critical keys are present in env", async () => {
@@ -87,7 +87,7 @@ describe("integrations.ts", () => {
 
     it("falls back gracefully when SSM is unavailable (test mode reads env)", async () => {
       const cfg = await getIntegrationsAsync();
-      expect(cfg.NOTION_API_KEY).toBe("secret_test_key_12345");
+      expect(cfg.APPFLOWY_API_URL).toBe("secret_test_key_12345");
     });
 
     it("caches async result across calls", async () => {
@@ -99,20 +99,20 @@ describe("integrations.ts", () => {
 
   describe("isConfiguredAsync()", () => {
     it("returns false immediately when env var is explicitly empty string", async () => {
-      process.env.NOTION_API_KEY = "";
-      expect(await isConfiguredAsync("NOTION_API_KEY")).toBe(false);
-      process.env.NOTION_API_KEY = "secret_test_key_12345";
+      process.env.APPFLOWY_API_URL = "";
+      expect(await isConfiguredAsync("APPFLOWY_API_URL")).toBe(false);
+      process.env.APPFLOWY_API_URL = "secret_test_key_12345";
     });
 
     it("returns true when key is configured", async () => {
-      expect(await isConfiguredAsync("NOTION_API_KEY")).toBe(true);
+      expect(await isConfiguredAsync("APPFLOWY_API_URL")).toBe(true);
     });
 
     it("returns false when env var is cleared before resolution", async () => {
-      process.env.NOTION_API_KEY = "";
+      process.env.APPFLOWY_API_URL = "";
       resetIntegrationCache();
-      expect(await isConfiguredAsync("NOTION_API_KEY")).toBe(false);
-      process.env.NOTION_API_KEY = "secret_test_key_12345";
+      expect(await isConfiguredAsync("APPFLOWY_API_URL")).toBe(false);
+      process.env.APPFLOWY_API_URL = "secret_test_key_12345";
     });
   });
 
@@ -154,9 +154,9 @@ describe("requireIntegrationAsync() tails", () => {
   });
 
   it("returns the merged config when the key is set", async () => {
-    process.env.NOTION_API_KEY = "secret_test_key_12345";
+    process.env.APPFLOWY_API_URL = "secret_test_key_12345";
     resetIntegrationCache();
-    const cfg = await requireIntegrationAsync("NOTION_API_KEY");
-    expect(cfg.NOTION_API_KEY).toBe("secret_test_key_12345");
+    const cfg = await requireIntegrationAsync("APPFLOWY_API_URL");
+    expect(cfg.APPFLOWY_API_URL).toBe("secret_test_key_12345");
   });
 });

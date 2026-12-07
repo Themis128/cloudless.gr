@@ -1,6 +1,8 @@
 # Dependencies
 node_modules
 
+# Nested agent worktrees (inside project root for serena reach)
+.worktrees/
 # Cloudless Design System - local reference kit (per-machine)
 Cloudless Design System (1)/
 

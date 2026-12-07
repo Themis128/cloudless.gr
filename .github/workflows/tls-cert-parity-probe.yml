@@ -118,12 +118,12 @@ jobs:
     - name: Fire notifyAdmin() on failure
       if: steps.probe.outputs.any_fail == '1'
       env:
-        SECRET: ${{ secrets.NOTION_WEBHOOK_SECRET }}
+        SECRET: ${{ secrets.ADMIN_ALERT_SECRET }}
         REPORT: ${{ steps.probe.outputs.report }}
       run: |
         set -eu
         if [ -z "${SECRET}" ]; then
-          echo "::warning::NOTION_WEBHOOK_SECRET not set — admin-alert skipped"
+          echo "::warning::ADMIN_ALERT_SECRET not set — admin-alert skipped"
           exit 1
         fi
         BODY=$(cat <<JSON

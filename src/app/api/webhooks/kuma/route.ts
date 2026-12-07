@@ -14,9 +14,9 @@
  * are coalesced into a single Slack message (see kuma-dns-coalesce).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { getConfig } from "@/lib/ssm-config";
 import { SlackClient } from "@/lib/slack-notify";
+import { internalWebhookSecrets, safeEqual } from "@/lib/cron-auth";
 import {
   formatDnsFlapSlack,
   getKumaDnsCoalescer,
@@ -25,13 +25,6 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-function safeEq(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-}
 
 function extractToken(request: NextRequest): string {
   const auth = request.headers.get("authorization") || "";
@@ -80,13 +73,13 @@ const coalescer = getKumaDnsCoalescer((flush) => {
 
 export async function POST(request: NextRequest) {
   const cfg = await getConfig();
-  const expected = cfg.ADMIN_ALERT_SECRET || cfg.NOTION_WEBHOOK_SECRET || "";
-  if (!expected) {
+  const secrets = internalWebhookSecrets(cfg);
+  if (secrets.length === 0) {
     return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
   }
 
   const provided = extractToken(request);
-  if (!provided || !safeEq(provided, expected)) {
+  if (!provided || !secrets.some((s) => safeEqual(provided, s))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -92,7 +92,7 @@ Last verified against the codebase: 2026-11-21.
 | ----------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | Edit case studies, services, testimonials, FAQs | `/admin/cms/*` in-app CRUD (AppFlowy-backed, static fallback)      | live |
 | Manage blog and docs                            | `/admin/blog`, `/admin/docs`                                       | live                                                                                            |
-| Review contact submissions                      | `/admin/appflowy/submissions` (`/admin/notion/*` redirects)                                      | live                                                                                            |
+| Review contact submissions                      | `/admin/appflowy/submissions`                                      | live                                                                                            |
 | Manage store orders & subscriptions             | `/admin/orders`, `/admin/subscriptions`                            | live                                                                                            |
 | Manage user accounts                            | `/admin/users` (D1 auth)                                           | live                                                                                            |
 | Track projects & tasks                          | `/admin/projects`, `/admin/appflowy/projects`, `/admin/appflowy/tasks` | live                                                                                            |

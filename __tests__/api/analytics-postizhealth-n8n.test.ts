@@ -219,7 +219,7 @@ describe("POST /api/webhooks/n8n/trigger", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     cfg.values = {
-      NOTION_WEBHOOK_SECRET: "shared-secret",
+      ADMIN_ALERT_SECRET: "shared-secret",
       N8N_WORKFLOW_LEAD_ENRICH_ID: "wf-lead",
       N8N_WORKFLOW_NEWSLETTER_NURTURE_ID: "",
     };
@@ -229,7 +229,7 @@ describe("POST /api/webhooks/n8n/trigger", () => {
   it("401s without/with-wrong/with-missing secret", async () => {
     expect((await trigger({}, "wrong-len")).status).toBe(401);
     expect((await trigger({}, "")).status).toBe(401);
-    cfg.values.NOTION_WEBHOOK_SECRET = "";
+    cfg.values.ADMIN_ALERT_SECRET = "";
     expect((await trigger({})).status).toBe(401);
   });
 
