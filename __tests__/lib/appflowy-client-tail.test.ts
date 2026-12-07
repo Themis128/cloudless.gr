@@ -344,9 +344,35 @@ describe("views/search/update", () => {
     err.mockRestore();
   });
 
+  it("movePageToTrash POSTs to the trash route and reports failures", async () => {
+    cfgSecret();
+    mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    const mod = await import("@/lib/appflowy");
+    expect(await mod.movePageToTrash("w", "v")).toBe(true);
+    expect(mockFetch.mock.calls[0][1].method).toBe("POST");
+    expect(lastUrl()).toContain("/api/workspace/w/page-view/v/move-to-trash");
+
+    mockFetch.mockResolvedValueOnce(new Response("x", { status: 500 }));
+    expect(await mod.movePageToTrash("w", "v")).toBe(false);
+
+    // res.text() itself rejecting hits the .catch(() => "") fallback
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      text: () => Promise.reject(new Error("no body")),
+    });
+    expect(await mod.movePageToTrash("w", "v")).toBe(false);
+
+    mockFetch.mockRejectedValueOnce(new Error("net"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await mod.movePageToTrash("w", "v")).toBe(false);
+    err.mockRestore();
+  });
+
   it("throws AppFlowyNotConfiguredError through the whole surface", async () => {
     const mod = await import("@/lib/appflowy");
     expect(await mod.updateViewName("w", "v", "x")).toBe(false);
+    expect(await mod.movePageToTrash("w", "v")).toBe(false);
     await expect(mod.getDocument("w", "v")).rejects.toMatchObject({
       name: "AppFlowyNotConfiguredError",
     });

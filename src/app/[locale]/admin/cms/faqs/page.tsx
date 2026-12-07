@@ -2,7 +2,7 @@
 
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { useCallback, useEffect, useState } from "react";
-import type { Faq, FaqInput, FaqCategory } from "@/lib/appflowy-faqs";
+import type { AppFlowyFaq, FaqInput, FaqCategory } from "@/lib/appflowy-faqs";
 
 const FAQ_CATEGORIES: FaqCategory[] = ["general", "pricing", "technical", "process"];
 
@@ -18,7 +18,7 @@ const EMPTY_FORM: FaqInput = {
 type FormState = FaqInput & { pageId?: string };
 
 export default function AdminFaqsPage() {
-  const [items, setItems] = useState<Faq[]>([]);
+  const [items, setItems] = useState<AppFlowyFaq[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -32,7 +32,7 @@ export default function AdminFaqsPage() {
     try {
       const res = await fetchWithAuth("/api/admin/appflowy/faqs");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { faqs: Faq[] };
+      const data = (await res.json()) as { faqs: AppFlowyFaq[] };
       setItems(data.faqs ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load");
@@ -52,14 +52,15 @@ export default function AdminFaqsPage() {
     setFormError(null);
   };
 
-  const openEdit = (f: Faq) => {
+  const openEdit = (f: AppFlowyFaq) => {
     setForm({
       pageId: f.id,
       question: f.question,
       answer: f.answer,
       category: f.category,
       locales: f.locales,
-      published: true,
+      published: f.published,
+      order: f.order,
     });
     setFormError(null);
   };
