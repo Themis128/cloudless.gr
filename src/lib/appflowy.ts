@@ -260,6 +260,7 @@ export interface AppFlowyView {
   document_id?: string;
   last_edited_time: string;
   cover_image?: string;
+  parent_view_id?: string;
 }
 
 type FolderNode = {
@@ -272,10 +273,14 @@ type FolderNode = {
   view?: FolderNode;
 };
 
-function flattenFolderViews(node: unknown, out: AppFlowyView[] = []): AppFlowyView[] {
+function flattenFolderViews(
+  node: unknown,
+  out: AppFlowyView[] = [],
+  parentViewId?: string
+): AppFlowyView[] {
   if (!node) return out;
   if (Array.isArray(node)) {
-    for (const child of node) flattenFolderViews(child, out);
+    for (const child of node) flattenFolderViews(child, out, parentViewId);
     return out;
   }
   if (typeof node !== "object") return out;
@@ -291,13 +296,15 @@ function flattenFolderViews(node: unknown, out: AppFlowyView[] = []): AppFlowyVi
       name,
       type: isFolder ? "folder" : "document",
       last_edited_time: view.last_edited_time ?? "",
+      parent_view_id: parentViewId,
     });
   }
+  const childParent = viewId ?? parentViewId;
   if (Array.isArray(view.children)) {
-    flattenFolderViews(view.children, out);
+    flattenFolderViews(view.children, out, childParent);
   }
   if (n !== view && Array.isArray(n.children)) {
-    flattenFolderViews(n.children, out);
+    flattenFolderViews(n.children, out, childParent);
   }
   return out;
 }
@@ -1139,6 +1146,27 @@ export async function appendBlockToPage(
   } catch (e) {
     if (e instanceof AppFlowyNotConfiguredError) return false;
     console.error("[appflowy] appendBlockToPage failed:", e);
+    return false;
+  }
+}
+
+/** Move a page/view to the workspace trash (AppFlowy "archive" — recoverable). */
+export async function movePageToTrash(workspaceId: string, viewId: string): Promise<boolean> {
+  try {
+    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view/${viewId}/move-to-trash`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      console.error("[appflowy] movePageToTrash failed:", res.status, body.slice(0, 200));
+      return false;
+    }
+    cachedViewsByWorkspace.delete(workspaceId);
+    return true;
+  } catch (e) {
+    if (e instanceof AppFlowyNotConfiguredError) return false;
+    console.error("[appflowy] movePageToTrash failed:", e);
     return false;
   }
 }
