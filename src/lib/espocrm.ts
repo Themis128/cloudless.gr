@@ -108,18 +108,37 @@ async function espoListAll<T = unknown>(
   baseParams: Record<string, string> = {}
 ): Promise<T[]> {
   const all: T[] = [];
+  // createdAt ties are common after bulk imports, and offset pagination over
+  // a non-deterministic sort re-reads rows across page boundaries (inserts
+  // during the walk shift desc-ordered pages forward). Dedupe by id so a
+  // re-read row never double-counts in funnel/communication metrics (sentry).
+  const seen = new Set<string>();
+  // The dedupe key must survive the select projection: EspoCRM drops
+  // unselected fields, so a caller selecting only e.g. emailAddress would
+  // silently strip id and disable dedupe (sentry follow-up).
+  const params0 = { ...baseParams };
+  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
+    params0.select = `${params0.select},id`;
+  }
   let offset = 0;
   do {
     const params = new URLSearchParams({
       offset: String(offset),
       maxSize: String(PAGE_SIZE),
-      ...baseParams,
+      ...params0,
     });
     const res = await espoFetch(`/${entity}?${params.toString()}`);
     if (!res.ok)
       throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
     const data = (await res.json()) as { list: T[]; total: number };
-    all.push(...data.list);
+    for (const row of data.list) {
+      const id = (row as { id?: unknown }).id;
+      if (typeof id === "string") {
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      all.push(row);
+    }
     if (data.list.length < PAGE_SIZE) break;
     offset += PAGE_SIZE;
   } while (true);
@@ -641,18 +660,9 @@ export async function listLeads(limit = 20): Promise<unknown[]> {
   return value;
 }
 
-/**
- * Parse an EspoCRM datetime to epoch millis. EspoCRM renders DATETIME fields
- * as "YYYY-MM-DD HH:MM:SS" (UTC, space-separated) while most callers compare
- * against `toISOString()` output — naive string comparison drops same-day
- * records because " " sorts before "T". Returns null for unparseable input.
- */
-export function espoDateToMs(value: string | undefined | null): number | null {
-  if (!value) return null;
-  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
-  const ms = Date.parse(normalized);
-  return Number.isNaN(ms) ? null : ms;
-}
+// Canonical implementation lives in @/lib/espo-date so client components can
+// use it without bundling this server-only module.
+export { espoDateToMs } from "@/lib/espo-date";
 
 /**
  * Every Lead record, newest first. listLeads caps at MAX_LIMIT (100) — the
@@ -681,6 +691,44 @@ export async function listAllLeads(): Promise<unknown[]> {
     // Genuine outages must surface: returning [] here makes admin surfaces
     // render an empty inbox with HTTP 200 while EspoCRM is down. Both callers
     // already handle throws (Promise.allSettled / route try-catch -> 5xx).
+    if (err instanceof Error && !/not configured/i.test(err.message)) throw err;
+    return [];
+  }
+}
+
+/**
+ * Every user-authored Note attached to a Lead, newest first — the per-lead
+ * communication log both LinkedIn nurture lanes write into. Filtered to
+ * type=Post: EspoCRM also stores system stream entries (create/assign/
+ * status/email-receipt) on the Lead, which are not communications.
+ * Powers the funnel communications surface; paginated like every other
+ * full-set read.
+ */
+export async function listAllLeadNotes(): Promise<unknown[]> {
+  try {
+    const { value } = await readThrough(
+      "espocrm:listAllLeadNotes",
+      {},
+      () =>
+        espoListAll("Note", {
+          orderBy: "createdAt",
+          order: "desc",
+          select: "id,parentId,post,createdAt",
+          "where[0][type]": "equals",
+          "where[0][attribute]": "parentType",
+          "where[0][value]": "Lead",
+          "where[1][type]": "equals",
+          "where[1][attribute]": "type",
+          "where[1][value]": "Post",
+        }),
+      { ttlSeconds: ESPO_CACHE_TTL.leadNotes, acceptStaleSeconds: 300 }
+    );
+    return value;
+  } catch (err) {
+    // Same contract as listAllLeads: a genuine outage must surface (route
+    // -> 5xx) rather than silently report every lead as "never
+    // contacted" and trigger spurious follow-up mail. Only the
+    // unconfigured case degrades to an empty log.
     if (err instanceof Error && !/not configured/i.test(err.message)) throw err;
     return [];
   }
@@ -1536,6 +1584,8 @@ export async function associateDealWithContact(dealId: string, contactId: string
 export interface FunnelLeadRow {
   status?: string | null;
   source?: string | null;
+  description?: string | null;
+  emailAddress?: string | null;
 }
 
 export interface FunnelOpportunityRow {
@@ -1555,10 +1605,12 @@ export interface FunnelStageData {
  */
 export async function getFunnelStageData(): Promise<FunnelStageData> {
   const [leads, opportunities] = await Promise.all([
-    espoListAll<FunnelLeadRow>("Lead", { select: "status,source" }).catch((err) => {
-      console.warn("[EspoCRM] getFunnelStageData Lead fetch failed:", err);
-      return null;
-    }),
+    espoListAll<FunnelLeadRow>("Lead", { select: "status,source,description,emailAddress" }).catch(
+      (err) => {
+        console.warn("[EspoCRM] getFunnelStageData Lead fetch failed:", err);
+        return null;
+      }
+    ),
     espoListAll<FunnelOpportunityRow>("Opportunity", { select: "stage" }).catch((err) => {
       console.warn("[EspoCRM] getFunnelStageData Opportunity fetch failed:", err);
       return null;

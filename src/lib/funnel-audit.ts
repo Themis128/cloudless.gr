@@ -20,6 +20,7 @@
  */
 
 import { getFunnelStageData, isEspoCRMConfigured } from "@/lib/espocrm";
+import { classifyFunnelSegments, type FunnelSegments } from "@/lib/funnel-segments";
 import { isSocialAutoConfigured, saFetch } from "@/lib/socialauto";
 
 export interface FunnelStage {
@@ -37,6 +38,7 @@ export interface FunnelAuditReport {
   weakest_transition: string | null;
   auction_warning: boolean;
   lead_sources: Record<string, number>;
+  segments: FunnelSegments | null;
   socialauto_funnel: {
     lead_tiers: Record<string, number>;
     conversions: { campaign: string; count: number; value: number }[];
@@ -220,6 +222,7 @@ export async function buildFunnelAudit(): Promise<FunnelAuditReport> {
       reachGrowing && leadConvVsAudience !== null && leadConvVsAudience < 0.5
     ),
     lead_sources: leadSources,
+    segments: leads ? classifyFunnelSegments(leads) : null,
     socialauto_funnel: funnelState
       ? {
           lead_tiers: funnelState.leads ?? {},
