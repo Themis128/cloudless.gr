@@ -43,7 +43,9 @@ function configured() {
 beforeEach(() => {
   vi.clearAllMocks();
   m.isAppFlowyConfigured.mockResolvedValue(false);
-  m.fetchViewMarkdownMap.mockResolvedValue(new Map());
+  m.fetchViewMarkdownMap.mockResolvedValue(
+    new Map([[FAQ_VIEW.view_id, "**Answer**: orig\n**Published**: true\n**Order**: 3"]])
+  );
 });
 
 describe("createFaq", () => {
@@ -120,6 +122,21 @@ describe("createFaq", () => {
       (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
     );
     expect(texts).toContain("**Locale**: en, el, fr");
+  });
+
+  it("always emits the **Answer** delimiter even with an empty answer", async () => {
+    configured();
+    m.listAllWorkspaces.mockResolvedValue([{ workspace_id: WS }]);
+    m.listAllViewsDeep.mockResolvedValue([]);
+    m.createPage.mockResolvedValue({ view_id: "v-1" });
+    const out = await createFaq({ question: "Q?" });
+    expect(out).toEqual({ view_id: "v-1" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const texts = children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    expect(texts[0]).toBe("**Answer**: ");
+    expect(texts).toContain("**Published**: false");
   });
 
   it("returns null when createPage yields no view_id", async () => {
@@ -221,6 +238,41 @@ describe("updateFaq", () => {
     expect(text).not.toContain("**Order**: 7");
   });
 
+  it("aborts rather than data-loss when reading the original fails", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockRejectedValue(new Error("collab down"));
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    // A failed read returns no original fields — proceeding would build a
+    // payload-only replacement and archive the original, silently dropping
+    // every omitted field (sentry). The update must surface failure instead.
+    const out = await updateFaq("faq-1", { question: "Edited?", answer: "A", published: true });
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
+    expect(m.movePageToTrash).not.toHaveBeenCalled();
+  });
+
+  it("aborts when the original view is missing from the markdown map", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(new Map());
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
+  });
+
+  it("aborts when the markdown map stores null for the page", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    // fetchViewMarkdownMap stores null for docs that failed to load — that is
+    // a read failure, not a genuinely empty page (sentry).
+    m.fetchViewMarkdownMap.mockResolvedValue(new Map([["faq-1", null]]));
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
+  });
+
   it("preserves the original answer when the edit omits it", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
@@ -243,7 +295,48 @@ describe("updateFaq", () => {
     expect(texts).toContain("Original second line.");
   });
 
-  it("still returns the new view_id when the old page cannot be archived", async () => {
+  it("ignores field-looking lines inside the answer when preserving fields", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.fetchViewMarkdownMap.mockResolvedValue(
+      new Map([
+        [
+          "faq-1",
+          "**Answer**: Body mentions **Published**: false inline.\n\nTrailing text.\n\n**Published**: true\n**Order**: 3",
+        ],
+      ])
+    );
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    m.movePageToTrash.mockResolvedValue(true);
+    await updateFaq("faq-1", { question: "Edited?" });
+    const children = m.createPage.mock.calls[0][1].page_data.children;
+    const texts = children.map(
+      (b: { data: { delta: { insert: string }[] } }) => b.data.delta[0].insert
+    );
+    // The lookalike stays inside the preserved answer; the real trailing field wins.
+    expect(texts.some((t: string) => t.includes("**Published**: false inline."))).toBe(true);
+    expect(texts).toContain("**Published**: true");
+    expect(texts).toContain("**Order**: 3");
+    expect(texts.some((t: string) => t === "**Published**: false")).toBe(false);
+  });
+
+  it("rolls back the replacement when the old page cannot be archived", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    m.createPage.mockResolvedValue({ view_id: "new-9" });
+    // Trash fails for the old page but succeeds for the rollback target.
+    m.movePageToTrash.mockImplementation((_ws: string, id: string) =>
+      Promise.resolve(id === "new-9")
+    );
+    m.updateViewName.mockResolvedValue(false);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.movePageToTrash).toHaveBeenCalledWith(WS, "new-9");
+    err.mockRestore();
+  });
+
+  it("still reports failure when the rollback archive also fails", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.createPage.mockResolvedValue({ view_id: "new-9" });
@@ -251,10 +344,12 @@ describe("updateFaq", () => {
     m.updateViewName.mockResolvedValue(false);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const out = await updateFaq("faq-1", { question: "Edited?" });
-    expect(out).toEqual({ view_id: "new-9" });
+    expect(out).toBeNull();
     expect(err).toHaveBeenCalledWith(
-      "[AppFlowy FAQs] replacement created but old page could not be archived:",
-      "faq-1"
+      "[AppFlowy FAQs] replacement created but old page could not be archived;",
+      "rolled back new page:",
+      "faq-1",
+      "(rollback also failed — manual cleanup needed)"
     );
     err.mockRestore();
   });
@@ -265,20 +360,29 @@ describe("archiveFaq", () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.movePageToTrash.mockResolvedValue(true);
-    expect(await archiveFaq("faq-1")).toBe(true);
+    expect(await archiveFaq("faq-1")).toEqual({ archived: true });
     expect(m.movePageToTrash).toHaveBeenCalledWith(WS, "faq-1");
   });
 
-  it("falls back to [Archived] rename and returns false for unknown pages", async () => {
+  it("falls back to [Archived] rename for known pages", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
     m.movePageToTrash.mockResolvedValue(false);
     m.updateViewName.mockResolvedValue(true);
-    expect(await archiveFaq("faq-1")).toBe(true);
+    expect(await archiveFaq("faq-1")).toEqual({ archived: true });
     expect(m.updateViewName).toHaveBeenCalledWith(WS, "faq-1", "[Archived] [FAQ] Old question?");
+  });
 
-    expect(await archiveFaq("nope")).toBe(false);
+  it("distinguishes notFound from backend/archive failure", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    expect(await archiveFaq("nope")).toEqual({ notFound: true });
+    // archive op itself fails → null (502), not notFound
+    m.movePageToTrash.mockResolvedValue(false);
+    m.updateViewName.mockResolvedValue(false);
+    expect(await archiveFaq("faq-1")).toBeNull();
+    // unconfigured → null too
     m.isAppFlowyConfigured.mockResolvedValue(false);
-    expect(await archiveFaq("faq-1")).toBe(false);
+    expect(await archiveFaq("faq-1")).toBeNull();
   });
 });

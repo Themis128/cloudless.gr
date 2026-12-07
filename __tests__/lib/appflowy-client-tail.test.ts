@@ -355,6 +355,14 @@ describe("views/search/update", () => {
     mockFetch.mockResolvedValueOnce(new Response("x", { status: 500 }));
     expect(await mod.movePageToTrash("w", "v")).toBe(false);
 
+    // res.text() itself rejecting hits the .catch(() => "") fallback
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      text: () => Promise.reject(new Error("no body")),
+    });
+    expect(await mod.movePageToTrash("w", "v")).toBe(false);
+
     mockFetch.mockRejectedValueOnce(new Error("net"));
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await mod.movePageToTrash("w", "v")).toBe(false);

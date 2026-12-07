@@ -299,9 +299,9 @@ describe("writes-enabled handlers", () => {
     expect(res.status).toBe(404);
   });
 
-  it("PATCH returns 502 when update yields no view_id", async () => {
+  it("PATCH returns 502 when update fails without a view_id", async () => {
     mockWrites.update.mockResolvedValue(null);
-    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "missing", name: "New" }));
+    const res = await writeHandlers.PATCH(makeReq("PATCH", { pageId: "p-1", name: "New" }));
     expect(res.status).toBe(502);
   });
 
@@ -313,17 +313,32 @@ describe("writes-enabled handlers", () => {
   });
 
   it("DELETE returns 200 {archived:true} on success", async () => {
-    mockWrites.archive.mockResolvedValue(true);
+    mockWrites.archive.mockResolvedValue({ archived: true });
     const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ archived: true });
     expect(mockWrites.archive).toHaveBeenCalledWith("p-1");
   });
 
-  it("DELETE returns 404 when archive returns false", async () => {
-    mockWrites.archive.mockResolvedValue(false);
+  it("DELETE still accepts a legacy boolean true", async () => {
+    mockWrites.archive.mockResolvedValue(true);
+    const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(200);
+  });
+
+  it("DELETE returns 404 when archive reports notFound", async () => {
+    mockWrites.archive.mockResolvedValue({ notFound: true });
     const res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
     expect(res.status).toBe(404);
+  });
+
+  it("DELETE returns 502 when archive fails (null or false)", async () => {
+    mockWrites.archive.mockResolvedValue(null);
+    let res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(502);
+    mockWrites.archive.mockResolvedValue(false);
+    res = await writeHandlers.DELETE(makeReq("DELETE", undefined, "?pageId=p-1"));
+    expect(res.status).toBe(502);
   });
 
   it("DELETE returns 502 when archive throws", async () => {

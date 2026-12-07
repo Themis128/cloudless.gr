@@ -67,13 +67,13 @@ function normalizeInput(body: Record<string, unknown>): FaqWriteInput | null {
 function faqToBlocks(input: FaqWriteInput): AppFlowyBlock[] {
   const lines: string[] = [];
   const answer = (input.answer ?? "").trim();
-  if (answer) {
-    const [first, ...rest] = answer.split(/\r?\n/);
-    lines.push(`**Answer**: ${first.trim()}`);
-    for (const extra of rest) {
-      const t = extra.trim();
-      if (t) lines.push(t);
-    }
+  // Always emit the delimiter — without it the whole field block reads back
+  // as answer text via the raw-markdown fallback (sentry).
+  const [first, ...rest] = answer ? answer.split(/\r?\n/) : [""];
+  lines.push(`**Answer**: ${first.trim()}`);
+  for (const extra of rest) {
+    const t = extra.trim();
+    if (t) lines.push(t);
   }
   lines.push(`**Category**: ${input.category || "general"}`);
   if (input.locales && input.locales.length > 0) {
@@ -122,7 +122,10 @@ async function findView(
 }
 
 /** Remove a page from the CMS listing: trash it, else prefix-rename as archived. */
-async function archiveView(workspaceId: string, view: AppFlowyView): Promise<boolean> {
+async function archiveView(
+  workspaceId: string,
+  view: { view_id: string; name: string }
+): Promise<boolean> {
   if (await movePageToTrash(workspaceId, view.view_id)) return true;
   const name = view.name.startsWith(ARCHIVED_PREFIX)
     ? view.name
@@ -153,8 +156,13 @@ export async function createFaq(body: Record<string, unknown>): Promise<{
 /** Minimal single-line field reader matching the page body convention. */
 function readField(markdown: string, key: string): string {
   const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "i").exec(markdown);
-  return match?.[1]?.trim() ?? "";
+  const re = new RegExp(`\\*\\*${escapedKey}\\*\\*:[^\\S\\n]*(.+)`, "gi");
+  // Last match wins: real fields live in the trailing block, so lookalikes
+  // inside the answer body must not shadow them (sentry).
+  let match: RegExpExecArray | null;
+  let last: RegExpExecArray | null = null;
+  while ((match = re.exec(markdown)) !== null) last = match;
+  return last?.[1]?.trim() ?? "";
 }
 
 interface OriginalFaqFields {
@@ -172,10 +180,15 @@ interface OriginalFaqFields {
 async function readOriginalFields(
   workspaceId: string,
   view: AppFlowyView
-): Promise<OriginalFaqFields> {
+): Promise<OriginalFaqFields | null> {
   try {
     const docs = await fetchViewMarkdownMap(workspaceId, [view], { preferCollabJson: true });
     const markdown = docs.get(view.view_id);
+    // null/undefined = read failed (the map stores null for docs that would
+    // not load). A failed read must NOT collapse to {} — the merge would then
+    // treat every original field as absent and the replacement would silently
+    // drop them (order reset, drafts published).
+    if (markdown == null) return null;
     if (!markdown) return {};
     const publishedRaw = readField(markdown, "Published").toLowerCase();
     const orderRaw = readField(markdown, "Order");
@@ -196,7 +209,7 @@ async function readOriginalFields(
         : undefined,
     };
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -213,6 +226,10 @@ export async function updateFaq(
   // (502) — both used to collapse into the same null.
   if (!old) return { notFound: true };
   const original = await readOriginalFields(ctx.workspaceId, old);
+  // Abort rather than data-loss: when the original page cannot be read back,
+  // there is nothing to merge — proceeding would archive the original and
+  // replace it with a payload-only skeleton. Surfaced as 502 (write failure).
+  if (original === null) return null;
   const merged: FaqWriteInput = {
     ...input,
     published: "published" in body ? input.published : (original.published ?? input.published),
@@ -239,18 +256,32 @@ export async function updateFaq(
   // Replacement created — retire the original so the CMS never lists both.
   const archived = await archiveView(ctx.workspaceId, old);
   if (!archived) {
+    // A live duplicate is worse than a failed edit: roll back by retiring the
+    // replacement too, then surface the failure instead of reporting success
+    // with two [FAQ] entries in the folder (sentry).
+    const rolledBack = await archiveView(ctx.workspaceId, {
+      view_id: page.view_id,
+      name: `${FAQ_PREFIX} ${input.question}`,
+    });
     console.error(
-      "[AppFlowy FAQs] replacement created but old page could not be archived:",
-      pageId
+      "[AppFlowy FAQs] replacement created but old page could not be archived;",
+      "rolled back new page:",
+      pageId,
+      rolledBack ? "" : "(rollback also failed — manual cleanup needed)"
     );
+    return null;
   }
   return { view_id: page.view_id };
 }
 
-export async function archiveFaq(pageId: string): Promise<boolean> {
+export async function archiveFaq(
+  pageId: string
+): Promise<{ archived: true } | { notFound: true } | null> {
   const ctx = await getWorkspaceAndViews();
-  if (!ctx) return false;
+  // null = backend failure (unconfigured/no workspace) → 502, distinct from
+  // a genuinely missing page → 404 (sentry).
+  if (!ctx) return null;
   const view = await findView(ctx.workspaceId, ctx.views, pageId);
-  if (!view) return false;
-  return archiveView(ctx.workspaceId, view);
+  if (!view) return { notFound: true };
+  return (await archiveView(ctx.workspaceId, view)) ? { archived: true } : null;
 }

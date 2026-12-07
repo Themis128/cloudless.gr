@@ -198,16 +198,20 @@ describe("shared CMS handlers (faqs surface)", () => {
   it("DELETE: pageId required, archive paths", async () => {
     expect((await faqsDelete(new NextRequest(`${B}/faqs`, { method: "DELETE" }))).status).toBe(400);
 
-    faqWrites.archiveFaq.mockResolvedValue(true);
+    faqWrites.archiveFaq.mockResolvedValue({ archived: true });
     const del = await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }));
     expect(del.status).toBe(200);
     expect(await del.json()).toEqual({ archived: true });
     expect(faqWrites.archiveFaq).toHaveBeenCalledWith("p");
 
-    faqWrites.archiveFaq.mockResolvedValue(false);
+    faqWrites.archiveFaq.mockResolvedValue({ notFound: true });
     expect(
       (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
     ).toBe(404);
+    faqWrites.archiveFaq.mockResolvedValue(null);
+    expect(
+      (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status
+    ).toBe(502);
     faqWrites.archiveFaq.mockRejectedValue(new Error("x"));
     expect(
       (await faqsDelete(new NextRequest(`${B}/faqs?pageId=p`, { method: "DELETE" }))).status

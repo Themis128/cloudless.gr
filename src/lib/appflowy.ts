@@ -1178,9 +1178,9 @@ export async function updateViewName(
   name: string
 ): Promise<boolean> {
   try {
-    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view`, {
+    const res = await appflowyFetch(`/workspace/${workspaceId}/page-view/${viewId}`, {
       method: "PATCH",
-      body: JSON.stringify({ view_id: viewId, name }),
+      body: JSON.stringify({ name }),
     });
     cachedViewsByWorkspace.delete(workspaceId);
     return res.ok;
