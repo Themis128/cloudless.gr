@@ -148,3 +148,46 @@ describe("getServices — configured", () => {
     expect(await getServices()).toEqual([]);
   });
 });
+
+describe("parseListField — migrated multi-line Features", () => {
+  it("collects continuation lines until the next field line", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Multi" }]);
+    extractDocText.mockResolvedValue(
+      [
+        "**Slug**: multi",
+        "**Features**: first; second",
+        "third feature on its own line",
+        "fourth; fifth",
+        "**Price**: €100",
+        "**Category**: audit",
+      ].join("\n")
+    );
+    const services = await getServices();
+    expect(services).toHaveLength(1);
+    expect(services[0].features).toEqual([
+      "first",
+      "second",
+      "third feature on its own line",
+      "fourth",
+      "fifth",
+    ]);
+  });
+
+  it("stops at blank lines and underscore meta lines", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] Blank" }]);
+    extractDocText.mockResolvedValue(
+      ["**Features**: only-first", "", "stray text after blank"].join("\n")
+    );
+    const services = await getServices();
+    expect(services[0].features).toEqual(["only-first"]);
+  });
+
+  it("handles an empty Features line followed by list items", async () => {
+    listAllViewsDeep.mockResolvedValue([{ view_id: "v1", name: "[Service] EmptyHead" }]);
+    extractDocText.mockResolvedValue(
+      ["**Features**: ", "alpha", "_edited 2026-01-01", "beta-never-reached"].join("\n")
+    );
+    const services = await getServices();
+    expect(services[0].features).toEqual(["alpha"]);
+  });
+});

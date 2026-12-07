@@ -60,13 +60,23 @@ function parseListField(markdown: string, key: string): string[] {
     const match = keyRe.exec(line);
     if (match) {
       inList = true;
-      items.push(...match[1].split(";").map((s) => s.trim()).filter(Boolean));
+      items.push(
+        ...match[1]
+          .split(";")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
       continue;
     }
     if (!inList) continue;
     const t = line.trim();
     if (!t || FIELD_LINE_RE.test(t) || t.startsWith("_")) break;
-    items.push(...t.split(";").map((s) => s.trim()).filter(Boolean));
+    items.push(
+      ...t
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
   }
   return items;
 }
