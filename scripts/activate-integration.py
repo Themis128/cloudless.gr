@@ -227,6 +227,11 @@ def cmd_set(key: str, value: str) -> int:
         # cloudless-secrets -> rollout restart (env wins over D1 in
         # mergeD1AndEnv). gh secret set is idempotent and safe here.
         gh = shutil.which("gh")
+        sync_wf = (
+            "sync-campaign-ads-pi-secrets.yml"
+            if key.startswith(("TIKTOK_", "X_", "META_", "LINKEDIN_", "GOOGLE_ADS_"))
+            else "sync-contact-pipeline-secrets.yml"
+        )
         if gh:
             rc = subprocess.run(
                 [gh, "secret", "set", key, "-R", "Themis128/cloudless.gr"],
@@ -235,15 +240,15 @@ def cmd_set(key: str, value: str) -> int:
             ).returncode
             if rc == 0:
                 print(
-                    "ok (GH secret — dispatch to reach the pod: "
-                    "gh workflow run sync-contact-pipeline-secrets.yml -R Themis128/cloudless.gr)"
+                    f"ok (GH secret — dispatch to reach the pod: "
+                    f"gh workflow run {sync_wf} -R Themis128/cloudless.gr)"
                 )
             else:
                 print("GH-secret lane failed too — check gh auth status")
         else:
             print(
                 "Hint: set it as a GH secret, then dispatch "
-                "sync-contact-pipeline-secrets.yml to sync it into cloudless-secrets"
+                f"{sync_wf} to sync it into cloudless-secrets"
             )
 
     if key.startswith("ACTIVECAMPAIGN_"):
