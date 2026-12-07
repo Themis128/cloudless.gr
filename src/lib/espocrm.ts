@@ -108,6 +108,11 @@ async function espoListAll<T = unknown>(
   baseParams: Record<string, string> = {}
 ): Promise<T[]> {
   const all: T[] = [];
+  // createdAt ties are common after bulk imports, and offset pagination over
+  // a non-deterministic sort re-reads rows across page boundaries (inserts
+  // during the walk shift desc-ordered pages forward). Dedupe by id so a
+  // re-read row never double-counts in funnel/communication metrics (sentry).
+  const seen = new Set<string>();
   let offset = 0;
   do {
     const params = new URLSearchParams({
@@ -119,7 +124,14 @@ async function espoListAll<T = unknown>(
     if (!res.ok)
       throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
     const data = (await res.json()) as { list: T[]; total: number };
-    all.push(...data.list);
+    for (const row of data.list) {
+      const id = (row as { id?: unknown }).id;
+      if (typeof id === "string") {
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      all.push(row);
+    }
     if (data.list.length < PAGE_SIZE) break;
     offset += PAGE_SIZE;
   } while (true);

@@ -88,6 +88,26 @@ describe("espoListAll stride + error", () => {
     expect(String(mockFetch.mock.calls[1][0])).toContain("offset=100");
   });
 
+  it("dedupes rows re-read across page boundaries by id", async () => {
+    // createdAt ties + an insert mid-walk shift desc-ordered pages forward,
+    // re-reading the tail row of page 1 at the head of page 2. The id dedupe
+    // must collapse the duplicate so funnel counts stay exact (sentry).
+    const { listNewsletterSubscribers } = await lib();
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      id: `c${i}`,
+      emailAddress: `u${i}@x`,
+    }));
+    mockFetch.mockResolvedValueOnce(listResp(page1)).mockResolvedValueOnce(
+      listResp([
+        { id: "c99", emailAddress: "u99@x" }, // re-read across the boundary
+        { id: "c100", emailAddress: "new@x" },
+      ])
+    );
+    const out = await listNewsletterSubscribers();
+    expect(out).toHaveLength(101);
+    expect(out.filter((e) => e === "u99@x")).toHaveLength(1);
+  });
+
   it("propagates a non-retryable page error to the caller's catch", async () => {
     const { getDealsByStage } = await lib();
     mockFetch.mockResolvedValueOnce(json({}, 400));
@@ -116,9 +136,7 @@ describe("upsertContact", () => {
 
   it("PUTs the payload when the contact already exists", async () => {
     const { upsertContact } = await lib();
-    mockFetch
-      .mockResolvedValueOnce(listResp([{ id: "c1" }]))
-      .mockResolvedValueOnce(json({}));
+    mockFetch.mockResolvedValueOnce(listResp([{ id: "c1" }])).mockResolvedValueOnce(json({}));
     expect(await upsertContact(contact)).toBe("c1");
     expect(mockFetch.mock.calls[1][1].method).toBe("PUT");
   });
@@ -128,7 +146,13 @@ describe("upsertContact", () => {
     emailMiss();
     mockFetch
       .mockResolvedValueOnce(
-        json([{ id: "dup1", emailAddress: "other@x" }, { id: "dup2", emailAddress: "new@x.co" }], 409)
+        json(
+          [
+            { id: "dup1", emailAddress: "other@x" },
+            { id: "dup2", emailAddress: "new@x.co" },
+          ],
+          409
+        )
       )
       .mockResolvedValueOnce(json({}));
     expect(await upsertContact(contact)).toBe("dup2");
@@ -177,7 +201,10 @@ describe("upsertContact", () => {
       .mockResolvedValueOnce(listResp([]))
       .mockResolvedValueOnce(listResp([]));
     expect(await upsertContact(contact)).toBeNull();
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("could not resolve"), expect.anything());
+    expect(err).toHaveBeenCalledWith(
+      expect.stringContaining("could not resolve"),
+      expect.anything()
+    );
     err.mockRestore();
   });
 
@@ -222,7 +249,10 @@ describe("upsertContact", () => {
       .mockResolvedValueOnce(listResp([]))
       .mockResolvedValueOnce(listResp([]));
     expect(await upsertContact({ ...contact, phone: "+302101234567" })).toBeNull();
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("could not resolve"), expect.anything());
+    expect(err).toHaveBeenCalledWith(
+      expect.stringContaining("could not resolve"),
+      expect.anything()
+    );
     err.mockRestore();
   });
 
