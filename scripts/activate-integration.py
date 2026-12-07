@@ -235,8 +235,8 @@ def cmd_set(key: str, value: str) -> int:
             ).returncode
             if rc == 0:
                 print(
-                    f"ok (GH secret — dispatch to reach the pod: "
-                    f"gh workflow run sync-contact-pipeline-secrets.yml -R Themis128/cloudless.gr)"
+                    "ok (GH secret — dispatch to reach the pod: "
+                    "gh workflow run sync-contact-pipeline-secrets.yml -R Themis128/cloudless.gr)"
                 )
             else:
                 print("GH-secret lane failed too — check gh auth status")
