@@ -249,15 +249,23 @@ If no markers are clearly ready, say so explicitly.`;
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { maxOutputTokens: 2048 },
+            // gemini-2.5-flash is a thinking model — reasoning tokens count
+            // against maxOutputTokens, so leave headroom or the response can
+            // come back empty/truncated (sentry finding on PR #2602).
+            generationConfig: {
+              maxOutputTokens: 4096,
+              thinkingConfig: { thinkingBudget: 1024 },
+            },
           }),
           signal: AbortSignal.timeout(60_000),
         }
       );
       if (res.ok) {
         const d = await res.json();
-        const text = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const cand = d?.candidates?.[0];
+        const text = cand?.content?.parts?.[0]?.text;
         if (text) return text;
+        console.log(`Gemini returned no text (finishReason=${cand?.finishReason ?? "none"}) — falling back to heuristic.`);
       }
       console.log(`Gemini call failed (HTTP ${res.status}) — falling back to heuristic.`);
     } catch (err) {
