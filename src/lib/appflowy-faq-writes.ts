@@ -184,10 +184,11 @@ async function readOriginalFields(
   try {
     const docs = await fetchViewMarkdownMap(workspaceId, [view], { preferCollabJson: true });
     const markdown = docs.get(view.view_id);
-    // null = read failed. A missing/failed markdown read must NOT collapse to
-    // {} — the merge would then treat every original field as absent and the
-    // replacement would silently drop them (order reset, drafts published).
-    if (markdown === undefined) return null;
+    // null/undefined = read failed (the map stores null for docs that would
+    // not load). A failed read must NOT collapse to {} — the merge would then
+    // treat every original field as absent and the replacement would silently
+    // drop them (order reset, drafts published).
+    if (markdown == null) return null;
     if (!markdown) return {};
     const publishedRaw = readField(markdown, "Published").toLowerCase();
     const orderRaw = readField(markdown, "Order");

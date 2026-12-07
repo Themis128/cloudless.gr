@@ -247,6 +247,17 @@ describe("updateFaq", () => {
     expect(m.createPage).not.toHaveBeenCalled();
   });
 
+  it("aborts when the markdown map stores null for the page", async () => {
+    configured();
+    m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
+    // fetchViewMarkdownMap stores null for docs that failed to load — that is
+    // a read failure, not a genuinely empty page (sentry).
+    m.fetchViewMarkdownMap.mockResolvedValue(new Map([["faq-1", null]]));
+    const out = await updateFaq("faq-1", { question: "Edited?" });
+    expect(out).toBeNull();
+    expect(m.createPage).not.toHaveBeenCalled();
+  });
+
   it("preserves the original answer when the edit omits it", async () => {
     configured();
     m.listAllViewsDeep.mockResolvedValue([FAQ_VIEW]);
