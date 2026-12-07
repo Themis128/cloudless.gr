@@ -172,6 +172,16 @@ a PR merged mid-run making your context stale (verify state, count it done),
 or the remaining inventory is bot-skip categories. Report INCOMPLETE only when
 you ran out of budget with a thread-bearing PR entirely untouched.
 
+Partial states: a PR where you decided (fixed or deliberately skipped) some
+threads but ran out of budget before deciding the rest still counts as
+unprocessed — report INCOMPLETE, and note in your summary which threads were
+decided so the next run continues from there. Rule-skipped PRs (fork PRs,
+human-only reviews, bot-skip categories, oversized findings left open per the
+8-minute cap) count as processed the moment the skip rule matches — they never
+make a run INCOMPLETE. "Out of budget" means the per-PR ~8 minute cap or the
+run's total time/token ceiling, whichever you hit first; hitting either while
+an eligible thread still lacks a fix-or-skip decision is INCOMPLETE.
+
 ## Known reference facts
 
 - AppFlowy rename endpoint: `PATCH /api/workspace/{ws}/page-view/{viewId}`
