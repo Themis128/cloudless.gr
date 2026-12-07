@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
-import { isEspoCRMConfigured, searchContacts, listAllContacts } from "@/lib/espocrm";
+import { isEspoCRMConfigured, searchContacts, listAllContacts, listAllLeads } from "@/lib/espocrm";
+import { isTestLead } from "@/lib/test-leads";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -30,6 +31,39 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         contacts: data.results.slice(0, limit),
         total: data.total,
+        fetchedAt: new Date().toISOString(),
+      });
+    }
+
+    if (tab === "leads") {
+      // CRM Leads — the real top-of-funnel audience (700+ rows vs a handful of
+      // Contacts). Only leads with a resolved emailAddress are emailable
+      // (Lead email is an entity_email_address join — most leads lack one).
+      // Test/E2E records are hidden per src/lib/test-leads.ts; the count is
+      // exposed so the surface never silently understates.
+      const allLeads = (await listAllLeads()) as Array<Record<string, unknown>>;
+      const emailable = allLeads.filter(
+        (l) => typeof l.emailAddress === "string" && l.emailAddress.length > 0,
+      );
+      const visible = emailable.filter(
+        (l) =>
+          !isTestLead({
+            email: l.emailAddress as string,
+            name: [l.firstName, l.lastName].filter(Boolean).join(" "),
+          }),
+      );
+      const rows = visible.slice(0, limit).map((l) => ({
+        id: l.id,
+        emailAddress: l.emailAddress,
+        firstName: l.firstName,
+        lastName: l.lastName,
+        leadSource: l.source,
+        createdAt: l.createdAt,
+      }));
+      return NextResponse.json({
+        contacts: rows,
+        total: visible.length,
+        testLeadsHidden: emailable.length - visible.length,
         fetchedAt: new Date().toISOString(),
       });
     }
