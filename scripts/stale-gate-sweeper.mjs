@@ -263,9 +263,15 @@ If no markers are clearly ready, say so explicitly.`;
       if (res.ok) {
         const d = await res.json();
         const cand = d?.candidates?.[0];
+        const finishReason = cand?.finishReason ?? "none";
         const text = cand?.content?.parts?.[0]?.text;
-        if (text) return text;
-        console.log(`Gemini returned no text (finishReason=${cand?.finishReason ?? "none"}) — falling back to heuristic.`);
+        if (finishReason === "MAX_TOKENS") {
+          console.log("Gemini hit MAX_TOKENS — truncated triage would omit sections; falling back to heuristic.");
+        } else if (text) {
+          return text;
+        } else {
+          console.log(`Gemini returned no text (finishReason=${finishReason}) — falling back to heuristic.`);
+        }
       }
       console.log(`Gemini call failed (HTTP ${res.status}) — falling back to heuristic.`);
     } catch (err) {
