@@ -130,7 +130,13 @@ export async function saveSubmission(data: ContactSubmission): Promise<string | 
   const parentViewId = await findSubmissionParentView(workspaceId);
   if (!parentViewId) return null;
 
-  const title = `[Contact] ${data.name} - ${data.email}`;
+  // User-controlled names can forge the lifecycle markers that
+  // statusFromTitle/titleWithStatus parse right after the type prefix —
+  // e.g. a name of "[Done] x" would misclassify a new submission as Done
+  // and be stripped as a "marker" on the next transition. Strip leading
+  // bracket groups at the write boundary.
+  const safeName = data.name.replace(/^(\s*\[[^\]]*\])+\s*/, "").trim() || data.name.trim();
+  const title = `[Contact] ${safeName} - ${data.email}`;
   const page = await createPage(workspaceId, {
     parent_view_id: parentViewId,
     layout: 0, // Document
@@ -236,7 +242,10 @@ export async function updateSubmissionStatus(
   const views = await listAllViewsDeep(workspaceId);
   const view = views.find((v) => v.view_id === pageId);
   if (!view) {
-    console.error("[AppFlowy Forms] updateSubmissionStatus: view not found:", pageId);
+    console.error(
+      "[AppFlowy Forms] updateSubmissionStatus: view not found:",
+      pageId.replace(/[\r\n]/g, " ")
+    );
     return false;
   }
 
