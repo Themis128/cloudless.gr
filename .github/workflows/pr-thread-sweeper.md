@@ -12,7 +12,7 @@ permissions:
   copilot-requests: write
 strict: false
 engine: gemini
-model: gemini-3.5-flash-lite
+model: gemini-3.5-flash
 tools:
   github:
     toolsets: [default]
