@@ -42,8 +42,13 @@ export async function GET(request: NextRequest) {
       // Test/E2E records are hidden per src/lib/test-leads.ts; the count is
       // exposed so the surface never silently understates.
       const allLeads = (await listAllLeads()) as Array<Record<string, unknown>>;
+      // Synthetic routing placeholders (Messenger PSIDs etc.) end in .local —
+      // they are not routable mailboxes and must not count as emailable.
       const emailable = allLeads.filter(
-        (l) => typeof l.emailAddress === "string" && l.emailAddress.length > 0,
+        (l) =>
+          typeof l.emailAddress === "string" &&
+          l.emailAddress.length > 0 &&
+          !l.emailAddress.toLowerCase().endsWith(".local"),
       );
       const visible = emailable.filter(
         (l) =>

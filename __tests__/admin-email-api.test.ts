@@ -168,6 +168,12 @@ describe("Admin Email API routes", () => {
           createdAt: "2026-01-01",
         },
         { id: "l2", firstName: "No", lastName: "Email" },
+        {
+          id: "l4",
+          emailAddress: "psid.abc@messenger.local",
+          firstName: "Messenger",
+          lastName: "Lead",
+        },
         { id: "l3", emailAddress: "e2e-test@example.com", firstName: "E2E" },
       ]);
       const { GET } = await import("@/app/api/admin/email/contacts/route");
