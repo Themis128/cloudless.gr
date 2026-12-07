@@ -106,3 +106,19 @@ describe("classifyFunnelSegments", () => {
     expect(s.B_connections.untouched).toBe(0);
   });
 });
+
+describe("classifyFunnelSegments dead leads", () => {
+  it("counts Dead per segment, excluded from untouched", () => {
+    const s = classifyFunnelSegments([
+      { status: "Dead", description: conn() },
+      { status: "Dead", description: news },
+      { status: "Dead", emailAddress: "real@realdomain.com", description: "" },
+    ]);
+    expect(s.B_connections.dead).toBe(1);
+    expect(s.C_newsletter.dead).toBe(1);
+    expect(s.A_emailable.dead).toBe(1);
+    expect(s.B_connections.untouched).toBe(0);
+    expect(s.C_newsletter.untouched).toBe(0);
+    expect(s.A_emailable.untouched).toBe(0);
+  });
+});
