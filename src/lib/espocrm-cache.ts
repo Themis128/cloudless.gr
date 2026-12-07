@@ -89,6 +89,7 @@ export async function invalidateEspoListCaches(): Promise<void> {
     invalidatePrefix("espocrm:listAllContacts"),
     invalidatePrefix("espocrm:listLeads"),
     invalidatePrefix("espocrm:listAllLeads"),
+    invalidatePrefix("espocrm:listAllLeadNotes"),
     invalidatePrefix("espocrm:listCompanies"),
     invalidatePrefix("espocrm:listTickets"),
     invalidatePrefix("espocrm:listDeals"),
@@ -111,4 +112,9 @@ export const ESPO_CACHE_TTL = {
   list: 900,
   contact: 900,
   pipeline: 900,
+  // Lead notes are written by EXTERNAL lanes (nurture crons, manual CRM edits)
+  // that never trigger in-app invalidation — the 15min list TTL would hide
+  // fresh touches for a quarter hour. Two minutes bounds the staleness while
+  // readThrough's stale-on-error still covers outages.
+  leadNotes: 120,
 } as const;
