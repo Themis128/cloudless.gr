@@ -54,6 +54,10 @@ interface AppFlowyConfig {
 }
 
 let cachedUserToken: { token: string; expiresAtMs: number } | null = null;
+// Sticky for the process lifetime: a self-signed JWT that GoTrue rejected once
+// (e.g. rotated APPFLOWY_JWT_SECRET) is not retried — the password grant
+// becomes the resolver until restart/config change.
+let serviceJwtRejected = false;
 const VIEWS_TTL_MS = 60_000;
 const WORKSPACES_TTL_MS = 60_000;
 let cachedWorkspaces: { value: AppFlowyWorkspace[]; expiresAtMs: number } | null = null;
@@ -139,6 +143,13 @@ async function getUserAccessToken(cfg: AppFlowyConfig): Promise<string | null> {
 }
 
 async function resolveBearerToken(cfg: AppFlowyConfig): Promise<string> {
+  // Prefer the locally-signed service JWT: HS256 minting is free, while the
+  // GoTrue password grant costs a network round-trip (~2.7s on the Pi) on
+  // every cold render and each token expiry — and asserts the same identity.
+  if (!serviceJwtRejected) {
+    const serviceToken = cfg.jwtSecret ? signServiceJwt(cfg) : null;
+    if (serviceToken) return serviceToken;
+  }
   const userToken = await getUserAccessToken(cfg);
   if (userToken) return userToken;
   if (cfg.jwtSecret) {
@@ -148,13 +159,13 @@ async function resolveBearerToken(cfg: AppFlowyConfig): Promise<string> {
   throw new AppFlowyNotConfiguredError();
 }
 
-async function appflowyFetch(
+function appflowyRequest(
+  cfg: AppFlowyConfig,
   path: string,
-  init: RequestInit & { timeoutMs?: number } = {}
+  token: string,
+  init: RequestInit & { timeoutMs?: number }
 ): Promise<Response> {
-  const cfg = await getAppFlowyConfig();
   const { timeoutMs, headers, ...rest } = init;
-  const token = await resolveBearerToken(cfg);
   return fetch(`${cfg.baseUrl}/api${path}`, {
     ...rest,
     headers: {
@@ -164,6 +175,23 @@ async function appflowyFetch(
     },
     signal: AbortSignal.timeout(timeoutMs ?? 15_000),
   });
+}
+
+async function appflowyFetch(
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {}
+): Promise<Response> {
+  const cfg = await getAppFlowyConfig();
+  const usedServiceJwt = !serviceJwtRejected && cfg.jwtSecret && signServiceJwt(cfg) !== null;
+  const res = await appflowyRequest(cfg, path, await resolveBearerToken(cfg), init);
+  // A rejected self-signed JWT must not take the CMS down while password
+  // credentials still work: fall back to the GoTrue grant once, permanently.
+  if (res.status === 401 && usedServiceJwt && cfg.email && cfg.password) {
+    serviceJwtRejected = true;
+    cachedUserToken = null;
+    return appflowyRequest(cfg, path, await resolveBearerToken(cfg), init);
+  }
+  return res;
 }
 
 async function callThrowing<T>(

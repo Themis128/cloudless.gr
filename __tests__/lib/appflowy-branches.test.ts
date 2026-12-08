@@ -85,6 +85,47 @@ describe("auth", () => {
     expect((err as InstanceType<typeof AppFlowyApiError>).body).toBe("");
   });
 
+  it("prefers the signed JWT over the password grant when both are configured", async () => {
+    mockGetCfg.mockResolvedValue({ ...USER_CFG, ...JWT_CFG });
+    route(["/api/admin/user", json({ data: [{ uid: 1 }] })]);
+    const { listAllUsers } = await lib();
+    expect(await listAllUsers()).toEqual([{ uid: 1 }]);
+    expect(urls().some((u) => u.includes("/gotrue/"))).toBe(false);
+  });
+
+  it("a rejected service JWT falls back to the GoTrue grant permanently", async () => {
+    mockGetCfg.mockResolvedValue({ ...USER_CFG, ...JWT_CFG });
+    let apiCalls = 0;
+    mockFetch.mockImplementation(async (url: string) => {
+      const u = String(url);
+      if (u.includes("/gotrue/token")) return token();
+      if (u.includes("/api/admin/user")) {
+        apiCalls++;
+        return apiCalls === 1 ? json({}, 401) : json({ data: [{ uid: 2 }] });
+      }
+      return json({}, 599);
+    });
+    const { listAllUsers } = await lib();
+    expect(await listAllUsers()).toEqual([{ uid: 2 }]);
+    // JWT rejected → retried once via GoTrue; subsequent calls keep the grant.
+    expect(urls().filter((u) => u.includes("/gotrue/token"))).toHaveLength(1);
+    mockFetch.mockImplementation(async (url: string) =>
+      String(url).includes("/api/admin/user") ? json({ data: [] }) : json({}, 599)
+    );
+    await listAllUsers();
+    expect(urls().some((u) => u.includes("/gotrue/token"))).toBe(true);
+  });
+
+  it("a rejected service JWT without password credentials does not retry GoTrue", async () => {
+    mockGetCfg.mockResolvedValue(JWT_CFG);
+    route(["/api/admin/user", json({}, 401)]);
+    const { listAllUsers, AppFlowyApiError } = await lib();
+    const err = await listAllUsers().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppFlowyApiError);
+    expect((err as InstanceType<typeof AppFlowyApiError>).status).toBe(401);
+    expect(urls().some((u) => u.includes("/gotrue/"))).toBe(false);
+  });
+
   it("without user credentials, signs a service-role HS256 JWT", async () => {
     mockGetCfg.mockResolvedValue(JWT_CFG);
     route(["/api/admin/user", json({ data: [{ uid: 1 }] })]);
