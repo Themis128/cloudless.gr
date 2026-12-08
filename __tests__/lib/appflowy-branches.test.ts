@@ -93,27 +93,41 @@ describe("auth", () => {
     expect(urls().some((u) => u.includes("/gotrue/"))).toBe(false);
   });
 
-  it("a rejected service JWT falls back to the GoTrue grant permanently", async () => {
+  it("a rejected service JWT falls back to the GoTrue grant for the retry cooldown", async () => {
     mockGetCfg.mockResolvedValue({ ...USER_CFG, ...JWT_CFG });
     let apiCalls = 0;
-    mockFetch.mockImplementation(async (url: string) => {
+    const apiAuth: string[] = [];
+    const gotrueCalls = () => urls().filter((u) => u.includes("/gotrue/token")).length;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       const u = String(url);
       if (u.includes("/gotrue/token")) return token();
       if (u.includes("/api/admin/user")) {
         apiCalls++;
+        apiAuth.push(String((init?.headers as Record<string, string>)?.Authorization));
         return apiCalls === 1 ? json({}, 401) : json({ data: [{ uid: 2 }] });
       }
       return json({}, 599);
     });
     const { listAllUsers } = await lib();
     expect(await listAllUsers()).toEqual([{ uid: 2 }]);
-    // JWT rejected → retried once via GoTrue; subsequent calls keep the grant.
-    expect(urls().filter((u) => u.includes("/gotrue/token"))).toHaveLength(1);
-    mockFetch.mockImplementation(async (url: string) =>
-      String(url).includes("/api/admin/user") ? json({ data: [] }) : json({}, 599)
-    );
+    // JWT rejected → retried once via GoTrue.
+    expect(gotrueCalls()).toBe(1);
+    // Cooldown active: the next call reuses the cached user token — no new
+    // grant, and the service JWT is not re-offered.
     await listAllUsers();
-    expect(urls().some((u) => u.includes("/gotrue/token"))).toBe(true);
+    expect(gotrueCalls()).toBe(1);
+    expect(apiAuth[apiAuth.length - 1]).toBe("Bearer tok");
+    // After the 15-min cooldown the signed JWT is re-probed: the API call goes
+    // out with a freshly minted service JWT (not the cached "tok" grant).
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.now() + 16 * 60_000);
+      await listAllUsers();
+      expect(gotrueCalls()).toBe(1);
+      expect(apiAuth[apiAuth.length - 1]).not.toBe("Bearer tok");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a rejected service JWT without password credentials does not retry GoTrue", async () => {
