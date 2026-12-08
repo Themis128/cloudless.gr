@@ -54,10 +54,13 @@ interface AppFlowyConfig {
 }
 
 let cachedUserToken: { token: string; expiresAtMs: number } | null = null;
-// Sticky for the process lifetime: a self-signed JWT that GoTrue rejected once
-// (e.g. rotated APPFLOWY_JWT_SECRET) is not retried — the password grant
-// becomes the resolver until restart/config change.
-let serviceJwtRejected = false;
+// Time-boxed rather than sticky: a self-signed JWT that GoTrue rejected once
+// (e.g. rotated APPFLOWY_JWT_SECRET) stops being offered for the cooldown —
+// but a transient 401 (GoTrue restart, clock skew, per-route quirk) must not
+// permanently demote every call to the slower password grant.
+const SERVICE_JWT_RETRY_COOLDOWN_MS = 15 * 60_000;
+let serviceJwtRejectedUntilMs = 0;
+const serviceJwtRejected = () => Date.now() < serviceJwtRejectedUntilMs;
 const VIEWS_TTL_MS = 60_000;
 const WORKSPACES_TTL_MS = 60_000;
 let cachedWorkspaces: { value: AppFlowyWorkspace[]; expiresAtMs: number } | null = null;
@@ -146,7 +149,7 @@ async function resolveBearerToken(cfg: AppFlowyConfig): Promise<string> {
   // Prefer the locally-signed service JWT: HS256 minting is free, while the
   // GoTrue password grant costs a network round-trip (~2.7s on the Pi) on
   // every cold render and each token expiry — and asserts the same identity.
-  if (!serviceJwtRejected) {
+  if (!serviceJwtRejected()) {
     const serviceToken = cfg.jwtSecret ? signServiceJwt(cfg) : null;
     if (serviceToken) return serviceToken;
   }
@@ -182,12 +185,12 @@ async function appflowyFetch(
   init: RequestInit & { timeoutMs?: number } = {}
 ): Promise<Response> {
   const cfg = await getAppFlowyConfig();
-  const usedServiceJwt = !serviceJwtRejected && cfg.jwtSecret && signServiceJwt(cfg) !== null;
+  const usedServiceJwt = !serviceJwtRejected() && cfg.jwtSecret && signServiceJwt(cfg) !== null;
   const res = await appflowyRequest(cfg, path, await resolveBearerToken(cfg), init);
   // A rejected self-signed JWT must not take the CMS down while password
   // credentials still work: fall back to the GoTrue grant once, permanently.
   if (res.status === 401 && usedServiceJwt && cfg.email && cfg.password) {
-    serviceJwtRejected = true;
+    serviceJwtRejectedUntilMs = Date.now() + SERVICE_JWT_RETRY_COOLDOWN_MS;
     cachedUserToken = null;
     return appflowyRequest(cfg, path, await resolveBearerToken(cfg), init);
   }
