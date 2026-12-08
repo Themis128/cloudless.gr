@@ -33,22 +33,42 @@ KEYFILE="/root/.k3s-backup-key"
 KEEP=48   # 48 hourly state.db backups + 48 config tars
 STAMP="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 TS="$(date -u '+%Y%m%d-%H%M%S')"
+EPOCH_START="$(date +%s)"
 RC=0
 BACKUP_OK=0
 ENC_OK=0
 UPLOAD_OK=0
+TMP_DB="${DST}/.k3s-state-${TS}.db.tmp"
+TMP_DB_JOURNAL="${TMP_DB}-journal"
+ENC_TMP="${DST}/.k3s-server-config-${TS}.tar.gz.enc.tmp"
+ENC_FINAL="${DST}/k3s-server-config-${TS}.tar.gz.enc"
+
+# systemd SIGTERM on TimeoutStartSec kills the whole cgroup before the
+# in-block cleanup runs — without this trap every timed-out run leaves a
+# multi-GB .tmp (+ -journal) behind (observed 2026-12-08: ~7GB of orphans
+# accumulating while runs repeatedly died at the 30min timeout).
+cleanup_tmps() {
+  rm -f "${TMP_DB}" "${TMP_DB_JOURNAL}" "${ENC_TMP}"
+}
+trap cleanup_tmps EXIT INT TERM
 
 {
   echo "[${STAMP}] === k3s-state-backup start ==="
   install -d -m 0700 -o root -g root "${DST}"
 
+  # Reap temp files orphaned by previously killed runs. -mmin +60 guards
+  # against deleting the temp of a concurrently running instance.
+  find "${DST}" -maxdepth 1 \( -name '.k3s-state-*.db.tmp*' \
+      -o -name '.k3s-server-config-*.enc.tmp*' \) -mmin +60 -delete
+
   # 1) Consistent online backup of the SQLite datastore — temp file first,
-  #    integrity_check, then atomic rename so a failed/partial backup can
-  #    never look fresh to the watchdog.
-  TMP_DB="${DST}/.k3s-state-${TS}.db.tmp"
-  rm -f "${TMP_DB}"
+  #    quick_check, then atomic rename so a failed/partial backup can
+  #    never look fresh to the watchdog. quick_check is used instead of
+  #    integrity_check: on a ~1.5GB kine DB the full check roughly doubles
+  #    the backup window, and quick_check still catches structural damage.
+  rm -f "${TMP_DB}" "${TMP_DB_JOURNAL}"
   if sqlite3 "${DATA_DIR}/db/state.db" ".backup '${TMP_DB}'" \
-     && [ "$(sqlite3 "${TMP_DB}" 'PRAGMA integrity_check;' 2>/dev/null)" = "ok" ]; then
+     && [ "$(sqlite3 "${TMP_DB}" 'PRAGMA quick_check;' 2>/dev/null)" = "ok" ]; then
     mv "${TMP_DB}" "${DST}/k3s-state-${TS}.db"
     BACKUP_OK=1
     echo "[${STAMP}] state.db -> k3s-state-${TS}.db $(stat -c %s "${DST}/k3s-state-${TS}.db") bytes (integrity ok)"
@@ -61,13 +81,17 @@ UPLOAD_OK=0
   # 2) Config/identity material — encrypted before it touches disk as .enc.
   #    The plaintext tar exists only as openssl's stdin.
   if [ -f "${KEYFILE}" ]; then
+    # Write to .tmp then atomic rename — a killed run must not leave a
+    # partial .enc that rclone could mistake for a fresh artifact.
+    rm -f "${ENC_TMP}"
     if tar -czf - -C "${DATA_DIR}" cred tls manifests token agent-token etc 2>/dev/null \
         | openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:${KEYFILE}" \
-            -out "${DST}/k3s-server-config-${TS}.tar.gz.enc"; then
+            -out "${ENC_TMP}"; then
+      mv "${ENC_TMP}" "${ENC_FINAL}"
       ENC_OK=1
       echo "[${STAMP}] server config -> k3s-server-config-${TS}.tar.gz.enc (aes-256-cbc)"
     else
-      rm -f "${DST}/k3s-server-config-${TS}.tar.gz.enc"
+      rm -f "${ENC_TMP}"
       echo "[${STAMP}] ERROR: config tar pipeline failed — partial .enc removed"
       RC=1
     fi
@@ -117,6 +141,6 @@ UPLOAD_OK=0
   find "${DST}" -maxdepth 1 -name 'k3s-server-config-*.enc' -printf '%T@ %p\n' 2>/dev/null \
     | sort -rn | tail -n +$((KEEP+1)) | cut -d' ' -f2- | xargs -r rm -f
 
-  echo "[${STAMP}] === k3s-state-backup done (rc=${RC}) ==="
+  echo "[${STAMP}] === k3s-state-backup done (rc=${RC}, elapsed=$(( $(date +%s) - EPOCH_START ))s) ==="
   exit "${RC}"
 } >> "${LOG}" 2>&1

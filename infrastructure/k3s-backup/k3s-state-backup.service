@@ -1,10 +1,15 @@
 [Unit]
 Description=Backup k3s SQLite datastore (state.db) + server config to NAS mount
-Nice=10
-IOSchedulingClass=best-effort
-IOSchedulingPriority=7
 
 [Service]
 Type=oneshot
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 ExecStart=/usr/local/sbin/k3s-state-backup.sh
-TimeoutStartSec=10min
+# A full run = ~1.5GB sqlite .backup + integrity check + rclone upload of
+# ~1.4GiB to R2. Observed wall time 8-40min depending on disk/upload
+# contention; 10min timed out repeatedly on 2026-12-08. 60min gives
+# headroom while still failing a genuinely wedged run before the next
+# hourly tick piles on.
+TimeoutStartSec=60min
