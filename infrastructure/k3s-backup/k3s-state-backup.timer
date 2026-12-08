@@ -2,7 +2,7 @@
 Description=Hourly k3s datastore backup
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=*-*-* *:23:00
 OnBootSec=5min
 Persistent=true
 
