@@ -29,9 +29,21 @@ import {
   type AppFlowyBlock,
   type AppFlowyView,
 } from "./appflowy";
+import { revalidateTag } from "next/cache";
 import { parseAnswer } from "./appflowy-faqs";
 const FAQ_PREFIX = "[FAQ]";
 const ARCHIVED_PREFIX = "[Archived]";
+
+// The public lister caches behind this unstable_cache tag — without
+// revalidation a write stays invisible until the revalidate window expires.
+function revalidateFaqList() {
+  try {
+    revalidateTag("appflowy-faqs", "max");
+  } catch {
+    // Outside a request context revalidation is unavailable; the tag window
+    // bounds staleness either way.
+  }
+}
 
 interface FaqWriteInput {
   question: string;
@@ -150,7 +162,9 @@ export async function createFaq(body: Record<string, unknown>): Promise<{
     view_id: viewId,
     collab_id: viewId,
   });
-  return page?.view_id ? { view_id: page.view_id } : null;
+  if (!page?.view_id) return null;
+  revalidateFaqList();
+  return { view_id: page.view_id };
 }
 
 /** Minimal single-line field reader matching the page body convention. */
@@ -271,6 +285,7 @@ export async function updateFaq(
     );
     return null;
   }
+  revalidateFaqList();
   return { view_id: page.view_id };
 }
 
@@ -283,5 +298,8 @@ export async function archiveFaq(
   if (!ctx) return null;
   const view = await findView(ctx.workspaceId, ctx.views, pageId);
   if (!view) return { notFound: true };
-  return (await archiveView(ctx.workspaceId, view)) ? { archived: true } : null;
+  const archived = await archiveView(ctx.workspaceId, view);
+  if (!archived) return null;
+  revalidateFaqList();
+  return { archived: true };
 }

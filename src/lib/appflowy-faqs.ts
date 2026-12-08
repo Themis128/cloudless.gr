@@ -10,6 +10,7 @@
  *   **Order**: number
  */
 
+import { unstable_cache } from "next/cache";
 import {
   listAllWorkspaces,
   listAllViewsDeep,
@@ -148,7 +149,7 @@ function sortFaqs(faqs: AppFlowyFaq[]): AppFlowyFaq[] {
   });
 }
 
-export async function getFaqs(locale?: string): Promise<AppFlowyFaq[]> {
+async function getFaqsUncached(locale?: string): Promise<AppFlowyFaq[]> {
   if (!(await isAppFlowyConfigured())) return [];
 
   const workspaceId = await getPrimaryWorkspaceId();
@@ -176,6 +177,26 @@ export async function getFaqs(locale?: string): Promise<AppFlowyFaq[]> {
       .filter((f): f is AppFlowyFaq => f !== null);
 
     return sortFaqs(faqs);
+  } catch (err) {
+    // Thrown, never []: unstable_cache only stores resolved values, so a
+    // transient AppFlowy failure cannot pin an empty FAQ list for the
+    // revalidate window (same convention as testimonials/blog).
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+// Cached at the Data Cache layer: each call otherwise re-fetches every [FAQ]
+// page-view from AppFlowy — the N+1 burst (Sentry CLOUDLESS-GR-M, and part of
+// the GET /[locale] fan-out) on every cold pod and every request. Writes
+// revalidate the `appflowy-faqs` tag so edits go live immediately.
+const getFaqsCached = unstable_cache(getFaqsUncached, ["appflowy-faqs"], {
+  revalidate: 300,
+  tags: ["appflowy-faqs"],
+});
+
+export async function getFaqs(locale?: string): Promise<AppFlowyFaq[]> {
+  try {
+    return await getFaqsCached(locale);
   } catch {
     return [];
   }
