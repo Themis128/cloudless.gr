@@ -107,7 +107,10 @@ export default async function DataDeletionPage({
                 </p>
               </Section>
 
-              <Section id="what" title={t("legal.deletionWhatTitle", "What we delete, and what we may keep")}>
+              <Section
+                id="what"
+                title={t("legal.deletionWhatTitle", "What we delete, and what we may keep")}
+              >
                 <p>
                   {t(
                     "legal.deletionWhatBody1",
@@ -131,7 +134,10 @@ export default async function DataDeletionPage({
                 </p>
               </Section>
 
-              <Section id="controller" title={t("legal.deletionControllerTitle", "Data controller and contact")}>
+              <Section
+                id="controller"
+                title={t("legal.deletionControllerTitle", "Data controller and contact")}
+              >
                 <p>
                   {t(
                     "legal.deletionControllerBody",
