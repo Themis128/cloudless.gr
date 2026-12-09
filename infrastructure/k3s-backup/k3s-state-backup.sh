@@ -8,8 +8,12 @@
 #   a SQLite datastore — no snapshots have been produced since Jul 22.
 #
 #   This script produces a consistent hot backup instead:
-#     - sqlite3 .backup of state.db to a temp name, integrity_check, then
-#       atomic rename (a failed run leaves no fresh-looking partial file)
+#     - VACUUM INTO of state.db to a temp name, quick_check, then
+#       atomic rename (a failed run leaves no fresh-looking partial file).
+#       VACUUM INTO is used instead of .backup because kine's state.db is
+#       ~98% freelist pages — .backup copied all 1.5GB page-for-page and
+#       routinely exceeded even the 60min timeout under disk contention,
+#       while VACUUM INTO rebuilds only live pages (~35MB, <1s observed).
 #     - tar of server/{cred,tls,manifests,token,agent-token,etc} encrypted
 #       with openssl AES-256 (key: /root/.k3s-backup-key, host-only, 0600) —
 #       the tar contains TLS private keys + the secrets-encryption keys, so
@@ -63,18 +67,30 @@ trap cleanup_tmps EXIT INT TERM
 
   # 1) Consistent online backup of the SQLite datastore — temp file first,
   #    quick_check, then atomic rename so a failed/partial backup can
-  #    never look fresh to the watchdog. quick_check is used instead of
-  #    integrity_check: on a ~1.5GB kine DB the full check roughly doubles
-  #    the backup window, and quick_check still catches structural damage.
+  #    never look fresh to the watchdog. VACUUM INTO takes a single read
+  #    snapshot (WAL mode: does not block kine writers) and emits a
+  #    compacted image; quick_check still catches structural damage.
+  #    Retried because a burst of writer commits can force
+  #    SQLITE_BUSY_SNAPSHOT mid-vacuum.
   rm -f "${TMP_DB}" "${TMP_DB_JOURNAL}"
-  if sqlite3 "${DATA_DIR}/db/state.db" ".backup '${TMP_DB}'" \
+  VACUUM_OK=0
+  for attempt in 1 2 3 4 5; do
+    if sqlite3 "${DATA_DIR}/db/state.db" "VACUUM INTO '${TMP_DB}';" 2>/dev/null; then
+      VACUUM_OK=1
+      break
+    fi
+    echo "[${STAMP}] NOTE: VACUUM INTO attempt ${attempt} failed — retrying in 15s"
+    sleep 15
+    rm -f "${TMP_DB}" "${TMP_DB_JOURNAL}"
+  done
+  if [ "${VACUUM_OK}" = "1" ] \
      && [ "$(sqlite3 "${TMP_DB}" 'PRAGMA quick_check;' 2>/dev/null)" = "ok" ]; then
     mv "${TMP_DB}" "${DST}/k3s-state-${TS}.db"
     BACKUP_OK=1
-    echo "[${STAMP}] state.db -> k3s-state-${TS}.db $(stat -c %s "${DST}/k3s-state-${TS}.db") bytes (integrity ok)"
+    echo "[${STAMP}] state.db -> k3s-state-${TS}.db $(stat -c %s "${DST}/k3s-state-${TS}.db") bytes (vacuumed, quick_check ok)"
   else
-    rm -f "${TMP_DB}"
-    echo "[${STAMP}] ERROR: state.db backup failed integrity check — no file produced"
+    rm -f "${TMP_DB}" "${TMP_DB_JOURNAL}"
+    echo "[${STAMP}] ERROR: state.db backup failed — no file produced"
     RC=1
   fi
 
