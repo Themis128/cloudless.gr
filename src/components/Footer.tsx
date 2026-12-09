@@ -180,6 +180,11 @@ export default function Footer() {
                 fallback: "Refund & Returns",
               },
               {
+                href: "/data-deletion",
+                key: "legal.deletionTitle",
+                fallback: "Data Deletion",
+              },
+              {
                 href: "/accessibility",
                 key: "legal.accessibilityTitle",
                 fallback: "Accessibility",

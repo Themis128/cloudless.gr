@@ -71,6 +71,7 @@ vi.mock("@/lib/appflowy-testimonials", async (importOriginal) => {
 
 import TermsPage from "@/app/[locale]/terms/page";
 import PrivacyPage from "@/app/[locale]/privacy/page";
+import DataDeletionPage from "@/app/[locale]/data-deletion/page";
 import RefundPage from "@/app/[locale]/refund/page";
 import AccessibilityPage from "@/app/[locale]/accessibility/page";
 import PartnersPage from "@/app/[locale]/partners/page";
@@ -94,6 +95,7 @@ describe("legal pages", () => {
   it.each([
     ["terms", TermsPage, /terms|conditions/i],
     ["privacy", PrivacyPage, /privacy|data/i],
+    ["data-deletion", DataDeletionPage, /deletion|erasure/i],
     ["refund", RefundPage, /refund|return/i],
     ["accessibility", AccessibilityPage, /accessib|WCAG/i],
   ])("%s renders policy content", async (_name, Page, pattern) => {
