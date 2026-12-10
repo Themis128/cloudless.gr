@@ -13,14 +13,15 @@
  *   1. Prefer local callback (add http://127.0.0.1:8765/callback to the
  *      Developer App Auth → Redirect URLs once):
  *      LINKEDIN_CLIENT_SECRET=… node scripts/linkedin-reauth-and-register.mjs --listen --no-leadgen
- *   2. Or Postiz redirect: print URL, paste ?code= from the Access-blocked redirect:
+ *   2. Or print URL, approve in a LinkedIn-logged-in browser, then paste
+ *      the returned code:
  *      node scripts/linkedin-reauth-and-register.mjs --code <AUTH_CODE>
  *   3. Script exchanges code, updates GH secrets, syncs Pi secrets, registers webhook
  *      (skip webhook with --no-leadgen).
  *
  * Env (or GH vars/secrets):
  *   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET
- *   LINKEDIN_REDIRECT_URI (default: Postiz LinkedIn callback)
+ *   LINKEDIN_REDIRECT_URI (default: loopback callback; must be portal-registered)
  *   LINKEDIN_AD_ACCOUNT_ID (default 512642510)
  */
 
@@ -28,16 +29,17 @@ import { createInterface } from "node:readline/promises";
 import { createServer } from "node:http";
 import { stdin as input, stdout as output } from "node:process";
 
-const CLIENT_ID = process.env.LINKEDIN_CLIENT_ID || "77tf4oysp8u3fz";
+const CLIENT_ID = process.env.LINKEDIN_CLIENT_ID || "77j8kzfi1a6jn8";
 const CLIENT_SECRET = process.env.LINKEDIN_CLIENT_SECRET || "";
 const LOCAL_CALLBACK = "http://127.0.0.1:8765/callback";
-// Must match the LinkedIn Developer App allowlist exactly (verified 2026-09-15:
-// only postiz.cloudless.gr/integrations/social/linkedin is registered unless
-// you add LOCAL_CALLBACK for --listen).
-let REDIRECT_URI =
-  process.env.LINKEDIN_REDIRECT_URI || "https://postiz.cloudless.gr/integrations/social/linkedin";
+// Must match the LinkedIn Developer App allowlist exactly. The canonical app
+// is now SocialAuto app 264925843 (client 77j8kzfi1a6jn8); the old
+// postiz.cloudless.gr callback belonged to legacy app 227354605. Prefer the
+// loopback callback and add it in the portal before interactive re-auth.
+let REDIRECT_URI = process.env.LINKEDIN_REDIRECT_URI || LOCAL_CALLBACK;
 const ACCOUNT_ID = process.env.LINKEDIN_AD_ACCOUNT_ID || "512642510";
-const WEBHOOK_URL = process.env.WEBHOOK_URL || "https://cloudless.gr/api/webhooks/linkedin-leads";
+const WEBHOOK_URL =
+  process.env.WEBHOOK_URL || "https://social.cloudless.gr/api/v1/webhooks/linkedin-lead-sync";
 const REPO = process.env.GH_REPO || "Themis128/cloudless.gr";
 
 const SCOPES = [
@@ -205,6 +207,10 @@ async function persistAndMaybeRegister(tokens, { registerLeadgen }) {
   );
 
   await ghSecretSet("LINKEDIN_ACCESS_TOKEN", tokens.access_token);
+  // The consolidated app-264925843 token carries rw_conversions, so the CAPI
+  // mirror must rotate with the marketing access token instead of keeping a
+  // stale standalone credential that shadows the healthy fallback path.
+  await ghSecretSet("LINKEDIN_CAPI_ACCESS_TOKEN", tokens.access_token);
   if (tokens.refresh_token) {
     await ghSecretSet("LINKEDIN_REFRESH_TOKEN", tokens.refresh_token);
   }
