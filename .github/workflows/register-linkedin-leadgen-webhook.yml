@@ -1,7 +1,10 @@
-# Register LinkedIn Lead Gen Forms webhook → cloudless.gr
+# Register LinkedIn Lead Gen Forms webhook → SocialAuto (legacy/manual)
 #
-# Creates an owner-level leadNotifications subscription so native Lead Gen
-# Form submissions POST to /api/webhooks/linkedin-leads → EspoCRM.
+# DISABLED in GitHub Actions: SocialAuto owns the canonical live subscription
+# at https://social.cloudless.gr/api/v1/webhooks/linkedin-lead-sync. This
+# workflow is kept only as a disaster-recovery manual lane and now points at
+# that same canonical webhook rather than the retired duplicate cloudless.gr
+# subscription.
 #
 # Trigger: workflow_dispatch only (needs a valid ACCESS_TOKEN with
 # r_marketing_leadgen_automation). Do not path-push from feature branches —
@@ -44,7 +47,7 @@ jobs:
         env:
           LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
           LINKEDIN_AD_ACCOUNT_ID: ${{ vars.LINKEDIN_AD_ACCOUNT_ID }}
-          WEBHOOK_URL: https://cloudless.gr/api/webhooks/linkedin-leads
+          WEBHOOK_URL: https://social.cloudless.gr/api/v1/webhooks/linkedin-lead-sync
         run: |
           set -euo pipefail
           if [ -z "${LINKEDIN_ACCESS_TOKEN:-}" ]; then

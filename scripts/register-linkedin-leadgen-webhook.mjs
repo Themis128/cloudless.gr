@@ -7,7 +7,7 @@
  *     node scripts/register-linkedin-leadgen-webhook.mjs
  *
  * Optional:
- *   WEBHOOK_URL=https://cloudless.gr/api/webhooks/linkedin-leads
+ *   WEBHOOK_URL=https://social.cloudless.gr/api/v1/webhooks/linkedin-lead-sync
  *
  * Requires token scopes that include r_marketing_leadgen_automation (Lead Sync).
  */
@@ -19,7 +19,8 @@ const VERSION = "202605";
 
 const token = process.env.LINKEDIN_ACCESS_TOKEN || process.env.LINKEDIN_CAPI_ACCESS_TOKEN;
 const accountId = process.env.LINKEDIN_AD_ACCOUNT_ID || "512642510";
-const webhook = process.env.WEBHOOK_URL || "https://cloudless.gr/api/webhooks/linkedin-leads";
+const webhook =
+  process.env.WEBHOOK_URL || "https://social.cloudless.gr/api/v1/webhooks/linkedin-lead-sync";
 
 if (!token) {
   console.error("Missing LINKEDIN_ACCESS_TOKEN (or LINKEDIN_CAPI_ACCESS_TOKEN)");
