@@ -262,6 +262,12 @@ grep -A2 '"cloudflare"' mcp.json
 
 ## Action 4: Update Postiz PVC to 20Gi
 
+> **RETIRED 2026-12-12** — the `postiz` namespace no longer exists
+> (`kubectl -n postiz` → NotFound) and no Postiz instance runs anywhere.
+> `postiz.cloudless.gr` was fully decommissioned (tunnel ingress, DNS,
+> and Access app removed). This action is moot unless Postiz is
+> redeployed from `infrastructure/postiz/`.
+
 ### Current State
 
 From `infrastructure/postiz/k8s/postiz.yaml`:

@@ -44,18 +44,20 @@ UTC+2). This is not a complete audit.
 
 ## k3s apps vs tunnel routes
 
-- `n8n` Deployment is `0/0`. Tunnel still routes `n8n.cloudless.gr` to
-  omv NodePort `30900`. A live n8n `2.47.0` is running on office-1
-  Docker instead. It is **unverified** whether any hostname points at
-  that office-1 instance.
-  **Update 2026-12-11:** the dead `n8n-tailscale` Ingress was deleted
-  (svc:n8n VIP retired — it served 502). The k8s `n8n` Deployment stays
-  `0/0`; the public `n8n.cloudless.gr` tunnel route still targets the
-  dead omv NodePort `:30900` and needs a separate decision.
-- `postiz` namespace is now **gone entirely** (`NotFound` as of
-  2026-12-11) — the Deployments are no longer `0/0`, they do not exist.
-  The Postiz PVC-backup CronJob is gone with it. Tunnel still routes
-  `postiz.cloudless.gr` to omv `:30500` (dead end).
+- `n8n` Deployment is `0/0` — decommissioned. **Resolved 2026-12-12:**
+  the dead `n8n-tailscale` Ingress and `svc:n8n` VIP were deleted, and
+  `n8n.cloudless.gr` was repointed: DNS CNAME now targets the
+  `social-cloudless` tunnel (`2efdd26e-…`) with ingress
+  `http://n8n:5678` → the live n8n `2.x` Docker container on office-1
+  (cu130-slim / socialauto-standalone stack). Cloudflare Access "n8n"
+  still guards the hostname. The omv `cloudless` tunnel no longer has
+  an n8n rule.
+- `postiz` is **fully decommissioned** — namespace `NotFound`, no
+  Docker/other instance exists. **Resolved 2026-12-12:** the
+  `postiz.cloudless.gr` ingress rule was removed from the `cloudless`
+  tunnel, the DNS CNAME was deleted (hostname now returns Cloudflare
+  530), and the Access "Postiz" app was deleted. k8s manifests remain
+  under `infrastructure/postiz/` for a possible redeploy.
 - `database` namespace is empty. `omv-ops` has only a CronJob.
 - `logs.cloudless.gr` → omv `:30820` is k3s `alert-manager/alert-api`,
   not Loki (Loki NodePort is `30100`).

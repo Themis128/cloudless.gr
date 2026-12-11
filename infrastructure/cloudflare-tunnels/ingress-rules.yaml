@@ -5,7 +5,9 @@
 #
 # These ingress rules are applied to /etc/cloudflared/config.yml on omv-main (192.168.1.128)
 # Insert BEFORE the catch-all "http_status:404" rule.
-# Last Updated: 2026-07-20 - All endpoints verified working
+# Last Updated: 2026-12-12 - n8n route moved to social-cloudless tunnel;
+# postiz route removed (service decommissioned). Older entries may still
+# drift from /etc/cloudflared/config.yml — see docs/DISCREPANCIES.md.
 
 # cloudless.gr / manage / pi-origin — Pi NodePort 30300 (Workers Free proxy target)
 # Apex/manage also have Worker routes (pi-origin-proxy). pi-origin MUST stay on
@@ -47,13 +49,11 @@
     connectTimeout: 10s
     tcpKeepAlive: 30s
 
-# n8n.cloudless.gr - Workflow automation
-# Runs on omv-main NodePort 30900 in the n8n namespace
-- hostname: n8n.cloudless.gr
-  service: http://192.168.1.128:30900
-  originRequest:
-    connectTimeout: 15s
-    tcpKeepAlive: 30s
+# n8n.cloudless.gr - REMOVED from this tunnel 2026-12-12.
+# k8s n8n is decommissioned (namespace workloads 0/0, Ingress+VIP deleted).
+# Live n8n runs on office-1 Docker (cu130-slim stack) and is served by the
+# `social-cloudless` tunnel (2efdd26e-8379-4b7b-ba7f-f4e6c19e0db3) with
+# ingress `http://n8n:5678`; DNS CNAME repointed to that tunnel.
 
 # ntfy.cloudless.gr - Notification service
 # Runs on omv-main NodePort 30080 in the ntfy namespace
@@ -116,13 +116,9 @@
     tcpKeepAlive: 30s
     httpHostHeader: manage.cloudless.gr
 
-# postiz.cloudless.gr - Postiz social publishing engine
-# Runs on omv-main NodePort 30500 in the postiz namespace
-- hostname: postiz.cloudless.gr
-  service: http://192.168.1.128:30500
-  originRequest:
-    connectTimeout: 15s
-    tcpKeepAlive: 30s
+# postiz.cloudless.gr - REMOVED 2026-12-12. Postiz is fully decommissioned:
+# k8s namespace deleted, no Docker/other instance exists. DNS record and the
+# Cloudflare Access "Postiz" app were deleted; the hostname now 530s.
 
 # appflowy.cloudless.gr - AppFlowy CMS
 # Runs on omv-main NodePort 30810 in the appflowy namespace
@@ -144,12 +140,11 @@
 #   curl -I https://cloudless.gr/
 #   curl -I https://grafana.cloudless.gr/api/health
 #   curl -I https://kuma.cloudless.gr/
-#   curl -I https://n8n.cloudless.gr/
 #   curl -I https://ntfy.cloudless.gr/
 #   curl -I https://espocrm.cloudless.gr/
 #   curl -I https://omv.cloudless.gr
 #   curl -I https://docs.cloudless.gr
 #   curl -I https://meili.cloudless.gr/health
 #   curl -I https://manage.cloudless.gr
-#   curl -I https://postiz.cloudless.gr
 #   curl -I https://appflowy.cloudless.gr
+#   (n8n/postiz no longer route through this tunnel — see notes above)

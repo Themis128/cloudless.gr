@@ -13,11 +13,13 @@
 | Ports          | 5678                                                          |
 | Role           | Workflow automation (Postgres `n8n` DB on `social-postgres`). |
 
-> **2026-10-25:** the k3s `n8n` Deployment (NodePort 30900, SQLite on PVC) is
-> scaled to 0 — the live n8n runs in the `cu130-slim` docker-compose stack on
-> the dev box. The tunnel ingress still routes `n8n.cloudless.gr` to
-> `192.168.1.128:30900`, so the public URL currently has no backend. The
-> k8s manifests under `infrastructure/n8n/` are kept for reference.
+> **2026-12-12:** the k3s `n8n` Deployment is fully decommissioned
+> (replicas 0, Tailscale Ingress + `svc:n8n` VIP deleted). The live n8n is
+> the `n8n` Docker container in the `cu130-slim` / `socialauto-standalone`
+> compose stack on office-1. `n8n.cloudless.gr` now resolves through the
+> `social-cloudless` tunnel (`http://n8n:5678`) — the public URL works
+> again. The k8s manifests under `infrastructure/n8n/` are kept for
+> reference.
 
 ## How cloudless.gr uses it
 

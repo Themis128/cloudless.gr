@@ -6,11 +6,12 @@
 # Two replicas serve this tunnel: omv (systemd) + omv-ha (systemd).
 # EVERY origin must be reachable from BOTH replicas -> use LAN IPs, never localhost.
 #
-# Last synced from live API config: 2026-10-30
+# Last synced from live API config: 2026-12-12
+#   (n8n + postiz removed — see ingress notes below)
 #
 # GUI map (all behind Cloudflare Access except where noted):
 #   cloudless.gr / pi-origin / manage(:30460 headlamp) / grafana:30850
-#   postiz:30500 espocrm:30700 appflowy:30810 n8n:30900 kuma:32501
+#   espocrm:30700 appflowy:30810 kuma:32501
 #   ntfy:30080(+ntfy-ws) docs:30901 meili:30902 webmail->omv-ha:80
 #   logs->alert-api:30820 otel:4319 cloud->nextcloud:11000
 #   omv->workbench:9080 files->filebrowser(via fb-forward):3671
@@ -30,14 +31,14 @@ ingress:
     service: http://192.168.1.128:30300
   - hostname: grafana.cloudless.gr
     service: http://192.168.1.128:30850
-  - hostname: postiz.cloudless.gr
-    service: http://192.168.1.128:30500
+  # postiz.cloudless.gr removed 2026-12-12 - service decommissioned,
+  # DNS + Access app deleted (hostname returns 530)
   - hostname: espocrm.cloudless.gr
     service: http://192.168.1.128:30700
   - hostname: appflowy.cloudless.gr
     service: http://192.168.1.128:30810
-  - hostname: n8n.cloudless.gr
-    service: http://192.168.1.128:30900
+  # n8n.cloudless.gr moved 2026-12-12 to the social-cloudless tunnel
+  # (http://n8n:5678 on office-1 Docker) - DNS CNAME repointed
   - hostname: kuma.cloudless.gr
     service: http://192.168.1.128:32501
   - hostname: ntfy.cloudless.gr
