@@ -29,12 +29,20 @@ ACL_PATCH = Path(
 DRY_RUN = os.environ.get("DRY_RUN", "0").lower() in ("1", "true", "yes")
 ACL_ONLY = os.environ.get("ACL_ONLY", "0").lower() in ("1", "true")
 
-KEEP_RE = re.compile(r"^(office(-[123])?|github-omv|omv-ha|cloudless-k3s-operator)$")
+# Host-mesh devices + operator fabric — never delete.
+KEEP_RE = re.compile(
+    r"^(office.*|github-omv|omv|omv-ha|omv-2|galaxy-s22|grokbot-.*|wsl-.*|"
+    r"cloudless-k3s-operator|"
+    r"ingress-.*|kube-.*|k3s-subnet-router.*|k3s-cidrs-.*|ts-k3s-cidrs-.*|"
+    r"tailscale-operator.*)$"
+)
+# Legacy per-Service proxy Machines + retired hardware. Fabric devices
+# (ingress-*/kube-*/k3s-subnet-router-*/tailscale-operator*) are KEEP above —
+# matching them here once deleted the live Connector/operator (2026-12 audit).
 STALE_RE = re.compile(
-    r"^(monitoring-proxies-[0-9]+|monitoring-proxy-[0-9]+|appflowy|"
-    r"cloudless-app|cloudless-manager|grafana|meilisearch|n8n|postgres|"
-    r"redis|sync-webhook|k3s-subnet-router(-[0-9]+)?|"
-    r"tailscale-operator(-[0-9]+)?)$"
+    r"^(monitoring-proxies-[0-9]+|monitoring-proxy-[0-9]+|"
+    r"(appflowy|cloudless-app|cloudless-manager|grafana|meilisearch|n8n|"
+    r"postgres|redis|sync-webhook|ts-n8n-[0-9]+)|box1)$"
 )
 
 if not (ts_api.TS_API_KEY or (ts_api.CLIENT_ID and ts_api.CLIENT_SECRET)):
@@ -91,6 +99,25 @@ if "grants" in patch:
     if key == "grants" and "Grants" in cur:
         del cur["Grants"]
     print("grants:", len(cur[key]))
+
+# Legacy `acls` section — upsert by src+dst like grants. The fabric keeps two
+# rules here (operator full access + grokbot CGNAT exception); they live in
+# acl-policy.example.json so drift is visible. Rules absent from the patch
+# are preserved, matching previous behaviour.
+if "acls" in patch:
+    existing = cur.get("acls") or cur.get("ACLs") or []
+    key = "acls" if "acls" in cur or "ACLs" not in cur else "ACLs"
+
+    def acl_key(a):
+        return (tuple(sorted(a.get("src") or [])), tuple(sorted(a.get("dst") or [])))
+
+    by = {acl_key(a): a for a in existing}
+    for a in patch["acls"]:
+        by[acl_key(a)] = a
+    cur[key] = list(by.values())
+    if key == "acls" and "ACLs" in cur:
+        del cur["ACLs"]
+    print("acls:", len(cur[key]))
 
 if "ssh" in patch:
     cur["ssh"] = patch["ssh"]
@@ -178,14 +205,7 @@ for d in devices:
             f"lastSeen={last}{' (OFFLINE)' if offline else ''}"
         )
         continue
-    if "tag:k8s" in tags and short not in (
-        "ingress-0",
-        "ingress-1",
-        "kube-0",
-        "kube-1",
-        "k3s-cidrs-0",
-        "k3s-cidrs-1",
-    ):
+    if "tag:k8s" in tags and not KEEP_RE.match(short):
         if (
             "proxy" in short
             or "monitoring" in short

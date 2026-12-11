@@ -57,7 +57,7 @@ flowchart LR
 |------|---------|
 | `connector.yaml` | `Connector` advertises pod + ClusterIP CIDRs (HA replicas: 2) + `ProxyClass/pi-fabric` |
 | `proxygroup.yaml` | Shared `ingress` ProxyGroup + `kube-apiserver` ProxyGroup |
-| `ingresses.yaml` | Grafana / Meili with `tailscale.com/proxy-group: ingress` |
+| `ingresses.yaml` | Canonical Grafana / Meili Ingresses with `tailscale.com/proxy-group: ingress` (other VIP Ingresses are applied per-app / via kubectl) |
 | `ingress-class.yaml` | `IngressClass` `tailscale` |
 | `acl-policy.example.json` | tagOwners + autoApprovers + grants + ssh + **Apps** (`nodeAttrs`) |
 | `deploy.py` | Helm install (OAuth env only — no AWS SSM) |
@@ -90,8 +90,19 @@ not the system resolver (avoids fights with CoreDNS / LAN DNS). Clients
 ## Access controls (grants + SSH)
 
 Source of truth: [`acl-policy.example.json`](acl-policy.example.json).  
-Live merge: `scripts/tailscale-admin-api.py` (grants upsert by src/dst; **ssh
-section is replaced** from the example file).
+Live merge: `scripts/tailscale-admin-api.py` (grants **and** legacy `acls`
+upsert by src/dst; **ssh section is replaced** from the example file).
+
+The policy file also carries a legacy `acls` section with two rules that
+grants cannot express:
+
+- `tag:k8s-operator → *:*` — the operator deployment needs outbound access
+  to every fabric device it manages.
+- grokbot exception — `100.65.100.39` / `100.99.123.103` (the two grokbot
+  machines, currently offline) → office devices, pod/ClusterIP CIDRs, and
+  port-carved Pis. **CGNAT literals rotate on re-auth** — if grokbot comes
+  back with new IPs this rule must be updated (or the devices tagged and
+  moved to `grants`). Do not copy these literals into new scripts.
 
 | Who | Destination | Ports / action |
 |-----|-------------|----------------|
@@ -123,13 +134,24 @@ for break-glass; Tailscale ACLs gate who can reach the Pis over the tailnet.
 
 Console: **Services** (VIP / `svc:*`) — not the same as **Machines** discovery.
 
-Expected approved hosts (keep):
+Live VIP set (verified 2026-12-11 — keep `EXPECTED` in
+`scripts/tailscale-approve-service-hosts.py` in sync when Ingresses change):
 
 | Service | MagicDNS |
 |---------|----------|
+| `svc:appflowy` | `appflowy.tail4ecae1.ts.net` |
+| `svc:docs` | `docs.tail4ecae1.ts.net` |
+| `svc:espocrm` | `espocrm.tail4ecae1.ts.net` |
 | `svc:grafana` | `grafana.tail4ecae1.ts.net` |
-| `svc:meilisearch` | `meilisearch.tail4ecae1.ts.net` |
 | `svc:kube` | kube ProxyGroup Serve URL |
+| `svc:kuma` | `kuma.tail4ecae1.ts.net` |
+| `svc:manage` | `manage.tail4ecae1.ts.net` (Headlamp) |
+| `svc:meilisearch` | `meilisearch.tail4ecae1.ts.net` |
+| `svc:ntfy` | `ntfy.tail4ecae1.ts.net` |
+
+`svc:n8n` was retired 2026-12-11 (k8s n8n scaled to 0; live n8n runs on
+office-1 Docker). The operator GCs the VIP once the Ingress is gone; the
+approve script also deletes it via `RETIRED` if it lingers.
 
 Approve / prune orphans:
 
