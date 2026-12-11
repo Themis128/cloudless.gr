@@ -179,3 +179,11 @@ cannot see through helpers):
 
 A weekly `modern-web-guidance-audit.yml` sweep (incl. docs/tests) updates
 a tracking issue with any remaining findings — non-blocking.
+
+## Concurrent Agents (multi-session safety)
+
+Multiple Devin/agent sessions on this host can act on this clone at the same
+time. If `git branch --show-current` returns a feature branch (not `main`),
+another agent is mid-work — do **not** checkout, pull, or rebase that tree.
+Batch `git add` + `git commit` in one shell command so a HEAD flip cannot
+interleave between them.
