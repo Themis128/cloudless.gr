@@ -263,9 +263,8 @@ async function main() {
         REDIRECT_URI +
         "\n\nPreferred (avoids Cloudflare Access OTP): add then use --listen:\n  " +
         LOCAL_CALLBACK +
-        "\n\nPostiz Tailscale (no Access): http://100.74.191.58:30500/\n" +
-        "(LinkedIn still redirects to the public HTTPS URI; copy ?code= from the\n" +
-        "blocked URL bar if needed.)\n\n" +
+        "If you authorized via a different registered redirect, paste the full\n" +
+        "redirect URL (or bare ?code=) — exchange uses LINKEDIN_REDIRECT_URI.\n\n" +
         "If authorize fails with unauthorized_scope_error for\n" +
         "r_marketing_leadgen_automation: enable Lead Sync on the LinkedIn app,\n" +
         "or pass --no-leadgen to refresh marketing tokens without Lead Gen.\n\n" +
