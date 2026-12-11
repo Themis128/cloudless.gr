@@ -5,7 +5,7 @@
 > ingress, DNS record, and Cloudflare Access app all removed; hostname
 > returns 530). This page is kept for reference; manifests live under
 > `infrastructure/postiz/`.
-
+>
 > Part of [docs/pods](../README.md) — omv k3s workload atlas.
 
 ## Identity
