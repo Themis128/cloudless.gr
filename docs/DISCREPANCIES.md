@@ -48,10 +48,14 @@ UTC+2). This is not a complete audit.
   omv NodePort `30900`. A live n8n `2.47.0` is running on office-1
   Docker instead. It is **unverified** whether any hostname points at
   that office-1 instance.
-- `postiz`, `postiz-postgres`, and `postiz-redis` Deployments are
-  `0/0`. The Postiz PVC-backup CronJob is suspended (`suspend=True`,
-  last run 15 days before the check). Tunnel still routes
-  `postiz.cloudless.gr` to omv `:30500`.
+  **Update 2026-12-11:** the dead `n8n-tailscale` Ingress was deleted
+  (svc:n8n VIP retired — it served 502). The k8s `n8n` Deployment stays
+  `0/0`; the public `n8n.cloudless.gr` tunnel route still targets the
+  dead omv NodePort `:30900` and needs a separate decision.
+- `postiz` namespace is now **gone entirely** (`NotFound` as of
+  2026-12-11) — the Deployments are no longer `0/0`, they do not exist.
+  The Postiz PVC-backup CronJob is gone with it. Tunnel still routes
+  `postiz.cloudless.gr` to omv `:30500` (dead end).
 - `database` namespace is empty. `omv-ops` has only a CronJob.
 - `logs.cloudless.gr` → omv `:30820` is k3s `alert-manager/alert-api`,
   not Loki (Loki NodePort is `30100`).
@@ -97,6 +101,26 @@ UTC+2). This is not a complete audit.
   `docker-desktop`, both Running) were collected; container inventory
   was taken from the WSL/Tailscale address `100.100.186.88`. Nothing
   was restarted.
+
+## Tailscale fabric follow-up (2026-12-11)
+
+- Live tailnet has **10 `svc:*` VIPs**; docs/scripts expected 3. The
+  `n8n-tailscale` Ingress was deleted (backend scaled to 0 → 502), so the
+  steady state is **9 VIPs**. `EXPECTED` in
+  `scripts/tailscale-approve-service-hosts.py` now matches.
+- Live ACL carries a legacy `acls` section (operator `*:*` + grokbot
+  CGNAT exception) that was absent from `acl-policy.example.json`. Both
+  rules are now codified there and the admin-api script merges `acls`
+  like `grants`.
+- `tailscale-admin-api.py` no longer flags `k3s-subnet-router-*` /
+  `tailscale-operator` as stale (they are the live Connector/operator),
+  and SSH `users` no longer includes `root` (matches live).
+- `box1` (`tag:pi`, offline since 2026-12-05, stale `192.168.1.0/24`
+  route) is in `STALE_RE` — the next non-`acl_only` admin-api run deletes it.
+- office-1 `tailscale serve` dropped the dead
+  `office-1.tail4ecae1.ts.net:443 → 127.0.0.1:8081` endpoint. Kept:
+  `:443`/`:8765 → localhost:8765` (win_agent) and `:8443 →
+  localhost:12435` (Docker Model Runner — verified live).
 
 ## Addendum — office-1 second pass (~20:00 EET)
 

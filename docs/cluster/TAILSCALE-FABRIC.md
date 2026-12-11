@@ -102,7 +102,7 @@ flowchart LR
   subgraph Tailnet["tailnet MagicDNS · tail4ecae1.ts.net"]
     GHO["github-omv<br/>100.74.191.58"]
     OMH["omv-ha<br/>100.95.117.84"]
-    OFF["office<br/>100.98.121.44"]
+    OFF["office-1-win-exitnode<br/>100.83.120.93"]
     SR0["k3s-subnet-router-0"]
     IN0["ingress-0"]
     KU0["kube-0"]
@@ -113,20 +113,28 @@ flowchart LR
   WSL --- OFF
   GHO -.->|SSH · NodePort · :6443| OMV
   SR0 -->|advertise| CIDR["10.42.0.0/16 pods<br/>10.43.0.0/16 svc"]
-  IN0 -->|Serve HTTPS| G["grafana.<tailnet>.ts.net"]
+  IN0 -->|Serve HTTPS| G["*.tail4ecae1.ts.net VIPs<br/>grafana · meilisearch · docs · …"]
   KU0 -->|configure kubeconfig| API2["apiserver proxy URL"]
 ```
 
 ### Node inventory (host mesh)
 
-| Hostname (Machines) | Role                                        | LAN             | Tailscale IPv4  | MagicDNS                       |
-| ------------------- | ------------------------------------------- | --------------- | --------------- | ------------------------------ |
-| `github-omv`        | k3s control-plane, GH runners, app NodePort | `192.168.1.128` | `100.74.191.58` | `github-omv.tail4ecae1.ts.net` |
-| `omv-ha`            | dedicated mail host; not part of k3s        | `192.168.1.130` | `100.95.117.84` | `omv-ha.tail4ecae1.ts.net`     |
-| `office`            | Admin WSL                                   | —               | DYNAMIC         | `office.tail4ecae1.ts.net`     |
-| `office-1`          | Admin WSL                                   | —               | DYNAMIC         | `office-1.tail4ecae1.ts.net`   |
-| `office-2`          | Admin WSL (OFFLINE - needs reconnection)    | —               | DYNAMIC         | `office-2.tail4ecae1.ts.net`   |
-| `office-3`          | Admin WSL                                   | —               | DYNAMIC         | `office-3.tail4ecae1.ts.net`   |
+| Hostname (Machines)      | Role                                                   | LAN             | Tailscale IPv4  | MagicDNS                                |
+| ------------------------ | ------------------------------------------------------ | --------------- | --------------- | --------------------------------------- |
+| `github-omv`             | k3s control-plane, GH runners, app NodePort            | `192.168.1.128` | `100.74.191.58` | `github-omv.tail4ecae1.ts.net`          |
+| `omv-ha`                 | dedicated mail host; not part of k3s                   | `192.168.1.130` | `100.95.117.84` | `omv-ha.tail4ecae1.ts.net`              |
+| `office-1-win-exitnode`  | Windows admin host, exit node, `win_agent` Serve       | —               | `100.83.120.93` | `office-1-win-exitnode.tail4ecae1.ts.net` |
+| `wsl-ubuntu2404`         | Admin WSL (offline since 2026-12-10)                   | —               | `100.100.186.88` | `wsl-ubuntu2404-1.tail4ecae1.ts.net`   |
+| `galaxy-s22`             | Android phone (wireless-ADB watch lane)                | —               | `100.84.31.85`  | `galaxy-s22.tail4ecae1.ts.net`          |
+| `grokbot-box`            | grokbot automation (offline; legacy `acls` exception)  | —               | `100.65.100.39` | `grokbot-box-1.tail4ecae1.ts.net`       |
+| `grokbot-user-249203278` | grokbot automation (offline; legacy `acls` exception)  | —               | `100.99.123.103` | `grokbot-user-249203278.tail4ecae1.ts.net` |
+| `box1`                   | retired Pi subnet router — **delete in admin**         | —               | `100.126.143.16` | `box1.tail4ecae1.ts.net`                |
+
+> There are **no** `office`, `office-2`, or `office-3` devices — older docs
+> listed them; the only office device is `office-1-win-exitnode` (plus the
+> offline `wsl-ubuntu2404`). `box1` (`tag:pi`) has been offline since
+> 2026-12-05 and still advertises `192.168.1.0/24`, duplicating LAN routes —
+> it is slated for deletion via `tailscale-admin-api` cleanup (`STALE_RE`).
 
 > **IP caveat:** Tailscale CGNAT addresses **rotate** after reimage / re-auth.
 > Prefer **MagicDNS** (`github-omv.tail4ecae1.ts.net`) in new scripts.
@@ -229,10 +237,10 @@ gh workflow run tailscale-admin-api.yml -f dry_run=false -f acl_only=true
 
 ### VIP Services vs endpoint discovery
 
-| Console surface                                             | What it is                              | Action                                                     |
-| ----------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------- |
-| **Services** (`svc:grafana`, `svc:meilisearch`, `svc:kube`) | Approved Serve VIP hosts                | Keep; prune orphans with `tailscale-approve-service-hosts` |
-| **Machines → discovered endpoints**                         | Inventory (sshd, node_exporter, k3s, …) | Ignore noise; grants control reachability                  |
+| Console surface                                                                 | What it is                                 | Action                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| **Services** (`svc:appflowy` … `svc:ntfy`, `svc:kube` — 9 VIPs, see README §VIP) | Approved Serve VIP hosts                   | Keep; prune retired/orphans with `tailscale-approve-service-hosts` (`RETIRED`/`ORPHAN_RE`) |
+| **Machines → discovered endpoints**                                             | Inventory (sshd, node_exporter, k3s, …)    | Ignore noise; grants control reachability                                       |
 
 ### Apps (app connectors)
 
@@ -622,7 +630,7 @@ kubectl set image deployment/operator tailscale=tailscale/k8s-operator:v1.98.10 
 | **Connector**          | Operator CR that advertises subnet routes                             |
 | **ProxyGroup**         | Shared proxy StatefulSet (`ingress` / `egress` / `kube-apiserver`)    |
 | **MagicDNS**           | `*.tail4ecae1.ts.net` names — prefer over CGNAT IPs                   |
-| **VIP Service**        | Approved `svc:*` Serve host (grafana / meilisearch / kube)            |
+| **VIP Service**        | Approved `svc:*` Serve host (9 fabric VIPs + `svc:kube`) |
 | **App connector**      | Tagged node advertising SaaS routes for Tailscale Apps                |
 | **Endpoint discovery** | Machines UI inventory — not an allow rule                             |
 | **pi-origin**          | Cloudflare hostname → Tunnel → `192.168.1.128:30300`                  |

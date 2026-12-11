@@ -53,9 +53,9 @@ flowchart TB
     alert["ns alert-manager — alert-api ×1 → NodePort :30820"]
   end
 
-  subgraph nsScaled["scaled to 0 (Services + tunnel routes still exist)"]
-    sN8n["ns n8n — Deployment 0/0<br/>NodePort :30900 · pvc-backup-n8n CronJob 04:15"]:::dead
-    sPostiz["ns postiz — postiz/postgres/redis 0/0<br/>NodePort :30500 · pvc-backup-postiz suspended"]:::dead
+  subgraph nsScaled["scaled to 0 / removed (tunnel routes may still exist)"]
+    sN8n["ns n8n — Deployment 0/0<br/>NodePort :30900 · Tailscale Ingress removed 2026-12-11"]:::dead
+    sPostiz["ns postiz — namespace deleted 2026-12-11<br/>tunnel :30500 route is a dead end"]:::dead
   end
 
   subgraph nsSys["system + fabric namespaces"]

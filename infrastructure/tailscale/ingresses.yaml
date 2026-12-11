@@ -1,6 +1,10 @@
 # Tailscale L7 Ingresses — private fabric only (no Funnel / no public exposure).
 # MagicDNS host is taken from tls.hosts (or metadata annotation hostname).
 # Shared ProxyGroup keeps device count at ~1 instead of N proxies.
+# NOTE: this file is canonical for grafana + meilisearch only. The other VIP
+# Ingresses (appflowy, docs, espocrm, headlamp/manage, kuma, ntfy) are applied
+# per-app / via kubectl — keep docs + EXPECTED in
+# scripts/tailscale-approve-service-hosts.py in sync with `kubectl get ingress -A`.
 #
 # Reachable as: https://grafana.<tailnet>.ts.net  (or custom split-DNS if configured)
 apiVersion: networking.k8s.io/v1
