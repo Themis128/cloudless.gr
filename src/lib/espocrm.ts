@@ -99,13 +99,14 @@ async function espoFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 /**
- * Walk a paginated EspoCRM list endpoint. EspoCRM uses `offset`+`maxSize` not
- * cursor pagination, so we stride by PAGE_SIZE until the page returns fewer
- * than that many results.
+ * Shared paginated walk for EspoCRM list endpoints. EspoCRM uses
+ * `offset`+`maxSize` not cursor pagination, so we stride by PAGE_SIZE until
+ * the page returns fewer than that many results. `pageQuery` builds the
+ * query string for a given offset (flat params or searchParams JSON).
  */
-async function espoListAll<T = unknown>(
+async function espoListAllPages<T = unknown>(
   entity: string,
-  baseParams: Record<string, string> = {}
+  pageQuery: (offset: number) => string
 ): Promise<T[]> {
   const all: T[] = [];
   // createdAt ties are common after bulk imports, and offset pagination over
@@ -113,21 +114,9 @@ async function espoListAll<T = unknown>(
   // during the walk shift desc-ordered pages forward). Dedupe by id so a
   // re-read row never double-counts in funnel/communication metrics (sentry).
   const seen = new Set<string>();
-  // The dedupe key must survive the select projection: EspoCRM drops
-  // unselected fields, so a caller selecting only e.g. emailAddress would
-  // silently strip id and disable dedupe (sentry follow-up).
-  const params0 = { ...baseParams };
-  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
-    params0.select = `${params0.select},id`;
-  }
   let offset = 0;
   do {
-    const params = new URLSearchParams({
-      offset: String(offset),
-      maxSize: String(PAGE_SIZE),
-      ...params0,
-    });
-    const res = await espoFetch(`/${entity}?${params.toString()}`);
+    const res = await espoFetch(`/${entity}?${pageQuery(offset)}`);
     if (!res.ok)
       throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
     const data = (await res.json()) as { list: T[]; total: number };
@@ -146,6 +135,30 @@ async function espoListAll<T = unknown>(
 }
 
 /**
+ * Walk a paginated EspoCRM list endpoint with flat query params.
+ */
+async function espoListAll<T = unknown>(
+  entity: string,
+  baseParams: Record<string, string> = {}
+): Promise<T[]> {
+  // The dedupe key must survive the select projection: EspoCRM drops
+  // unselected fields, so a caller selecting only e.g. emailAddress would
+  // silently strip id and disable dedupe (sentry follow-up).
+  const params0 = { ...baseParams };
+  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
+    params0.select = `${params0.select},id`;
+  }
+  return espoListAllPages<T>(entity, (offset) => {
+    const params = new URLSearchParams({
+      offset: String(offset),
+      maxSize: String(PAGE_SIZE),
+      ...params0,
+    });
+    return params.toString();
+  });
+}
+
+/**
  * Walk a paginated EspoCRM list endpoint with a where clause, using the
  * searchParams JSON format (nested where arrays are unreliable as flat URL
  * params — see findContactByEmail). Same id-dedupe walk as espoListAll.
@@ -155,30 +168,15 @@ async function espoListAllWhere<T = unknown>(
   where: Array<Record<string, unknown>>,
   select: string[]
 ): Promise<T[]> {
-  const all: T[] = [];
-  const seen = new Set<string>();
+  // Same select-projection rule as espoListAll: keep `id` for dedupe.
   const sel = select.includes("id") ? select : [...select, "id"];
-  let offset = 0;
-  do {
-    const searchParams = encodeURIComponent(
-      JSON.stringify({ offset, maxSize: PAGE_SIZE, select: sel, where })
-    );
-    const res = await espoFetch(`/${entity}?searchParams=${searchParams}`);
-    if (!res.ok)
-      throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
-    const data = (await res.json()) as { list: T[]; total: number };
-    for (const row of data.list) {
-      const id = (row as { id?: unknown }).id;
-      if (typeof id === "string") {
-        if (seen.has(id)) continue;
-        seen.add(id);
-      }
-      all.push(row);
-    }
-    if (data.list.length < PAGE_SIZE) break;
-    offset += PAGE_SIZE;
-  } while (true);
-  return all;
+  return espoListAllPages<T>(
+    entity,
+    (offset) =>
+      `searchParams=${encodeURIComponent(
+        JSON.stringify({ offset, maxSize: PAGE_SIZE, select: sel, where })
+      )}`
+  );
 }
 
 /** Date-only bounds expand to cover the full day — EspoCRM datetimes are
