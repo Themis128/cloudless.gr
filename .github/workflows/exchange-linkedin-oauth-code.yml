@@ -2,7 +2,8 @@
 #
 # Use when refresh_token is expired. Operator flow:
 #   1. Add http://127.0.0.1:8765/callback to the Developer App redirect URLs
-#      (or use Postiz redirect and paste the ?code= from the blocked URL).
+#      (preferred; the legacy postiz.cloudless.gr callback is decommissioned —
+#      paste the ?code= from the blocked URL bar if you must use it).
 #   2. Open the authorize URL printed by:
 #        node scripts/linkedin-reauth-and-register.mjs --no-leadgen
 #   3. Paste the code here:
@@ -43,7 +44,7 @@ jobs:
         env:
           LINKEDIN_CLIENT_ID: ${{ secrets.LINKEDIN_CLIENT_ID }}
           LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
-          LINKEDIN_REDIRECT_URI: https://postiz.cloudless.gr/integrations/social/linkedin
+          LINKEDIN_REDIRECT_URI: http://127.0.0.1:8765/callback
           GH_TOKEN: ${{ secrets.GH_PAT }}
           GH_REPO: ${{ github.repository }}
           GH_PAT_SET: ${{ secrets.GH_PAT != '' }}

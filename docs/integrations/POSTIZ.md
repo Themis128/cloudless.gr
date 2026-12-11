@@ -6,6 +6,12 @@
 > via `src/lib/socialauto.ts` (see "Admin console backend" below). Postiz
 > itself remains deployed only for the content-calendar publish path and
 > its webhooks (`src/lib/postiz.ts` is unchanged).
+>
+> **Update (2026-12-12):** the Postiz instance is now fully decommissioned —
+> k8s namespace deleted, `postiz.cloudless.gr` tunnel ingress/DNS/Access app
+> removed (hostname returns 530). Surfaces that still call the Postiz Public
+> API directly (`src/lib/postiz.ts`, `/api/admin/postiz/groups`) are dead;
+> the SocialAuto-proxied admin console is unaffected.
 
 Postiz (open-source, self-hosted) is the publishing engine behind the content
 calendar: it owns the OAuth connections to Facebook, Instagram, LinkedIn, X,
