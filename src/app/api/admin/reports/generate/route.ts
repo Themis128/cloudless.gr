@@ -22,7 +22,7 @@ const AI_BUDGET_MS = 20_000;
 async function generateInsights(
   data: Record<string, unknown>,
   section: string,
-  period: string,
+  scope: string,
   deadline: number,
 ): Promise<string> {
   const remaining = deadline - Date.now();
@@ -30,7 +30,7 @@ async function generateInsights(
   try {
     const { text } = await Promise.race([
       generateAdminAiText(
-        `Write 2-3 sentence plain English insights for this ${section} data from ${period}: ${JSON.stringify(data)}. Be specific with numbers and professional.`,
+        `Write 2-3 sentence plain English insights for this ${section} data (${scope}): ${JSON.stringify(data)}. Be specific with numbers and professional.`,
         { maxTokens: 300 }
       ),
       new Promise<never>((_, reject) =>
@@ -89,15 +89,16 @@ export async function POST(request: NextRequest) {
   async function buildInsights(
     data: Record<string, unknown>,
     section: string,
+    scope: string,
   ): Promise<string> {
-    return generateInsights(data, section, period, aiDeadline);
+    return generateInsights(data, section, scope, aiDeadline);
   }
 
   const failedSections: string[] = [];
 
   if (includeSections.includes("pipeline") && (await isEspoCRMConfigured())) {
     try {
-      const pipelineData = await getPipelineStats();
+      const pipelineData = await getPipelineStats({ since: dateStart, until: dateEnd });
       sections.push({
         id: "pipeline",
         title: "Lead Pipeline",
@@ -105,6 +106,7 @@ export async function POST(request: NextRequest) {
         insights: await buildInsights(
           pipelineData as unknown as Record<string, unknown>,
           "Lead Pipeline",
+          `opportunities created during ${period}`,
         ),
       });
     } catch (e) {
@@ -126,6 +128,7 @@ export async function POST(request: NextRequest) {
         insights: await buildInsights(
           emailData as unknown as Record<string, unknown>,
           "Email Marketing",
+          `current all-time totals, not scoped to the report period ${period}`,
         ),
       });
     } catch (e) {
@@ -138,7 +141,7 @@ export async function POST(request: NextRequest) {
     try {
       const gsc = await buildGoldGscReportSection(dateStart, dateEnd);
       if (gsc) {
-        sections.push({ ...gsc, insights: await buildInsights(gsc.data, "Organic Search (GSC gold)") });
+        sections.push({ ...gsc, insights: await buildInsights(gsc.data, "Organic Search (GSC gold)", `period ${period}`) });
       }
     } catch (e) {
       console.error("report generation: gsc section failed", e);
@@ -150,7 +153,7 @@ export async function POST(request: NextRequest) {
     try {
       const stripe = await buildGoldStripeReportSection(dateStart, dateEnd);
       if (stripe) {
-        sections.push({ ...stripe, insights: await buildInsights(stripe.data, "Revenue (Stripe gold)") });
+        sections.push({ ...stripe, insights: await buildInsights(stripe.data, "Revenue (Stripe gold)", `period ${period}`) });
       }
     } catch (e) {
       console.error("report generation: stripe section failed", e);

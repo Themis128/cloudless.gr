@@ -146,6 +146,70 @@ async function espoListAll<T = unknown>(
 }
 
 /**
+ * Walk a paginated EspoCRM list endpoint with a where clause, using the
+ * searchParams JSON format (nested where arrays are unreliable as flat URL
+ * params — see findContactByEmail). Same id-dedupe walk as espoListAll.
+ */
+async function espoListAllWhere<T = unknown>(
+  entity: string,
+  where: Array<Record<string, unknown>>,
+  select: string[]
+): Promise<T[]> {
+  const all: T[] = [];
+  const seen = new Set<string>();
+  const sel = select.includes("id") ? select : [...select, "id"];
+  let offset = 0;
+  do {
+    const searchParams = encodeURIComponent(
+      JSON.stringify({ offset, maxSize: PAGE_SIZE, select: sel, where })
+    );
+    const res = await espoFetch(`/${entity}?searchParams=${searchParams}`);
+    if (!res.ok)
+      throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
+    const data = (await res.json()) as { list: T[]; total: number };
+    for (const row of data.list) {
+      const id = (row as { id?: unknown }).id;
+      if (typeof id === "string") {
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      all.push(row);
+    }
+    if (data.list.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+  } while (true);
+  return all;
+}
+
+/** Date-only bounds expand to cover the full day — EspoCRM datetimes are
+ *  "YYYY-MM-DD HH:mm:ss", so a bare end date would exclude that whole day. */
+function espoDayBound(date: string, endOfDay: boolean): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? `${date} ${endOfDay ? "23:59:59" : "00:00:00"}`
+    : date;
+}
+
+function createdAtRangeWhere(range: {
+  since?: string;
+  until?: string;
+}): Array<Record<string, unknown>> {
+  const where: Array<Record<string, unknown>> = [];
+  if (range.since)
+    where.push({
+      type: "greaterThanOrEquals",
+      attribute: "createdAt",
+      value: espoDayBound(range.since, false),
+    });
+  if (range.until)
+    where.push({
+      type: "lessThanOrEquals",
+      attribute: "createdAt",
+      value: espoDayBound(range.until, true),
+    });
+  return where;
+}
+
+/**
  * Map a EspoCRM-shaped contact onto EspoCRM Contact fields. EspoCRM stores
  * `accountId` not `company` name — we leave company as a free-text custom
  * field (cAccountName) on initial create; an admin can wire it to a real
@@ -1526,7 +1590,10 @@ export async function listNotes(dealId: string): Promise<unknown[]> {
 }
 
 /** Pipeline stats: count + total value per stage. */
-export async function getPipelineStats(): Promise<{
+export async function getPipelineStats(range?: {
+  since?: string;
+  until?: string;
+}): Promise<{
   totalDeals: number;
   totalValue: number;
   byStage: Record<string, { count: number; value: number }>;
@@ -1536,14 +1603,21 @@ export async function getPipelineStats(): Promise<{
     totalValue: 0,
     byStage: {} as Record<string, { count: number; value: number }>,
   };
+  const hasRange = Boolean(range?.since || range?.until);
   const { value } = await readThrough(
-    "espocrm:getPipelineStats",
+    `espocrm:getPipelineStats:${range?.since ?? ""}:${range?.until ?? ""}`,
     {},
     async () => {
       try {
-        const all = await espoListAll<{ stage: string; amount: number | null }>("Opportunity", {
-          select: "stage,amount",
-        });
+        const all = hasRange
+          ? await espoListAllWhere<{ stage: string; amount: number | null }>(
+              "Opportunity",
+              createdAtRangeWhere(range ?? {}),
+              ["stage", "amount"]
+            )
+          : await espoListAll<{ stage: string; amount: number | null }>("Opportunity", {
+              select: "stage,amount",
+            });
         const byStage: Record<string, { count: number; value: number }> = {};
         let totalValue = 0;
         for (const d of all) {
