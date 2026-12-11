@@ -1,7 +1,10 @@
-# Ingress rule fragment — paste into /etc/cloudflared/config.yml
-ingress_rule:
-  hostname: postiz.cloudless.gr
-  service: http://192.168.1.128:30500
-  originRequest:
-    connectTimeout: 10s
-    tcpKeepAlive: 30s
+# RETIRED 2026-12-12 — postiz.cloudless.gr is decommissioned.
+#
+# The postiz k8s namespace was deleted entirely (NotFound) and no Docker
+# or other instance exists. On 2026-12-12 the ingress rule was removed
+# from the `cloudless` tunnel (e977a490-…), the DNS CNAME was deleted,
+# and the Cloudflare Access "Postiz" app was removed. The hostname now
+# returns a Cloudflare 530.
+#
+# To revive Postiz, redeploy it (k8s manifests remain under
+# infrastructure/postiz/) and re-add a tunnel ingress + DNS record.

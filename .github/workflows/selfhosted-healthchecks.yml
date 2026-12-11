@@ -52,10 +52,7 @@ jobs:
           url: https://espocrm.cloudless.gr/
           secret_var: HEALTHCHECKS_ESPOCRM_URL
           expect_codes: 200 302
-        - app: postiz
-          url: https://postiz.cloudless.gr/
-          secret_var: HEALTHCHECKS_POSTIZ_URL
-          expect_codes: 200 307 308
+        # postiz probe removed 2026-12-12 — service decommissioned
         - app: n8n
           url: https://n8n.cloudless.gr/healthz
           secret_var: HEALTHCHECKS_N8N_URL

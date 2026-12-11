@@ -113,23 +113,27 @@ routes:
     status: active
     description: Uptime Kuma via Traefik ingress
 
-    # Workflow — NodePort 30900 kept for ETL via Tailscale tag:ci ACL
+    # Workflow — moved off this tunnel 2026-12-12. k8s n8n decommissioned;
+    # live n8n is the office-1 Docker container served by the
+    # `social-cloudless` tunnel (ingress http://n8n:5678). DNS CNAME
+    # repointed to 2efdd26e-8379-4b7b-ba7f-f4e6c19e0db3.cfargotunnel.com.
   - hostname: n8n.cloudless.gr
-    service: traefik
-    port: 30850
-    healthPath: /
-    node: omv
-    status: active
-    description: n8n web via Traefik; ETL uses NodePort 30900 via tailnet
+    service: n8n-docker
+    port: 5678
+    healthPath: /healthz
+    node: office-1
+    status: moved
+    description: n8n web via social-cloudless tunnel → office-1 Docker n8n
 
-    # Postiz
+    # Postiz — RETIRED 2026-12-12. Namespace deleted, no instance remains;
+    # tunnel ingress, DNS record, and Access app all removed.
   - hostname: postiz.cloudless.gr
-    service: traefik
-    port: 30850
+    service: http_status
+    port: 404
     healthPath: /
     node: omv
-    status: active
-    description: Postiz via Traefik ingress
+    status: retired
+    description: Postiz decommissioned — hostname returns 530
 
     # AppFlowy
   - hostname: appflowy.cloudless.gr

@@ -1,8 +1,18 @@
-ingress_rule:
-  hostname: n8n.cloudless.gr
-  service: http://192.168.1.128:30900
-  originRequest:
-    connectTimeout: 15s
-    tcpKeepAlive: 30s
-    noTLSVerify: false
-    httpHostHeader: n8n.cloudless.gr
+# Cloudflare Tunnel route — n8n.cloudless.gr
+#
+# Live since 2026-12-12. The k8s n8n deployment on omv was decommissioned
+# (0/0 replicas, Tailscale Ingress `n8n-tailscale` and `svc:n8n` VIP deleted).
+# The canonical n8n instance is the Docker container `n8n` in the
+# cu130-slim / socialauto-standalone compose stack on office-1 (WSL
+# Docker Desktop), published on 127.0.0.1:5678 and attached to the
+# `socialauto-standalone_default` network.
+#
+# Serving path:
+#   n8n.cloudless.gr → CNAME → social-cloudless tunnel
+#     (2efdd26e-8379-4b7b-ba7f-f4e6c19e0db3.cfargotunnel.com)
+#     → ingress `http://n8n:5678` (container DNS on socialauto-standalone_default)
+#
+# Cloudflare Access app "n8n" (self_hosted) still guards the hostname.
+#
+# To revert to a k8s-hosted n8n, restore the deployment + Tailscale Ingress
+# and repoint DNS back to the `cloudless` tunnel (e977a490-…).

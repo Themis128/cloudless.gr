@@ -114,22 +114,8 @@ spec:
       static: [https://espocrm.cloudless.gr/]
       labels: {app: espocrm, scope: selfhosted}
 ---
-apiVersion: monitoring.coreos.com/v1
-kind: Probe
-metadata:
-  name: selfhosted-postiz
-  namespace: monitoring
-  labels: {release: kube-prom}
-spec:
-  jobName: selfhosted-postiz
-  interval: 60s
-  module: http_2xx_3xx
-  prober: {url: blackbox-exporter.monitoring.svc.cluster.local:9115}
-  targets:
-    staticConfig:
-      static: [https://postiz.cloudless.gr/]
-      labels: {app: postiz, scope: selfhosted}
----
+# selfhosted-postiz + tunnel-postiz Probes removed 2026-12-12 — Postiz
+# decommissioned (namespace deleted, postiz.cloudless.gr retired).
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
 metadata:
@@ -275,22 +261,6 @@ spec:
     staticConfig:
       static: [https://espocrm.cloudless.gr/]
       labels: {app: espocrm, scope: tunnel}
----
-apiVersion: monitoring.coreos.com/v1
-kind: Probe
-metadata:
-  name: tunnel-postiz
-  namespace: monitoring
-  labels: {release: kube-prom, scope: tunnel}
-spec:
-  jobName: tunnel-postiz
-  interval: 60s
-  module: http_tunnel_edge
-  prober: {url: blackbox-exporter.monitoring.svc.cluster.local:9115}
-  targets:
-    staticConfig:
-      static: [https://postiz.cloudless.gr/]
-      labels: {app: postiz, scope: tunnel}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Probe

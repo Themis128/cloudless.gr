@@ -61,21 +61,24 @@ appflowy:
       - themisbaltzakis@gmail.com
 
 # --- Postiz Social Publisher ---
-postiz:
-  name: Postiz Publishing
-  domain: postiz.cloudless.gr
-  type: self_hosted
-  session_duration: 24h
-  auto_redirect_https: true
-  http_only: false
-  policies:
-  - name: Authenticated Users
-    decision: allow
-    include:
-    - email_domain:
-      - baltzakis-themis.workers.dev
-    - email:
-      - themisbaltzakis@gmail.com
+# RETIRED 2026-12-12: postiz.cloudless.gr decommissioned; the live Access
+# app was deleted from Cloudflare. Kept as a tombstone so the hostname is
+# not silently re-created.
+# postiz:
+#   name: Postiz Publishing
+#   domain: postiz.cloudless.gr
+#   type: self_hosted
+#   session_duration: 24h
+#   auto_redirect_https: true
+#   http_only: false
+#   policies:
+#   - name: Authenticated Users
+#     decision: allow
+#     include:
+#     - email_domain:
+#       - baltzakis-themis.workers.dev
+#     - email:
+#       - themisbaltzakis@gmail.com
 
 # --- omv Web UI ---
 omv:

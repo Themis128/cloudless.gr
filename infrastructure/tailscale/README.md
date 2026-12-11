@@ -103,6 +103,12 @@ grants cannot express:
   port-carved Pis. **CGNAT literals rotate on re-auth** — if grokbot comes
   back with new IPs this rule must be updated (or the devices tagged and
   moved to `grants`). Do not copy these literals into new scripts.
+  **Migration evaluated 2026-12-12 — deferred:** tagging the grokbot devices
+  removes their `autogroup:member` status, which silently drops the
+  `member → autogroup:internet` and `member → autogroup:self` grants.
+  A safe migration must first add equivalent `tag:grokbot` grants, then
+  retag both devices, then rewrite this rule's `src` to `tag:grokbot` —
+  do all three in one ACL POST to avoid an access gap.
 
 | Who | Destination | Ports / action |
 |-----|-------------|----------------|
