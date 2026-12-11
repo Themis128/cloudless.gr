@@ -333,6 +333,30 @@ describe("notes + pipeline stats + association", () => {
     expect((await getPipelineStats()).totalDeals).toBe(0);
   });
 
+  it("getPipelineStats with since/until filters via searchParams where", async () => {
+    const { getPipelineStats } = await lib();
+    mockFetch.mockResolvedValueOnce(listResp([{ stage: "Won", amount: 10 }]));
+    const s = await getPipelineStats({ since: "2026-12-01", until: "2026-12-31" });
+    expect(s.totalDeals).toBe(1);
+    const called = url();
+    expect(called).toContain("/Opportunity?searchParams=");
+    const params = JSON.parse(
+      decodeURIComponent(called.split("searchParams=")[1])
+    ) as { where: Array<Record<string, unknown>> };
+    expect(params.where).toEqual([
+      {
+        type: "greaterThanOrEquals",
+        attribute: "createdAt",
+        value: "2026-12-01 00:00:00",
+      },
+      {
+        type: "lessThanOrEquals",
+        attribute: "createdAt",
+        value: "2026-12-31 23:59:59",
+      },
+    ]);
+  });
+
   it("associateDealWithContact posts link; throw swallowed", async () => {
     const { associateDealWithContact } = await lib();
     mockFetch.mockResolvedValueOnce(json({}));
