@@ -135,7 +135,7 @@ flowchart LR
 > offline `wsl-ubuntu2404`). `box1` (`tag:pi`) has been offline since
 > 2026-12-05 and still advertises `192.168.1.0/24`, duplicating LAN routes —
 > it is slated for deletion via `tailscale-admin-api` cleanup (`STALE_RE`).
-
+>
 > **IP caveat:** Tailscale CGNAT addresses **rotate** after reimage / re-auth.
 > Prefer **MagicDNS** (`github-omv.tail4ecae1.ts.net`) in new scripts.
 > Stale literals still floating in some workflows / `mcp.json`:
