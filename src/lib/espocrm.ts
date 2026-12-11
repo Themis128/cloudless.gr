@@ -184,9 +184,7 @@ async function espoListAllWhere<T = unknown>(
 /** Date-only bounds expand to cover the full day — EspoCRM datetimes are
  *  "YYYY-MM-DD HH:mm:ss", so a bare end date would exclude that whole day. */
 function espoDayBound(date: string, endOfDay: boolean): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? `${date} ${endOfDay ? "23:59:59" : "00:00:00"}`
-    : date;
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date} ${endOfDay ? "23:59:59" : "00:00:00"}` : date;
 }
 
 function createdAtRangeWhere(range: {
@@ -1590,10 +1588,7 @@ export async function listNotes(dealId: string): Promise<unknown[]> {
 }
 
 /** Pipeline stats: count + total value per stage. */
-export async function getPipelineStats(range?: {
-  since?: string;
-  until?: string;
-}): Promise<{
+export async function getPipelineStats(range?: { since?: string; until?: string }): Promise<{
   totalDeals: number;
   totalValue: number;
   byStage: Record<string, { count: number; value: number }>;
