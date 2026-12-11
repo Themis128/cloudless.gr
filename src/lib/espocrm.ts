@@ -99,13 +99,14 @@ async function espoFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 /**
- * Walk a paginated EspoCRM list endpoint. EspoCRM uses `offset`+`maxSize` not
- * cursor pagination, so we stride by PAGE_SIZE until the page returns fewer
- * than that many results.
+ * Shared paginated walk for EspoCRM list endpoints. EspoCRM uses
+ * `offset`+`maxSize` not cursor pagination, so we stride by PAGE_SIZE until
+ * the page returns fewer than that many results. `pageQuery` builds the
+ * query string for a given offset (flat params or searchParams JSON).
  */
-async function espoListAll<T = unknown>(
+async function espoListAllPages<T = unknown>(
   entity: string,
-  baseParams: Record<string, string> = {}
+  pageQuery: (offset: number) => string
 ): Promise<T[]> {
   const all: T[] = [];
   // createdAt ties are common after bulk imports, and offset pagination over
@@ -113,21 +114,9 @@ async function espoListAll<T = unknown>(
   // during the walk shift desc-ordered pages forward). Dedupe by id so a
   // re-read row never double-counts in funnel/communication metrics (sentry).
   const seen = new Set<string>();
-  // The dedupe key must survive the select projection: EspoCRM drops
-  // unselected fields, so a caller selecting only e.g. emailAddress would
-  // silently strip id and disable dedupe (sentry follow-up).
-  const params0 = { ...baseParams };
-  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
-    params0.select = `${params0.select},id`;
-  }
   let offset = 0;
   do {
-    const params = new URLSearchParams({
-      offset: String(offset),
-      maxSize: String(PAGE_SIZE),
-      ...params0,
-    });
-    const res = await espoFetch(`/${entity}?${params.toString()}`);
+    const res = await espoFetch(`/${entity}?${pageQuery(offset)}`);
     if (!res.ok)
       throw new Error(`EspoCRM ${entity} list page (offset ${offset}) failed: ${res.status}`);
     const data = (await res.json()) as { list: T[]; total: number };
@@ -143,6 +132,77 @@ async function espoListAll<T = unknown>(
     offset += PAGE_SIZE;
   } while (true);
   return all;
+}
+
+/**
+ * Walk a paginated EspoCRM list endpoint with flat query params.
+ */
+async function espoListAll<T = unknown>(
+  entity: string,
+  baseParams: Record<string, string> = {}
+): Promise<T[]> {
+  // The dedupe key must survive the select projection: EspoCRM drops
+  // unselected fields, so a caller selecting only e.g. emailAddress would
+  // silently strip id and disable dedupe (sentry follow-up).
+  const params0 = { ...baseParams };
+  if (typeof params0.select === "string" && !/(^|,)\s*id\s*(,|$)/.test(params0.select)) {
+    params0.select = `${params0.select},id`;
+  }
+  return espoListAllPages<T>(entity, (offset) => {
+    const params = new URLSearchParams({
+      offset: String(offset),
+      maxSize: String(PAGE_SIZE),
+      ...params0,
+    });
+    return params.toString();
+  });
+}
+
+/**
+ * Walk a paginated EspoCRM list endpoint with a where clause, using the
+ * searchParams JSON format (nested where arrays are unreliable as flat URL
+ * params — see findContactByEmail). Same id-dedupe walk as espoListAll.
+ */
+async function espoListAllWhere<T = unknown>(
+  entity: string,
+  where: Array<Record<string, unknown>>,
+  select: string[]
+): Promise<T[]> {
+  // Same select-projection rule as espoListAll: keep `id` for dedupe.
+  const sel = select.includes("id") ? select : [...select, "id"];
+  return espoListAllPages<T>(
+    entity,
+    (offset) =>
+      `searchParams=${encodeURIComponent(
+        JSON.stringify({ offset, maxSize: PAGE_SIZE, select: sel, where })
+      )}`
+  );
+}
+
+/** Date-only bounds expand to cover the full day — EspoCRM datetimes are
+ *  "YYYY-MM-DD HH:mm:ss", so a bare end date would exclude that whole day. */
+function espoDayBound(date: string, endOfDay: boolean): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date} ${endOfDay ? "23:59:59" : "00:00:00"}` : date;
+}
+
+function createdAtRangeWhere(range: {
+  since?: string;
+  until?: string;
+}): Array<Record<string, unknown>> {
+  const where: Array<Record<string, unknown>> = [];
+  if (range.since)
+    where.push({
+      type: "greaterThanOrEquals",
+      attribute: "createdAt",
+      value: espoDayBound(range.since, false),
+    });
+  if (range.until)
+    where.push({
+      type: "lessThanOrEquals",
+      attribute: "createdAt",
+      value: espoDayBound(range.until, true),
+    });
+  return where;
 }
 
 /**
@@ -1526,7 +1586,7 @@ export async function listNotes(dealId: string): Promise<unknown[]> {
 }
 
 /** Pipeline stats: count + total value per stage. */
-export async function getPipelineStats(): Promise<{
+export async function getPipelineStats(range?: { since?: string; until?: string }): Promise<{
   totalDeals: number;
   totalValue: number;
   byStage: Record<string, { count: number; value: number }>;
@@ -1536,14 +1596,21 @@ export async function getPipelineStats(): Promise<{
     totalValue: 0,
     byStage: {} as Record<string, { count: number; value: number }>,
   };
+  const hasRange = Boolean(range?.since || range?.until);
   const { value } = await readThrough(
-    "espocrm:getPipelineStats",
+    `espocrm:getPipelineStats:${range?.since ?? ""}:${range?.until ?? ""}`,
     {},
     async () => {
       try {
-        const all = await espoListAll<{ stage: string; amount: number | null }>("Opportunity", {
-          select: "stage,amount",
-        });
+        const all = hasRange
+          ? await espoListAllWhere<{ stage: string; amount: number | null }>(
+              "Opportunity",
+              createdAtRangeWhere(range ?? {}),
+              ["stage", "amount"]
+            )
+          : await espoListAll<{ stage: string; amount: number | null }>("Opportunity", {
+              select: "stage,amount",
+            });
         const byStage: Record<string, { count: number; value: number }> = {};
         let totalValue = 0;
         for (const d of all) {

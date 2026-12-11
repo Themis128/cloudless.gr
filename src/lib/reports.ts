@@ -61,7 +61,7 @@ function serialize<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function writeStore(reports: Report[]): Promise<void> {
-  const sorted = [...reports].sort(
+  const sorted = reports.toSorted(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
   await writeJsonConfig(CONFIG_KEY, sorted.slice(0, MAX_STORED_REPORTS), "Client reports store");
