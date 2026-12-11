@@ -115,3 +115,35 @@ describe("readJsonConfig / writeJsonConfig (D1 path)", () => {
     expect(await readJsonConfig("wkey", "fb")).toBe("fb");
   });
 });
+
+
+describe("readJsonConfigStrict", () => {
+  it("returns fallback when key is absent (in-memory path)", async () => {
+    const { readJsonConfigStrict } = await import("@/lib/app-config-json");
+    expect(await readJsonConfigStrict("strict-missing", "fb")).toBe("fb");
+  });
+
+  it("returns stored value from the memory map", async () => {
+    const { readJsonConfigStrict } = await import("@/lib/app-config-json");
+    await writeJsonConfig("strict-key", { n: 7 });
+    expect(await readJsonConfigStrict("strict-key", null)).toEqual({ n: 7 });
+  });
+
+  it("returns fallback after memory reset", async () => {
+    const { readJsonConfigStrict } = await import("@/lib/app-config-json");
+    await writeJsonConfig("strict-ok", "fine");
+    resetJsonConfigMemory();
+    expect(await readJsonConfigStrict("strict-ok", "fb")).toBe("fb");
+  });
+
+  it("reads through the D1 path and returns the stored row", async () => {
+    const { getAuthDbFromEnv } = await import("@/lib/auth-d1");
+    const { readJsonConfigStrict } = await import("@/lib/app-config-json");
+    const first = vi.fn(async () => ({ value: JSON.stringify({ strict: 1 }) }));
+    const bind = vi.fn(() => ({ first }));
+    const db = { prepare: vi.fn(() => ({ bind })) };
+    vi.mocked(getAuthDbFromEnv).mockImplementationOnce(() => db as never);
+    expect(await readJsonConfigStrict("dk", null)).toEqual({ strict: 1 });
+    expect(bind).toHaveBeenCalledWith("dk");
+  });
+});
