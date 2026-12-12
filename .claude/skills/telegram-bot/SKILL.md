@@ -34,7 +34,7 @@ if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
   echo "  1. Open Telegram and search for @BotFather"
   echo "  2. Send /newbot and follow the prompts"
   echo "  3. Copy the token and add it to your .env or ~/.claude/.env.global:"
-  echo "     TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+  echo "     TELEGRAM_BOT_TOKEN=123456789:<telegram-bot-token>"
   exit 1
 else
   echo "TELEGRAM_BOT_TOKEN is configured."
@@ -62,7 +62,7 @@ If the user does not have a bot yet, walk them through this process:
 2. Send `/newbot` to BotFather.
 3. Choose a **display name** for the bot (e.g., "My Marketing Bot").
 4. Choose a **username** ending in `bot` (e.g., `my_marketing_bot`).
-5. BotFather replies with an **API token** like `123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11`.
+5. BotFather replies with an **API token** like `123456789:<telegram-bot-token>`.
 6. Store the token as `TELEGRAM_BOT_TOKEN` in `.env` or `~/.claude/.env.global`.
 7. **Add the bot as an admin** to the target channel or group.
 8. Optionally, customize the bot with BotFather commands:
