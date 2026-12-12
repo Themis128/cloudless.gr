@@ -8,7 +8,10 @@ import os
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-OUT = os.path.join(os.environ["APPDATA"], "devin", "secrets", "gmail-send-code.txt")
+OUT = os.environ.get(
+    "CODE_FILE",
+    os.path.join(os.environ["APPDATA"], "devin", "secrets", "gmail-send-code.txt"),
+)
 
 
 class H(BaseHTTPRequestHandler):

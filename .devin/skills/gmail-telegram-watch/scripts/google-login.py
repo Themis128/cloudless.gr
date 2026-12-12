@@ -6,10 +6,12 @@ Drives accounts.google.com: email -> password -> best-effort 2FA
 prompt -> Telegram fallback asking for one tap).
 
 Secrets (never in repo):
-  %APPDATA%/devin/secrets/google-password
-  %APPDATA%/devin/secrets/google-totp-secret   (optional otpauth secret)
+  %APPDATA%/devin/secrets/google-password            (main account)
+  %APPDATA%/devin/secrets/google-password-<account>  (other accounts)
+  %APPDATA%/devin/secrets/google-totp-secret         (optional otpauth secret)
 
-usage: python google-login.py"""
+usage: python google-login.py
+       GOOGLE_ACCOUNT=themis.baltzakis python google-login.py"""
 
 import json
 import os
@@ -20,8 +22,14 @@ import urllib.request
 
 KEYS = "C:/Users/tbaltzakis/AppData/Roaming/devin/secrets"
 DIR = os.path.dirname(os.path.abspath(__file__))
-EMAIL = "baltzakis.themis@gmail.com"
-CDP = "http://localhost:9229"
+ACCOUNT = os.environ.get("GOOGLE_ACCOUNT", "baltzakis.themis")
+EMAIL = ACCOUNT if "@" in ACCOUNT else ACCOUNT + "@gmail.com"
+PW_FILE = (
+    KEYS + "/google-password"
+    if ACCOUNT == "baltzakis.themis"
+    else KEYS + "/google-password-" + ACCOUNT
+)
+CDP = os.environ.get("CDP_URL", "http://localhost:9229")
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 PROFILE = r"C:\Users\tbaltzakis\chrome-debug-profile"
 TIMEOUT = 240
@@ -75,17 +83,30 @@ def ensure_browser():
 
 class Tab:
     def __init__(self, ws_url):
+        self.ws_url = ws_url
+        self._connect()
+        self.mid = 0
+
+    def _connect(self):
         import websocket
 
-        self.ws = websocket.create_connection(ws_url, timeout=25, suppress_origin=True)
-        self.mid = 0
+        self.ws = websocket.create_connection(self.ws_url, timeout=25, suppress_origin=True)
 
     def cmd(self, method, params=None):
         self.mid += 1
-        self.ws.send(json.dumps({"id": self.mid, "method": method, "params": params or {}}))
+        payload = json.dumps({"id": self.mid, "method": method, "params": params or {}})
+        try:
+            self.ws.send(payload)
+        except Exception:
+            self._connect()
+            self.ws.send(payload)
         dl = time.time() + 25
         while time.time() < dl:
-            m = json.loads(self.ws.recv())
+            try:
+                m = json.loads(self.ws.recv())
+            except Exception:
+                self._connect()
+                continue
             if m.get("id") == self.mid:
                 return m.get("result", {})
         return {}
@@ -208,7 +229,11 @@ return {x:r.left+r.width/2,y:r.top+r.height/2}})()""")
 
 def handle_2fa(tab):
     """Best-effort: TOTP if secret exists, else tell user to approve phone prompt."""
-    totp_path = KEYS + "/google-totp-secret"
+    totp_path = (
+        KEYS + "/google-totp-secret"
+        if ACCOUNT == "baltzakis.themis"
+        else KEYS + "/google-totp-secret-" + ACCOUNT
+    )
     if os.path.exists(totp_path):
         secret = open(totp_path).read().strip()
         try:
@@ -247,7 +272,7 @@ def main():
         "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F"
     )
     time.sleep(6)
-    pw = open(KEYS + "/google-password").read().strip()
+    pw = open(PW_FILE).read().strip()
     deadline = time.time() + TIMEOUT
 
     while time.time() < deadline:
@@ -275,10 +300,14 @@ def main():
             continue
         if st == "chooser":
             # account tile — real mouse click (JS .click() doesn't navigate)
-            r = tab.click_el("""(()=>{const els=[...document.querySelectorAll('[data-identifier]')];
-const b=els.find(e=>/baltzakis\\.themis/i.test(e.getAttribute('data-identifier')||''));
+            r = tab.click_el(
+                """(()=>{const els=[...document.querySelectorAll('[data-identifier]')];
+const b=els.find(e=>/__ACCOUNT_RE__/i.test(e.getAttribute('data-identifier')||''));
 if(!b)return null;const r=b.getBoundingClientRect();
-return {x:r.left+r.width/2,y:r.top+r.height/2}})()""")
+return {x:r.left+r.width/2,y:r.top+r.height/2}})()""".replace(
+                    "__ACCOUNT_RE__", ACCOUNT.replace(".", r"\.")
+                )
+            )
             print("chooser click:", "tile" if r else "no-tile")
             time.sleep(4)
             continue

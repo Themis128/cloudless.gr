@@ -49,7 +49,7 @@ def gmail_token():
                 "grant_type": "refresh_token",
             }
         ).encode()
-        n = json.loads(urllib.request.urlopen(ci["token_uri"], data=data).read())
+        n = json.loads(urllib.request.urlopen(ci["token_uri"], data=data, timeout=30).read())
         t.update(n)
         t["expires_at"] = time.time() + n["expires_in"] - 60
         if "refresh_token_expires_in" in n:
@@ -153,6 +153,43 @@ def main():
         print(f"[{NAME}] alerted {len(inbound)}")
     else:
         print(f"[{NAME}] no new inbound", time.strftime("%H:%M"))
+
+    # Optional second lane: watch ANY new inbound matching extra_query
+    # (covers replies landing in a different thread than the pinned one).
+    extra_q = cfg.get("extra_query")
+    if extra_q:
+        try:
+            eq = urllib.parse.quote(extra_q)
+            msgs = api(f"messages?q={eq}&maxResults=10").get("messages", [])
+            seen_extra = set(st.get("seen_extra", []))
+            new_hits = []
+            for m in msgs:
+                if m["id"] in seen_extra:
+                    continue
+                full = api(
+                    "messages/"
+                    + m["id"]
+                    + "?format=metadata&metadataHeaders=Subject&metadataHeaders=From"
+                )
+                if "SENT" in full.get("labelIds", []):
+                    seen_extra.add(m["id"])
+                    continue
+                sub = dec(header(full, "Subject"))
+                if is_otp(sub):
+                    seen_extra.add(m["id"])
+                    continue
+                new_hits.append((full, sub))
+                seen_extra.add(m["id"])
+            if new_hits:
+                for full, sub in new_hits:
+                    tg(
+                        f"{PREFIX} [other thread]\n\nFrom: {header(full, 'From')}\nSubject: {sub}\n\n{full.get('snippet', '')[:300]}"
+                    )
+                print(f"[{NAME}] extra_query alerted {len(new_hits)}")
+            st["seen_extra"] = sorted(seen_extra)
+            save(st)
+        except Exception as e:
+            print(f"[{NAME}] extra_query err", e)
 
 
 if __name__ == "__main__":

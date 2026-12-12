@@ -3,12 +3,13 @@ Real Input.dispatchMouseEvent clicks (Google ignores el.click()).
 """
 
 import json
+import os
 import time
 import urllib.request
 
 import websocket
 
-CDP = "http://127.0.0.1:9229"
+CDP = os.environ.get("CDP_URL", "http://127.0.0.1:9229")
 
 
 def pages():

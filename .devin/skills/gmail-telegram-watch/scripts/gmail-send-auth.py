@@ -27,9 +27,10 @@ CLIENTS = json.load(open(r"C:\Users\tbaltzakis\.config\google-calendar-mcp\gcp-o
 CI = CLIENTS.get("installed") or CLIENTS.get("web")
 REDIRECT = "http://localhost:50000/auth/callback"
 SCOPE = "https://www.googleapis.com/auth/gmail.modify"
-TOKEN_OUT = KEYS + "/gmail-send-token.json"
-CODE_FILE = KEYS + "/gmail-send-code.txt"
-ACCOUNT = "baltzakis.themis"
+ACCOUNT = os.environ.get("GOOGLE_ACCOUNT", "baltzakis.themis")
+_suffix = "" if ACCOUNT == "baltzakis.themis" else "-" + ACCOUNT
+TOKEN_OUT = os.environ.get("TOKEN_OUT", KEYS + f"/gmail-send-token{_suffix}.json")
+CODE_FILE = KEYS + f"/gmail-send-code{_suffix}.txt"
 TIMEOUT = 300
 CHAT_ID = "7017840434"
 BOT = open(KEYS + "/tg-bot-token").read().strip()
@@ -52,6 +53,7 @@ def start_callback():
         [sys.executable, os.path.join(DIR, "oauth-callback-once.py")],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env={**os.environ, "CODE_FILE": CODE_FILE},
     )
 
 
@@ -70,8 +72,8 @@ def drive_tab(tab, url):
  const vis=e=>!!(e.offsetWidth||e.offsetHeight);
  const t=e=>(e.innerText||'').trim();
  const all=[...document.querySelectorAll('button,[role=button],a,div[role=link],input[type=checkbox]')];
- for(const e of all){ if(vis(e)&&/^(Allow|Συνέχεια|Continue|Next|Επόμενο|Accept|Επιτρέπω)$/i.test(t(e))){e.click();return 'btn:'+t(e)} }
- for(const e of all){ if(vis(e)&&/unsafe|not verified|δεν έχει επαληθευτεί|advanced|προχωρημένα|more options/i.test(t(e))){e.click();return 'warn:'+t(e).slice(0,40)} }
+ for(const e of all){ if(vis(e)&&/^(Allow|Συνέχεια|Συνεχίστε|Continue|Next|Επόμενο|Accept|Επιτρέπω)$/i.test(t(e))){e.click();return 'btn:'+t(e)} }
+ for(const e of all){ if(vis(e)&&/unsafe|μη ασφαλ|not verified|δεν έχει επαληθε|advanced|Σύνθετες ρυθμίσεις|προχωρημένα|more options/i.test(t(e))){e.click();return 'warn:'+t(e).slice(0,40)} }
  for(const cb of document.querySelectorAll('input[type=checkbox]:not(:checked)')){cb.click()}
  return ''})()""")
     return "js:" + str(r) if r else "consent-wait"
