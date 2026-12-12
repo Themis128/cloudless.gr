@@ -87,7 +87,6 @@ PUBLIC_URLS = [
     ("n8n", "https://n8n.cloudless.gr/"),
     ("ntfy", "https://ntfy.cloudless.gr/"),
     ("espocrm", "https://espocrm.cloudless.gr/"),
-    ("postiz", "https://postiz.cloudless.gr/"),
     ("appflowy", "https://appflowy.cloudless.gr/"),
     ("docs", "https://docs.cloudless.gr/"),
     ("meili", "https://meili.cloudless.gr/health"),
@@ -108,13 +107,13 @@ LAN_PORTS = [
     ("app", 30300, "/api/health"),
 ]
 
+# postiz.cloudless.gr is decommissioned and n8n now runs on office-1 Docker
+# behind the social-cloudless tunnel (#2619), so neither is probed here.
 # Deliberately scaled to 0 on omv k3s (verified unused — revive via
 # `kubectl scale` if ever needed). Their NodePorts stay provisioned so the
 # tunnel keeps routing (Access still gates them), but an unreachable
 # backend must not count as a tunnel failure or trigger remediation.
 OPTIONAL_LAN = [
-    ("n8n", 30900, "/"),
-    ("postiz", 30500, "/"),
     ("appflowy", 30810, "/"),
 ]
 
@@ -211,7 +210,7 @@ if not pre_fail and not DRY_RUN:
 
 print("\n=== Ensure NodePorts ===")
 if DRY_RUN:
-    print("  [dry-run] would patch NodePorts (n8n 30900, ntfy 30080, grafana 30850, …)")
+    print("  [dry-run] would patch NodePorts (ntfy 30080, grafana 30850, …)")
 else:
     remote(
         OMV_EP,
@@ -223,10 +222,8 @@ patch() {
   $KUBE patch svc "$name" -n "$ns" -p "$json" --type=merge 2>&1 || \
     echo "WARN: patch $ns/$name failed (may not exist)"
 }
-patch n8n n8n '{"spec":{"type":"NodePort","ports":[{"name":"http","port":5678,"targetPort":5678,"nodePort":30900}]}}'
 patch ntfy ntfy '{"spec":{"type":"NodePort","ports":[{"name":"http","port":80,"targetPort":80,"nodePort":30080}]}}'
 patch monitoring kube-prom-grafana '{"spec":{"type":"NodePort","ports":[{"name":"http","port":80,"targetPort":3000,"nodePort":30850}]}}' || true
-patch postiz postiz '{"spec":{"type":"NodePort","ports":[{"name":"http","port":5000,"targetPort":5000,"nodePort":30500}]}}' || true
 patch espocrm espocrm '{"spec":{"type":"NodePort","ports":[{"name":"http","port":80,"targetPort":80,"nodePort":30700}]}}' || true
 patch appflowy nginx-nodeport '{"spec":{"type":"NodePort","ports":[{"name":"http","port":80,"targetPort":80,"nodePort":30810}]}}' || true
 patch uptime-kuma uptime-kuma '{"spec":{"type":"NodePort","ports":[{"name":"http","port":3001,"targetPort":3001,"nodePort":32501}]}}' || true
