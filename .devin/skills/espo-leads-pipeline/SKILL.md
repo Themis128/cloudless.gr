@@ -22,6 +22,15 @@ insights are built from the R2 parquet exports, NOT the API.
   arbitrary subset. Use `listAllContacts()` / `listAllLeads()` (paginate via
   `espoListAll`, `createdAt desc`, D1-cached under `espocrm:listAll*`).
   `listContacts(limit)` survives only for tiny bounded reads.
+- **Filtered full-set reads:** `espoListAllWhere(entity, where, select)`
+  walks `collection` with a `searchParams` JSON `where` array
+  (`{type, attribute, value}` objects — same id-dedupe walk). Espo
+  datetimes are `"YYYY-MM-DD HH:mm:ss"` — `espoDayBound()` expands
+  date-only bounds to the full day, and `createdAtRangeWhere({since,
+  until})` builds the range where. `getPipelineStats()` takes
+  `{since, until}` ISO dates → `Opportunity.createdAt` day-expanded range
+  (unscoped call = all-time). `espoListAllPages` is the shared paged-walk
+  both use.
 - **Test-lead filtering is centralized** in `src/lib/test-leads.ts`
   (`isTestLead` / `isTestLeadEmail`). It hides E2E/webhook-suite records:
   `*.example.*`/reserved domains, `*.test`/`*.invalid`/`*.localhost` TLDs,

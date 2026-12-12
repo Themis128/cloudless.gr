@@ -232,6 +232,9 @@ cloudless.gr/
 - **Cluster**: `/api/admin/cluster/*` (health, watchdogs, Kuma status)
 - **CMS**: `/api/admin/appflowy/*` (projects, tasks, submissions, comments)
 - **Email**: `/api/admin/email/*` (campaigns, lists, contacts, automations)
+- **Reports**: `/api/admin/reports/*` (client-report generate/list; insights
+  period-scoped on `dateStart`/`dateEnd` via `Opportunity.createdAt` since
+  #2621 — email totals stay all-time, labeled as such)
 
 ### **Public APIs**
 

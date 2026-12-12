@@ -24,7 +24,7 @@ legacy. Unconfigured integrations return **503** and must stay that way.
 | `searchContacts` / `listContacts` | List / attribute search |
 | `getContact` / related lists | Contact 360 (`opportunities`, `cases`, `notes`) |
 | `createLead` / `countLeadsForCampaign` | Unqualified Lead + UTM / campaign slug |
-| `createDeal` / `updateDeal` / `moveDealStage` / `getDealsByStage` / `getPipelineStats` | Opportunity pipeline |
+| `createDeal` / `updateDeal` / `moveDealStage` / `getDealsByStage` / `getPipelineStats` | Opportunity pipeline — `getPipelineStats` takes optional `{since, until}` (ISO dates) filtering `Opportunity.createdAt` via `searchParams` where; unscoped = all-time (2026-12, #2621) |
 | `associateDealWithContact` | M2M link |
 | `createTicket` / `listTickets` | Case + priority map |
 | `listCompanies` / `listOwners` | Account / User |

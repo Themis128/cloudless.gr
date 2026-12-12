@@ -104,6 +104,12 @@ Legacy Notion site-analytics / task KPIs are decommissioned in the route.
 (`reports.ts`, client-reports cron) still exist; there is no
 `src/app/[locale]/admin/reports/` page. Do not restore or invent report
 sections until an operator asks. KPI is the operator substitute in Overview.
+`POST /api/admin/reports/generate` still exists for the cron path —
+since #2621 (2026-12) its insights are period-scoped: pipeline stats filter
+`Opportunity.createdAt` to the `dateStart`/`dateEnd` range; email totals
+remain all-time and are labeled as such in the prompt (was a bug — the
+prompt claimed all numbers were "from ${period}" while helpers returned
+all-time totals, #2604).
 
 ### J. AWS cost — `/admin/cost`
 
