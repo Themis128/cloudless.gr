@@ -156,6 +156,7 @@ DEFAULT_POLICY = {
         "cloudless-mail-watch-ops",
     ],
     "private_skills": [],
+    "dual_skills": [],
     "blocked_skills": [],
     "auto_public_existing": False,
     "targets": {
@@ -619,6 +620,7 @@ def build_inventory(
 ) -> tuple[list[dict], dict]:
     public_skills = set(policy.get("public_skills", []))
     private_skills = set(policy.get("private_skills", []))
+    dual_skills = set(policy.get("dual_skills", []))
     blocked_skills = set(policy.get("blocked_skills", []))
     skills = selected or discover(roaming)
     inventory: list[dict] = []
@@ -651,6 +653,7 @@ def build_inventory(
         item = {
             "skill": skill,
             "route": route,
+            "dual": skill in dual_skills,
             "reason": reason,
             "publishable_rel": rels,
             "publishable_count": len(rels),
@@ -705,27 +708,25 @@ def main() -> int:
             continue
         if not item["publishable_rel"]:
             continue
-        target = targets[item["route"]]
-        target_dir = Path(target["repo"]) / target.get("prefix", ".devin/skills") / item["skill"]
+        route_names = [item["route"]]
+        if item["route"] == "public" and item.get("dual"):
+            route_names.append("private")
         files = [roaming / item["skill"] / rel for rel in item["publishable_rel"]]
-        changed = changed_files_git(
-            roaming / item["skill"],
-            Path(target["repo"]),
-            target.get("prefix", ".devin/skills"),
-            item["skill"],
-            "origin/" + target.get("base", "main"),
-            files,
-        )
-        item["changed_files"] = changed
-        if changed:
-            by_target[item["route"]].append(item)
-        if (
-            item["route"] == "private"
-            and target_dir
-            != Path(targets["public"]["repo"])
-            / targets["public"].get("prefix", ".devin/skills")
-            / item["skill"]
-        ):
+        for route_name in route_names:
+            target = targets[route_name]
+            changed = changed_files_git(
+                roaming / item["skill"],
+                Path(target["repo"]),
+                target.get("prefix", ".devin/skills"),
+                item["skill"],
+                "origin/" + target.get("base", "main"),
+                files,
+            )
+            item.setdefault("changed_files_by_target", {})[route_name] = changed
+            item["changed_files"] = changed
+            if changed:
+                by_target[route_name].append(item)
+        if item["route"] == "private":
             public_copy = (
                 Path(targets["public"]["repo"])
                 / targets["public"].get("prefix", ".devin/skills")

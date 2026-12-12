@@ -2,11 +2,11 @@
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "6401dc7c90cb32c71f0f53fe2a7c653752a553f1dc36ecaa2728ac20077d3075"
+      "sha256": "b0c5ca5a5ffa4ef2790006933f995459655cbf3fab278c651249713ee80239c7"
     },
     {
       "path": "scripts/sync-skills-to-repo.py",
-      "sha256": "62d592b3556f8fc3e282b31fa61b2ed8630adf82cdf4080af16ec4e20706e9b5"
+      "sha256": "8be0d85065410b492d30fac4829b3d654ac2a92af6bc8947fd4b628425027569"
     }
   ],
   "source": "roaming-devin-skills",

@@ -10,6 +10,7 @@ git repos so agents can recover, review, and reuse them.
 
 - explicitly approved public-safe skills → `Themis128/cloudless.gr`
 - everything else → private `Themis128/home-ops`
+- explicitly dual-routed infrastructure skills → both repos
 - secret-looking content → blocked locally, published nowhere
 
 The routing policy is local-only at `~/.config/devin-skills-sync/policy.json`.
@@ -68,7 +69,9 @@ copy if the canonical checkout is unavailable.
 3. If a scanner blocks a skill, inspect the named file locally, remove or
    rotate the secret as appropriate, and rerun the sync.
 4. If a skill is intentionally public-safe, add it to `public_skills` in the
-   local policy. Default-private is the correct failure mode.
+   local policy. Use `dual_skills` for public-safe control-plane tooling that
+   must also have a private canonical copy. Default-private is the correct
+   failure mode.
 5. Existing public copies that classify as private are reported as
    `misrouted_public_existing`; removing them from public git history is a
    separate destructive remediation and is not done by this tool.
