@@ -39,6 +39,34 @@ env:
 jobs:
   agent:
     continue-on-error: true
+# Runner-side setup, OUTSIDE the agent sandbox. The sandbox cannot install deps
+# (corepack EROFS on /opt/hostedtoolcache, registry.npmjs.org EAI_AGAIN) and has
+# no git/gh credentials — run 48954209275 burned ~8 min probing both, then
+# reported incomplete. Install and pre-fetch here so the agent starts ready.
+steps:
+  # Node 24 is already set up by the gh-aw agent job (same runtime as the agent).
+  - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+  - name: Install dependencies
+    continue-on-error: true
+    env:
+      CI: 'true'
+    run: pnpm install --frozen-lockfile
+  - name: Pre-fetch open PR head branches
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    run: |
+      gh pr list --repo "$REPO" --state open --base main --limit 30 \
+        --json headRefName,isCrossRepository \
+        -q '.[] | select(.isCrossRepository | not) | .headRefName' |
+        while read -r branch; do
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            fetch --no-tags --depth=50 origin \
+            "+refs/heads/${branch}:refs/remotes/origin/${branch}" || echo "fetch failed: ${branch}"
+        done
+      git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+        fetch --no-tags --depth=50 origin '+refs/heads/main:refs/remotes/origin/main' || true
 safe-outputs:
   report-failure-as-issue: false
   noop:
@@ -76,8 +104,8 @@ non-draft PR targeting `main`, fixing real findings in code when they are real.
 2. NEVER force-merge, never weaken tests to pass, never delete coverage to
    satisfy the gate. Fix production code; update tests only when they encode
    genuinely outdated behavior, and say so in the commit body.
-3. NEVER force-push. If the branch moved since your fetch, re-fetch and
-   cherry-pick or redo your change on the live head.
+3. NEVER force-push. If the branch moved since the pre-fetch, skip the PR this
+   run and leave its threads open — the next run sees the live head.
 4. Prettier before push: run `node_modules/.bin/prettier --write` on every file
    you touched. Lint & Format is a required gate.
 5. Skip PRs labeled `no-automerge`, `do-not-merge`, `wip`, drafts, and
@@ -90,43 +118,51 @@ non-draft PR targeting `main`, fixing real findings in code when they are real.
 
 ## Procedure
 
-### 0. Bootstrap (once per run, before anything else)
+### 0. Bootstrap (already done for you — verify only)
 
-The runner starts from a bare checkout — `node_modules` does not exist, so
-prettier and vitest will fail until you install. Do this first:
-
-```
-corepack enable 2>/dev/null; CI=true pnpm install --frozen-lockfile --prefer-offline
-```
-
-Budget ~4 minutes for it. Every later test/prettier step depends on this.
-
-### 1. Inventory
+Dependencies are installed and open-PR branches are pre-fetched by runner-side
+`steps:` before you start. The sandbox has NO network route to the npm registry
+and NO GitHub credentials for `gh` or `git fetch`/`git push` — do not run
+`corepack`, `pnpm install`, `npm install`, `gh ...`, or probe the environment.
+Just check:
 
 ```
-gh pr list --state open --base main --limit 30 --json number,title,headRefName,baseRefName,isDraft,labels,isCrossRepository,author
+test -x node_modules/.bin/prettier && test -x node_modules/.bin/vitest && echo deps-ok
+git branch -r
 ```
 
-Eligibility means `baseRefName == "main"` — PRs targeting other branches
-are not yours. The `--base main` filter plus the field make the boundary
-explicit; re-verify per PR before acting, never assume from the list shape.
+If `deps-ok` is missing, the install step failed: you can still triage and
+resolve threads with written justification, but do NOT push code fixes (the
+Prettier/test gates cannot be satisfied) — leave those threads open and say so.
 
-For each eligible PR, fetch unresolved threads:
+### 1. Inventory (GitHub MCP tools only — never `gh`)
 
-```
-gh api graphql -f query='query{repository(owner:"Themis128",name:"cloudless.gr"){
-  pullRequest(number:NUMBER){reviewThreads(first:100){nodes{
-    id isResolved path line comments(first:1){nodes{databaseId body author{login}}}
-  }}}}}'
-```
+Use the GitHub MCP server tools for every GitHub read. List open PRs with
+`list_pull_requests` (owner `Themis128`, repo `cloudless.gr`, state `open`,
+base `main`, perPage 30). For each PR note: number, `head.ref` (BRANCH),
+`base.ref`, `draft`, labels, author, and whether `head.repo.full_name` differs
+from `Themis128/cloudless.gr` (a fork PR — skip it, rule 7).
+
+Eligibility means `base.ref == "main"` — PRs targeting other branches are not
+yours. Re-verify per PR before acting, never assume from the list shape.
+
+For each eligible PR, fetch review threads with `pull_request_read`
+(`method: get_review_comments`, `pullNumber: NUMBER`, perPage 100; follow
+`pageInfo.endCursor` via `after` if `hasNextPage`). Each thread has `id` (the
+GraphQL thread id for `resolve_pull_request_review_thread`), `is_resolved`,
+`is_outdated`, and `comments` (path, line, body, author, `html_url`). Work only
+threads with `is_resolved: false`. The first comment's integer id for
+`reply_to_pull_request_review_comment` is the number after `#discussion_r` in
+its `html_url`.
 
 ### 2. Triage each unresolved thread
 
 - Sentry bot findings in this repo have been ~90% real bugs (data-loss class:
   empty-vs-error collapse, dropped fields on edit-replacement, missing prefix
   guards). Treat them as real until proven otherwise by reading the code.
-- Already-fixed findings: verify at the CURRENT branch head (`git fetch origin
-  BRANCH` first — parallel lanes push constantly) before concluding anything.
+- Already-fixed findings: verify at the CURRENT branch head (`origin/BRANCH`,
+  checked against the live `head.sha` — parallel lanes push constantly) before
+  concluding anything.
 - Wrong findings: rare but possible — justify precisely.
 
 ### 3. Fix real findings
@@ -137,9 +173,14 @@ detached worktrees or other directories are invisible to it and produce empty
 pushes. Do:
 
 ```
-git fetch origin BRANCH
 git checkout -B BRANCH origin/BRANCH
 ```
+
+`origin/BRANCH` was pre-fetched before you started (`git fetch` itself has no
+credentials in the sandbox). Before editing, compare `git rev-parse
+origin/BRANCH` with the live head SHA from `pull_request_read` (`method: get`,
+`head.sha`); if they differ the branch moved after the pre-fetch — skip the PR
+this run and leave its threads open.
 
 Then:
 
@@ -151,15 +192,15 @@ Then:
 - Deliver the commit with the `push_to_pull_request_branch` safe-output tool
   (NEVER raw `git push` — the agent job is read-only by design; the safe
   output applies your committed changes onto the PR branch with a scoped
-  token). If it fails because the branch moved, re-fetch, re-apply on the new
-  head, and call the tool again.
+  token). If it fails because the branch moved, leave the threads open — the next
+  run picks up the new head.
 - When done with a PR, `git checkout -q main` before moving to the next one.
 
 ### 4. Reply and resolve
 
 ORDERING INVARIANT: resolve a thread ONLY after the fixing commit is
 confirmed on the remote branch — after push_to_pull_request_branch returns
-success, verify with `git ls-remote origin BRANCH` (or `gh api`) that the head
+success, verify with `pull_request_read` (`method: get`) that the PR head
 SHA matches your commit. If the push failed or landed empty, do NOT resolve;
 retry or leave the thread open.
 
