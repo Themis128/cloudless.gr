@@ -748,16 +748,16 @@ def main() -> int:
         if item["route"] == "private":
             public_target = targets["public"]
             public_rel = (
-                public_target.get("prefix", ".devin/skills")
-                + "/"
-                + item["skill"]
-                + "/SKILL.md"
+                public_target.get("prefix", ".devin/skills") + "/" + item["skill"] + "/SKILL.md"
             )
-            public_copy_exists = git_show_bytes(
-                Path(public_target["repo"]),
-                "origin/" + public_target.get("base", "main"),
-                public_rel,
-            ) is not None
+            public_copy_exists = (
+                git_show_bytes(
+                    Path(public_target["repo"]),
+                    "origin/" + public_target.get("base", "main"),
+                    public_rel,
+                )
+                is not None
+            )
             if public_copy_exists and item["reason"] in {
                 "public-sensitive-markers",
                 "default-private",

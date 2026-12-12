@@ -6,7 +6,7 @@
     },
     {
       "path": "scripts/sync-skills-to-repo.py",
-      "sha256": "d2438811210b09df83a0c08958f83dbc32b28b92bc27d5ba3661a264d61abef3"
+      "sha256": "d06bee85d16b9b087c7e4b26585a53ab4acd01c8d0a381071d681e94b0bcbd9c"
     }
   ],
   "source": "roaming-devin-skills",
