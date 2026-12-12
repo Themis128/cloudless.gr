@@ -181,6 +181,20 @@ def eprint(*args):
     print(*args, file=sys.stderr)
 
 
+def acquire_process_lock():
+    """Serialize manual and cron invocations without depending on outer wrappers."""
+    if os.name == "nt":
+        return None
+    try:
+        import fcntl
+
+        handle = open("/tmp/devin-skills-sync-script.lock", "w", encoding="utf-8")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
+    except (BlockingIOError, OSError):
+        return False
+
+
 def default_roaming() -> Path:
     if os.name == "nt" and os.environ.get("APPDATA"):
         return Path(os.environ["APPDATA"]) / "devin" / "skills"
@@ -684,6 +698,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    process_lock = acquire_process_lock()
+    if process_lock is False:
+        print(json.dumps({"note": "another devin-skills-sync process is active", "skipped": True}))
+        return 0
+
     roaming = args.roaming
     if not roaming.is_dir():
         eprint("roaming skills dir not found:", roaming)
@@ -783,6 +802,7 @@ def main() -> int:
             for x in inventory
         ],
     }
+    _ = process_lock  # keep the flock handle alive until process exit
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(
