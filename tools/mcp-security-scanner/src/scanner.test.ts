@@ -162,7 +162,7 @@ describe('scanContents', () => {
   });
 
   it('detects AWS key patterns', () => {
-    const code = 'const key = "AKIAIOSFODNN7EXAMPLE"';
+    const code = 'const key = "<AWS_ACCESS_KEY_ID>"';
     const findings = scanContents(code, 'src/config.ts');
     const finding = findings.find((f) => f.rule.id === 'mcp-006-secrets-in-code');
     expect(finding).toBeDefined();

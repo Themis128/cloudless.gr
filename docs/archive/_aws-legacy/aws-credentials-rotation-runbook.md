@@ -8,7 +8,7 @@ Step-by-step recovery for the three IAM issues found during the 2026-05-29 audit
 |---|---|---|---|
 | 1 | `s3-to-duckdb-sync` CronJob crash-loops every 30 min | `omv-main-cli` IAM user has `AWSCompromisedKeyQuarantineV3` attached | Currently SUSPENDED; analytics ingest stopped |
 | 2 | etcd S3 snapshots silently fail since 2026-05-24 12:00 UTC | `cloudless-ops` IAM lacks `s3:PutObject` on the etcd bucket — the access key was likely tied to a policy version that has since been narrowed | Local etcd backups still write (3 retained on USB SSD + mirror to bulk), but no off-site backup since 2026-05-24 |
-| 3 | Mismatch between embedded keys and active keys | k3s config references `AKIAUBXIAELUVFKKEHQJ` (cloudless-ops, SES); the active key on `omv-main-cli` is a different ID (`AKIAUBXIAELU5SADA3XL`) | etcd-s3 config uses the wrong user; should use the same purpose-specific user as the rest of cluster S3 ops |
+| 3 | Mismatch between embedded keys and active keys | k3s config references `<AWS_ACCESS_KEY_ID>` (cloudless-ops, SES); the active key on `omv-main-cli` is a different ID (`<AWS_ACCESS_KEY_ID>`) | etcd-s3 config uses the wrong user; should use the same purpose-specific user as the rest of cluster S3 ops |
 
 ## Step 1 — Rotate `omv-main-cli` (unblocks s3-to-duckdb-sync)
 
@@ -33,7 +33,7 @@ echo "New key: $NEW_ID"
 
 # Delete old (the leaked one)
 aws iam delete-access-key --user-name omv-main-cli \
-  --access-key-id AKIAUBXIAELU5SADA3XL
+  --access-key-id <AWS_ACCESS_KEY_ID>
 ```
 
 ### 1c. Update k8s secrets that hold `omv-main-cli` creds
@@ -61,7 +61,7 @@ ssh tbaltzakis@100.74.191.58 \
   "kubectl -n monitoring get secret aws-creds -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d"
 ```
 
-If it returns the OLD `AKIAUBXIAELU5SADA3XL`, repeat 1c for that namespace too.
+If it returns the OLD `<AWS_ACCESS_KEY_ID>`, repeat 1c for that namespace too.
 
 ### 1d. Un-suspend `s3-to-duckdb-sync`
 
@@ -143,13 +143,13 @@ The newest file in `aws s3 ls` should be from <2 min ago.
 
 ## Step 3 — Don't forget the SES side
 
-The `AKIAUBXIAELUVFKKEHQJ` key on `cloudless-ops` was being used for **SES SMTP** (the omv-main alerts). When you rotate, also make sure `/etc/msmtprc` on omv-main is updated with the new key, otherwise alert emails (including the daily heartbeat) will start failing silently.
+The `<AWS_ACCESS_KEY_ID>` key on `cloudless-ops` was being used for **SES SMTP** (the omv-main alerts). When you rotate, also make sure `/etc/msmtprc` on omv-main is updated with the new key, otherwise alert emails (including the daily heartbeat) will start failing silently.
 
 ```bash
 ssh tbaltzakis@100.74.191.58 "sudo cat /etc/msmtprc | grep -E 'user|password'"
 ```
 
-If `user=AKIAUBXIAELUVFKKEHQJ`, that's the key you're rotating. Generate a
+If `user=<AWS_ACCESS_KEY_ID>`, that's the key you're rotating. Generate a
 new SES-only IAM user OR just rotate cloudless-ops and re-issue an SES
 SMTP password from the new key:
 
