@@ -148,13 +148,9 @@ PUBLIC_SENSITIVE = re.compile(r"(?i)(backup\s+codes?|recovery\s+codes?)")
 DEFAULT_POLICY = {
     "version": 1,
     "default_target": "private",
-    # Deliberately small. Everything unknown goes to the private canonical repo.
-    "public_skills": [
-        "devin-skills-sync",
-        "cloudless-mail-mcp",
-        "cloudless-mail-ops",
-        "cloudless-mail-watch-ops",
-    ],
+    # No skill is public by default. Public routing must be an explicit local
+    # policy decision so a missing/corrupt policy fails closed, never open.
+    "public_skills": [],
     "private_skills": [],
     "dual_skills": [],
     "blocked_skills": [],
