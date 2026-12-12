@@ -1,6 +1,0 @@
-{
-  "name": "ey-interview",
-  "query": "from:gr.ey.com",
-  "alert_prefix": "[EY]",
-  "chat_id": "7017840434"
-}

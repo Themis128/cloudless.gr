@@ -1,7 +1,0 @@
-{
-  "name": "cursor-refund",
-  "query": "from:cursor.com",
-  "alert_prefix": "[Cursor Refund]",
-  "chat_id": "7017840434",
-  "extra_query": "from:cursor.com -from:team@mail.cursor.com -from:grok-bot@mail.cursor.com -from:no-reply@cursor.sh"
-}
