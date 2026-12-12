@@ -119,7 +119,7 @@ SECRET_PATTERNS = [
     (
         "high-entropy-secret-assignment",
         re.compile(
-            r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd)\b"
+            r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)\b"
             r"[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9+/=_-]{24,})"
         ),
     ),
@@ -336,6 +336,50 @@ def normalized_target_bytes(path: Path) -> bytes | None:
         return normalize(path.read_bytes())
     except OSError:
         return None
+
+
+def git_show_bytes(repo: Path, ref: str, rel: str) -> bytes | None:
+    """Read a file from a git ref without touching the checkout."""
+    result = subprocess.run(
+        ["git", "-C", str(repo), "show", f"{ref}:{rel}"],
+        capture_output=True,
+        timeout=60,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def read_manifest_git(repo: Path, ref: str, prefix: str, skill: str) -> dict:
+    data = git_show_bytes(repo, ref, f"{prefix}/{skill}/{MANIFEST}")
+    if data is None:
+        return {"version": 1, "files": []}
+    try:
+        return json.loads(data.decode("utf-8"))
+    except Exception:
+        return {"version": 1, "files": []}
+
+
+def changed_files_git(
+    skill_dir: Path,
+    repo: Path,
+    prefix: str,
+    skill: str,
+    ref: str,
+    files: list[Path],
+) -> list[str]:
+    """Compare publishable files with origin/base, independent of checkouts."""
+    changed: list[str] = []
+    for path in files:
+        rel = str(path.relative_to(skill_dir)).replace(os.sep, "/")
+        target_data = git_show_bytes(repo, ref, f"{prefix}/{skill}/{rel}")
+        src_data = normalize(path.read_bytes())
+        if target_data is None or normalize(target_data) != src_data:
+            changed.append(rel)
+    old = read_manifest_git(repo, ref, prefix, skill)
+    old_paths = {x.get("path") for x in old.get("files", []) if x.get("path")}
+    new_paths = {str(p.relative_to(skill_dir)).replace(os.sep, "/") for p in files}
+    return sorted(set(changed + sorted(old_paths - new_paths)))
 
 
 def changed_files(skill_dir: Path, target_dir: Path, files: list[Path]) -> list[str]:
@@ -651,6 +695,10 @@ def main() -> int:
     by_target: dict[str, list[dict]] = {"public": [], "private": []}
     blocked = []
     misrouted_public = []
+    # Measure drift against origin/base rather than a possibly dirty/stale
+    # checkout. Checkouts are read-only here; worktrees are the write surface.
+    for target in targets.values():
+        git(Path(target["repo"]), "fetch", "origin", target.get("base", "main"), check=False)
     for item in inventory:
         if item["route"] == "blocked":
             blocked.append(item)
@@ -660,7 +708,14 @@ def main() -> int:
         target = targets[item["route"]]
         target_dir = Path(target["repo"]) / target.get("prefix", ".devin/skills") / item["skill"]
         files = [roaming / item["skill"] / rel for rel in item["publishable_rel"]]
-        changed = changed_files(roaming / item["skill"], target_dir, files)
+        changed = changed_files_git(
+            roaming / item["skill"],
+            Path(target["repo"]),
+            target.get("prefix", ".devin/skills"),
+            item["skill"],
+            "origin/" + target.get("base", "main"),
+            files,
+        )
         item["changed_files"] = changed
         if changed:
             by_target[item["route"]].append(item)
