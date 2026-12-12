@@ -148,14 +148,11 @@ PUBLIC_SENSITIVE = re.compile(r"(?i)(backup\s+codes?|recovery\s+codes?)")
 DEFAULT_POLICY = {
     "version": 1,
     "default_target": "private",
-    # Deliberately small. Everything unknown goes to the private canonical repo.
-    "public_skills": [
-        "devin-skills-sync",
-        "cloudless-mail-mcp",
-        "cloudless-mail-ops",
-        "cloudless-mail-watch-ops",
-    ],
+    # No skill is public by default. Public routing must be an explicit local
+    # policy decision so a missing/corrupt policy fails closed, never open.
+    "public_skills": [],
     "private_skills": [],
+    "dual_skills": [],
     "blocked_skills": [],
     "auto_public_existing": False,
     "targets": {
@@ -178,6 +175,20 @@ DEFAULT_POLICY = {
 
 def eprint(*args):
     print(*args, file=sys.stderr)
+
+
+def acquire_process_lock():
+    """Serialize manual and cron invocations without depending on outer wrappers."""
+    if os.name == "nt":
+        return None
+    try:
+        import fcntl
+
+        handle = open("/tmp/devin-skills-sync-script.lock", "w", encoding="utf-8")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
+    except (BlockingIOError, OSError):
+        return False
 
 
 def default_roaming() -> Path:
@@ -619,6 +630,7 @@ def build_inventory(
 ) -> tuple[list[dict], dict]:
     public_skills = set(policy.get("public_skills", []))
     private_skills = set(policy.get("private_skills", []))
+    dual_skills = set(policy.get("dual_skills", []))
     blocked_skills = set(policy.get("blocked_skills", []))
     skills = selected or discover(roaming)
     inventory: list[dict] = []
@@ -651,6 +663,7 @@ def build_inventory(
         item = {
             "skill": skill,
             "route": route,
+            "dual": skill in dual_skills,
             "reason": reason,
             "publishable_rel": rels,
             "publishable_count": len(rels),
@@ -681,6 +694,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    process_lock = acquire_process_lock()
+    if process_lock is False:
+        print(json.dumps({"note": "another devin-skills-sync process is active", "skipped": True}))
+        return 0
+
     roaming = args.roaming
     if not roaming.is_dir():
         eprint("roaming skills dir not found:", roaming)
@@ -705,33 +723,38 @@ def main() -> int:
             continue
         if not item["publishable_rel"]:
             continue
-        target = targets[item["route"]]
-        target_dir = Path(target["repo"]) / target.get("prefix", ".devin/skills") / item["skill"]
+        route_names = [item["route"]]
+        if item["route"] == "public" and item.get("dual"):
+            route_names.append("private")
         files = [roaming / item["skill"] / rel for rel in item["publishable_rel"]]
-        changed = changed_files_git(
-            roaming / item["skill"],
-            Path(target["repo"]),
-            target.get("prefix", ".devin/skills"),
-            item["skill"],
-            "origin/" + target.get("base", "main"),
-            files,
-        )
-        item["changed_files"] = changed
-        if changed:
-            by_target[item["route"]].append(item)
-        if (
-            item["route"] == "private"
-            and target_dir
-            != Path(targets["public"]["repo"])
-            / targets["public"].get("prefix", ".devin/skills")
-            / item["skill"]
-        ):
-            public_copy = (
-                Path(targets["public"]["repo"])
-                / targets["public"].get("prefix", ".devin/skills")
-                / item["skill"]
+        for route_name in route_names:
+            target = targets[route_name]
+            changed = changed_files_git(
+                roaming / item["skill"],
+                Path(target["repo"]),
+                target.get("prefix", ".devin/skills"),
+                item["skill"],
+                "origin/" + target.get("base", "main"),
+                files,
             )
-            if public_copy.exists() and item["reason"] in {
+            item.setdefault("changed_files_by_target", {})[route_name] = changed
+            item["changed_files"] = changed
+            if changed:
+                by_target[route_name].append(item)
+        if item["route"] == "private":
+            public_target = targets["public"]
+            public_rel = (
+                public_target.get("prefix", ".devin/skills") + "/" + item["skill"] + "/SKILL.md"
+            )
+            public_copy_exists = (
+                git_show_bytes(
+                    Path(public_target["repo"]),
+                    "origin/" + public_target.get("base", "main"),
+                    public_rel,
+                )
+                is not None
+            )
+            if public_copy_exists and item["reason"] in {
                 "public-sensitive-markers",
                 "default-private",
                 "explicit-private",
@@ -775,6 +798,7 @@ def main() -> int:
             for x in inventory
         ],
     }
+    _ = process_lock  # keep the flock handle alive until process exit
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(
