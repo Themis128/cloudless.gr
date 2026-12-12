@@ -120,7 +120,7 @@ Look for startup messages confirming the Next.js server started on port 3000.
 ## Bedrock Chat After Rollout
 
 The new pod uses `cloudless-pi-standby` IAM credentials from `pi-standby-aws-creds` secret
-(key `AKIAUBXIAELU7NG7LBAQ`). Note: `omv-main-cli` is the Pi **node's** own IAM user for CLI
+(key `<AWS_ACCESS_KEY_ID>`). Note: `omv-main-cli` is the Pi **node's** own IAM user for CLI
 operations — the k3s pod credentials belong to `cloudless-pi-standby`.
 For Bedrock chat (`/api/chat`) to work on the Pi surface, `cloudless-pi-standby` must have
 `bedrock:InvokeModel` + `bedrock:Converse`. Run this with admin credentials if not yet applied:
