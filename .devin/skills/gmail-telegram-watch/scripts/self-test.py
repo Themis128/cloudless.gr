@@ -26,7 +26,7 @@ import urllib.request
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 DIR = os.path.dirname(os.path.abspath(__file__))
 KEYS = "C:/Users/tbaltzakis/AppData/Roaming/devin/secrets"
-BAT = os.path.join(DIR, "run-all-watches.vbs")
+BAT = os.path.join(DIR, "run-all-watches.bat")
 SEND_TG = "--tg" in sys.argv
 FIX = "--fix" in sys.argv
 TG_ALERT = "--tg-alert" in sys.argv
@@ -81,7 +81,7 @@ def t_task():
                 "/tn",
                 "DevinGmailWatch",
                 "/tr",
-                f'wscript.exe "{BAT}"',
+                f"C:\\Windows\\System32\\conhost.exe --headless cmd.exe /c {BAT}",
                 "/sc",
                 "minute",
                 "/mo",

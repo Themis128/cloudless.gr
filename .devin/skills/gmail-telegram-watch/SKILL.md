@@ -76,7 +76,7 @@ Config shape: `{"name","query","alert_prefix","chat_id"}` — state goes to
 | script | role |
 |---|---|
 | `gmail-thread-watch.py <cfg>` | thread watcher — alerts on new INBOUND msgs (SENT filtered), errors → TG once/24h |
-| `run-all-watches.py` / `.bat` / `.vbs` | master runner — executes every `watches/*.json`; `.vbs` launches the `.bat` windowless (this is what `DevinGmailWatch` calls via `wscript.exe`) |
+| `run-all-watches.py` / `.bat` / `.vbs` | master runner — executes every `watches/*.json`; `.bat` calls `pythonw.exe` (no console flash), while the runner itself appends `watches.log` and kills any child watch after 120s |
 | `new-watch.py` | CLI to create + baseline + confirm a watch |
 | `battle-test-watch.py <name> [--keep-test]` | one-shot end-to-end test: injects fake inbound via messages.insert, repoints state, runs watcher, restores state, trashes test msg; prints PASS/FAIL (needs Telegram check). Tested 2026-11-14 on eispa-mpinisi |
 | `self-test.py [flags]` | full check: Gmail auth, every watch's thread+state, schtasks task. Flags: `--tg` live test msg, `--fix` recreates DevinGmailWatch if missing, `--tg-alert` Telegrams only on failure |
@@ -90,7 +90,8 @@ Config shape: `{"name","query","alert_prefix","chat_id"}` — state goes to
 | `google-login.py` | automated Google sign-in for the debug profile (password from secrets; TOTP/phone-prompt 2FA handling) |
 | `iordanakeion-menu-watch.py` | Iordanakeion canteen-menu watchdog — schtasks `IordanakeionMenuWatch` Mon–Thu 19:00; alerts TG + auto-emails `contact@iordanakeion.gr` if no epafos «Γεγονός» mail covers the next school day. State: `iordanakeion-menu-watch-state.json`. Pair: `watches/iordanakeion-menu.json` (reply watch on the 28/11 menu-question thread) |
 | `gmail_auth.py` | manual OAuth re-consent fallback |
-| `inbox-watch.py` | sweep: alerts on ANY new mail (`in:anywhere -in:sent`, minus authority domains + bulk categories); first run seeds silently |
+| `inbox-watch.py` | sweep: alerts on ANY new mail for baltzakis.themis (`in:anywhere -in:sent`, minus authority domains + bulk categories); first run seeds silently |
+| `alt-inbox-watch.py` | same sweep for themis.baltzakis via `gmail-send-token-themis.baltzakis.json` (gmail.modify; `[ALT]` prefix on alerts). schtasks `AltInboxMailWatch` every 5 min. CAVEAT: `gmail-token-themis.baltzakis.json` is mislabeled (resolves to baltzakis.themis) — never use it for alt |
 | `case-watch.py` | sweep: any new mail from authority domains (synigoros/dypa/gov/hli/yeka/efka), `in:anywhere -in:trash` |
 | `skc-watch.py` | sweep: any new mail from @sofiakakkava.com |
 | `daily-ops.py` | daily: refresh-token expiry guard + SKC deadline reminders + cu130-slim `.env` truncation guard + launches `auto-reauth.py` on refresh failure |
@@ -106,7 +107,7 @@ Config shape: `{"name","query","alert_prefix","chat_id"}` — state goes to
   επανεξέταση επιδόματος).
 - **GmailWatchSelfTest** — every 6h → `run-self-test.bat`: verifies auth + all watches + the DevinGmailWatch task (recreates it if missing), Telegrams only on failure.
 - **GmailDailyOps** — daily 09:00 → `daily-ops.py`: warns ~2d before refresh-token expiry; on refresh failure auto-launches `auto-reauth.py` (headless consent in debug Chrome) + Telegrams; also guards the cu130-slim `.env` against truncation (the 2026-11-08 stub incident).
-- **CaseMailWatch / InboxMailWatch / SkcOfferWatch** — sweeps every 5–10 min: authority domains (`case-watch.py`), everything else (`inbox-watch.py`), @sofiakakkava.com (`skc-watch.py`). All cover spam (`in:anywhere`).
+- **CaseMailWatch / InboxMailWatch / SkcOfferWatch / AltInboxMailWatch** — sweeps every 5–10 min: authority domains (`case-watch.py`), everything else on baltzakis.themis (`inbox-watch.py`), @sofiakakkava.com (`skc-watch.py`), everything on themis.baltzakis (`alt-inbox-watch.py`, `[ALT]`-tagged). All cover spam (`in:anywhere`).
 - **GmailTelegramWatch** — legacy at-logon micro1 watcher (`watch.py`).
 - **MailPipelineWatch** — every 30 min → `mail-pipeline-watch.vbs`: end-to-end inbound mail probe (mail-outbound → CF Email Sending → Email Routing → `mail-ingest` worker → `webmail.cloudless.gr/ingest` → dovecot). Covers the path that bounced on 2026-11-05 (`555 5.7.1 Mailbox ingest not configured`).
 
@@ -114,10 +115,13 @@ Config shape: `{"name","query","alert_prefix","chat_id"}` — state goes to
 
 - MSYS bash mangles schtasks `/create` — run it via powershell; `/tr` nested
   quotes are fragile → always point tasks at a wrapper file.
-- Tasks pointing at a `.bat` flash a console window every run → always go
-  through the matching `.vbs` launcher (`wscript.exe file.vbs`) which runs
-  the bat hidden and keeps its log redirect. `--fix` in self-test.py
-  recreates tasks this way — keep it in sync if wrappers change.
+- `DevinGmailWatch` runs `conhost --headless cmd.exe /c run-all-watches.bat`.
+  The `.bat` must call `pythonw.exe` and must NOT redirect stdout into
+  `watches.log`: cmd's redirection holds the file open so Python's explicit
+  append open fails with `PermissionError`. The runner writes the log itself.
+  Task hard stop is 1 hour (`PT1H`) so a wedged pass cannot ignore triggers for
+  the old 72-hour default. `--fix` in self-test.py recreates tasks — keep it in
+  sync if wrappers change.
 - Console is cp1252 — wrap stdout in utf-8 before printing Greek subjects
   (`sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")`);
   `tg()` handles UTF-8 natively.
