@@ -1,6 +1,0 @@
-{
-  "name": "gov-thyrida",
-  "query": "my.gov.gr OR dilosi.services.gov.gr newer_than:90d",
-  "alert_prefix": "[Gov.gr \u03b8\u03c5\u03c1\u03b9\u03b4\u03b1]",
-  "chat_id": "7017840434"
-}

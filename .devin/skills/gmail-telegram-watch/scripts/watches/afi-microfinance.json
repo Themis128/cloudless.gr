@@ -1,6 +1,0 @@
-{
-  "name": "afi-microfinance",
-  "query": "afimicrofinance.gr OR afi.org.gr newer_than:180d",
-  "alert_prefix": "[AFI Microfinance]",
-  "chat_id": "7017840434"
-}

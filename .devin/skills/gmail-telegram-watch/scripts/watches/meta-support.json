@@ -1,7 +1,0 @@
-{
-  "name": "meta-support",
-  "query": "from:noreply@developers.facebook.com subject:\"Your app has been submitted and pending review\" newer_than:30d",
-  "alert_prefix": "Meta/Facebook support mail",
-  "chat_id": "7017840434",
-  "extra_query": "{from:facebookmail.com from:meta.com from:fb.com from:facebook.com} newer_than:30d"
-}
