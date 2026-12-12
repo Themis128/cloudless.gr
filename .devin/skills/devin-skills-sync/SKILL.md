@@ -1,64 +1,74 @@
-# devin-skills-sync — publish roaming Devin skills to cloudless.gr
+# devin-skills-sync — canonical git sync for roaming Devin skills
 
-The live Devin skills live in `%APPDATA%/devin/skills/` — user-level,
-NOT versioned. The canonical, shared copies belong in the
-`Themis128/cloudless.gr` repo under `.devin/skills/` so every agent
-(Devin, Claude, Cursor) and every machine gets them.
+The live Devin skills live in `%APPDATA%/devin/skills/` — user-level and not
+versioned. This skill mirrors their publishable text/source subset into canonical
+git repos so agents can recover, review, and reuse them.
+
+## Privacy routing
+
+`cloudless.gr` is a PUBLIC repository. Therefore the sync is dual-target:
+
+- explicitly approved public-safe skills → `Themis128/cloudless.gr`
+- everything else → private `Themis128/home-ops`
+- secret-looking content → blocked locally, published nowhere
+
+The routing policy is local-only at `~/.config/devin-skills-sync/policy.json`.
+Do not commit that file. It may contain sensitive estate-specific classifier
+terms. The public script carries only generic guardrails.
+
+## What is copied
+
+Only reviewable source/config/documentation files are copied. The tool excludes
+runtime output, caches, hidden state directories, logs, mail/artifact payloads,
+binary documents/media/archives, backup files, and `*-state.json` watcher state.
+It normalizes text line endings to LF and writes a per-skill sync manifest so
+later removals can be pruned safely without touching pre-existing repo files.
 
 ## Tool
 
-`scripts/sync-skills-to-repo.py` — one file, stdlib only.
+`scripts/sync-skills-to-repo.py` — one file, stdlib only. It works from WSL using
+`/mnt/c/Users/tbaltzakis/AppData/Roaming/devin/skills` by default.
 
+```bash
+S=/mnt/c/Users/tbaltzakis/AppData/Roaming/devin/skills/devin-skills-sync/scripts/sync-skills-to-repo.py
+python3 "$S" --all --dry-run      # classify and report drift, change nothing
+python3 "$S" --all --auto         # create/update sync PRs when drift exists
+python3 "$S" skill-one skill-two  # selected skills only
 ```
-S="python C:/Users/tbaltzakis/AppData/Roaming/devin/skills/devin-skills-sync/scripts/sync-skills-to-repo.py"
 
-$S cloudless-mail-ops gmail-local-mcp        # named skills
-$S --all-new                              # every roaming skill missing from repo
-$S --dry-run ...                          # print plan, change nothing
+Each run writes a local report to
+`~/.local/state/devin-skills-sync/last-report.json`. The report names files and
+scanner rule types only; it never prints matched secret values.
+
+## Git behavior
+
+- never commits to a dirty checkout directly
+- uses a throwaway `git worktree` off `origin/main`
+- opens one PR per target repo and attempts to arm squash auto-merge
+- in `--auto` mode, skips a target if it already has an open skills-sync PR;
+  the next run continues after that PR merges
+- never force-pushes and never resolves conflicts automatically
+
+## Automation
+
+Canonical cron lane (installed on the WSL host):
+
+```cron
+*/30 * * * * flock -n /tmp/devin-skills-sync.lock /home/tbaltzakis/scripts/devin-skills-sync-cron.sh >> /home/tbaltzakis/logs/devin-skills-sync.cron.log 2>&1
 ```
 
-What it does per run:
+The wrapper prefers the canonical private copy and falls back to the roaming
+copy if the canonical checkout is unavailable.
 
-0. **Lint gate** — runs `ruff check --fix` + `ruff format` on the
-   roaming skill dirs using the REPO's `pyproject.toml` config (CI
-   lints `.devin/skills/**` with F,E,W,I,UP,B,C4 — roaming dirs have no
-   config so default ruff misses most rules). Aborts if unfixable
-   findings remain, so a red Python-Lint PR is never pushed.
-1. `git fetch origin main` in the WSL repo
-   (`//wsl.localhost/Ubuntu-24.04/home/tbaltzakis/cloudless.gr`)
-2. `git worktree add` a throwaway worktree on branch
-   `devin/skills-sync-<ts>` off `origin/main` — this avoids the dirty
-   `pr-2408` checkout AND the stale `D:\cloudless.gr` (~4600 commits
-   behind)
-3. Copies the skill dirs into `.devin/skills/`, commits with the Devin
-   identity, pushes, opens a PR via `gh -R Themis128/cloudless.gr`,
-   arms `--squash --auto`, removes the worktree
+## Operational rules
 
-## Why the worktree dance
-
-- The main WSL checkout sits on `pr-2408` with hundreds of unrelated
-  modifications — committing there would sweep up other agents' WIP.
-- Windows git over `//wsl.localhost` UNC reports every file as
-  mode-changed (100755→100644); the script only stages the new skill
-  dirs so the noise never enters a commit.
-- `gh` can't run inside the worktree (dubious-ownership on the gitdir)
-  — the script calls `gh -R Themis128/cloudless.gr` from a neutral cwd.
-
-## Gotchas
-
-- Git identity isn't configured for `OFFICE\tbaltzakis` — the script
-  passes `-c user.name/-c user.email` per command (repo rule: never
-  update git config).
-- `git -c safe.directory=<path>` is required for every UNC-path git
-  call; the script bakes it in.
-- After a sync PR merges, the roaming copy and repo copy are identical
-  — edit the ROAMING copy for live use, then re-run the sync to publish.
-- First run of a skill that references `%APPDATA%` paths is fine — the
-  SKILL.md docs describe the OFFICE deployment; adjust paths if the
-  skill ever runs elsewhere.
-
-## Related
-
-- `cloudless-mail-ops` / `cloudless-mail-mcp` / `gmail-local-mcp` /
-  `docker-mcp-gateway` — the skills synced by PR #2413 (this tool
-  generalizes that flow).
+1. Edit the roaming skill for live use, then let the sync publish it.
+2. Keep credentials, tokens, recovery material, runtime state, and fetched
+   artifacts out of skill directories. Reference where they live instead.
+3. If a scanner blocks a skill, inspect the named file locally, remove or
+   rotate the secret as appropriate, and rerun the sync.
+4. If a skill is intentionally public-safe, add it to `public_skills` in the
+   local policy. Default-private is the correct failure mode.
+5. Existing public copies that classify as private are reported as
+   `misrouted_public_existing`; removing them from public git history is a
+   separate destructive remediation and is not done by this tool.
