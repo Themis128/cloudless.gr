@@ -727,12 +727,19 @@ def main() -> int:
             if changed:
                 by_target[route_name].append(item)
         if item["route"] == "private":
-            public_copy = (
-                Path(targets["public"]["repo"])
-                / targets["public"].get("prefix", ".devin/skills")
-                / item["skill"]
+            public_target = targets["public"]
+            public_rel = (
+                public_target.get("prefix", ".devin/skills")
+                + "/"
+                + item["skill"]
+                + "/SKILL.md"
             )
-            if public_copy.exists() and item["reason"] in {
+            public_copy_exists = git_show_bytes(
+                Path(public_target["repo"]),
+                "origin/" + public_target.get("base", "main"),
+                public_rel,
+            ) is not None
+            if public_copy_exists and item["reason"] in {
                 "public-sensitive-markers",
                 "default-private",
                 "explicit-private",
